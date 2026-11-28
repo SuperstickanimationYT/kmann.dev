@@ -1485,6 +1485,7 @@ struct Invented {
   float settled;
   float growing;
   float runny;
+  float reliefGain;
 };
 
 vec3 cellHash(vec3 cell) {
@@ -1580,8 +1581,143 @@ float mappedAboveSea(vec3 local, float fray) {
 
 const float COOLEST_FLOWING_KELVIN = 950.0;
 
+const int PLATE_COUNT = 16;
+const float CONTINENTAL_PLATE_SHARE = 0.4;
+const float PLATE_EDGE_WANDER = 0.3;
+const float PLATE_SPEED = 0.4;
+const float CONTINENTAL_PLATE_CRUST = 0.09;
+const float OCEANIC_PLATE_CRUST = -0.14;
+const float PLATE_EDGE_JITTER = 0.06;
+const float PLATE_CRUST_BLEND = 0.02;
+const float COAST_FRAY_CALM = 0.04;
+const float COAST_FRAY_RAGGED = 0.22;
+const float LAND_KM_PER_CRUST = 4.0;
+const float LOWLAND_HILLS_KM = 0.8;
+const float SHELF_DEPTH_KM = 0.13;
+const float SHELF_CRUST = 0.006;
+const float CONTINENTAL_SLOPE_CRUST = 0.01;
+const float ABYSS_KM = 4.2;
+const vec2 COLLISION_RANGE = vec2(0.0, 0.06);
+const float COLLISION_KM = 5.0;
+const vec2 COASTAL_RANGE = vec2(0.025, 0.02);
+const float COASTAL_RANGE_KM = 4.0;
+const vec2 TRENCH = vec2(0.0, 0.015);
+const float TRENCH_KM = 4.0;
+const vec2 ISLAND_ARC = vec2(0.03, 0.012);
+const float ISLAND_ARC_KM = 5.5;
+const vec2 OCEAN_RIDGE = vec2(0.0, 0.12);
+const float OCEAN_RIDGE_KM = 2.0;
+const vec2 RIFT = vec2(0.0, 0.008);
+const float RIFT_KM = 0.5;
+const float BELT_KM_FOR_RUGGED = 4.0;
+const float LOWLAND_RELIEF = 0.6;
+const float MOUNTAIN_RELIEF = 3.0;
+const float BASALT_SHADE = 0.6;
+const float DUST_SHADE = 1.25;
+const float FRESH_ROCK_SHARE = 0.8;
+const float FRESH_ROCK_SHADE = 0.6;
+
+struct PlateEdge {
+  float inward;
+  float closing;
+  float continental;
+  float otherContinental;
+  bool overrides;
+};
+
+struct Tectonic {
+  float heightKm;
+  float rugged;
+};
+
+vec3 plateRandom(int k, float seed, float salt) {
+  return cellHash(vec3(float(k), floor(seed * 7.0), salt));
+}
+
+vec3 plateCentre(int k, float seed) {
+  vec2 random = plateRandom(k, seed, 3.0).xy;
+  float z = 2.0 * random.x - 1.0;
+  float ring = sqrt(1.0 - z * z);
+  float around = 6.2831853 * random.y;
+  return vec3(ring * cos(around), ring * sin(around), z);
+}
+
+float isContinental(int k, float seed) {
+  return plateRandom(k, seed, 15.0).x < CONTINENTAL_PLATE_SHARE ? 1.0 : 0.0;
+}
+
+PlateEdge plateEdgeAt(vec3 local, float seed) {
+  vec3 q = normalize(local + PLATE_EDGE_WANDER * broadWarp(local * 2.0 + seed + 40.0) + PLATE_EDGE_JITTER * broadWarp(local * 7.0 + seed + 45.0));
+  float nearest = -2.0;
+  float next = -2.0;
+  int own = 0;
+  int other = 0;
+  for (int k = 0; k < PLATE_COUNT; k++) {
+    float closeness = dot(q, plateCentre(k, seed));
+    if (closeness > nearest) {
+      next = nearest;
+      other = own;
+      nearest = closeness;
+      own = k;
+    } else if (closeness > next) {
+      next = closeness;
+      other = k;
+    }
+  }
+  vec3 bisectorNormal = normalize(plateCentre(own, seed) - plateCentre(other, seed));
+  vec3 towardOther = bisectorNormal * dot(bisectorNormal, q) - bisectorNormal;
+  towardOther /= max(length(towardOther), 1e-5);
+  vec3 ownMotion = cross(plateRandom(own, seed, 9.0) - 0.5, q);
+  vec3 otherMotion = cross(plateRandom(other, seed, 9.0) - 0.5, q);
+  return PlateEdge(asin(clamp(dot(q, bisectorNormal), -1.0, 1.0)), dot(ownMotion - otherMotion, towardOther), isContinental(own, seed), isContinental(other, seed), own > other);
+}
+
+float plateBand(float inward, vec2 place) {
+  float off = (inward - place.x) / place.y;
+  return exp(-off * off);
+}
+
+float beltKm(PlateEdge edge, vec3 local, float seed) {
+  float closing = clamp(edge.closing / PLATE_SPEED, -1.0, 1.0);
+  edge.inward /= mix(0.6, 1.8, broadNoise(local * 6.0 + seed + 65.0));
+  bool ownLand = edge.continental > 0.5;
+  bool otherLand = edge.otherContinental > 0.5;
+  if (closing < 0.0) {
+    if (ownLand && otherLand) return closing * RIFT_KM * smoothstep(0.55, 0.7, broadNoise(local * 14.0 + seed + 90.0)) * plateBand(edge.inward, RIFT);
+    return ownLand || otherLand ? 0.0 : -closing * OCEAN_RIDGE_KM * plateBand(edge.inward, OCEAN_RIDGE);
+  }
+  float ridges = 0.4 + 0.9 * (1.0 - abs(2.0 * terrain(local * 9.0 + seed + 60.0) - 1.0));
+  if (ownLand && otherLand) return closing * ridges * COLLISION_KM * plateBand(edge.inward, COLLISION_RANGE);
+  if (ownLand) return closing * ridges * COASTAL_RANGE_KM * plateBand(edge.inward, COASTAL_RANGE);
+  if (otherLand || !edge.overrides) return -closing * TRENCH_KM * plateBand(edge.inward, TRENCH);
+  float volcanoes = smoothstep(0.55, 0.8, terrain(local * 25.0 + seed + 80.0));
+  return closing * volcanoes * ISLAND_ARC_KM * plateBand(edge.inward, ISLAND_ARC);
+}
+
+float seaFloorKm(float crust) {
+  float shelf = -SHELF_DEPTH_KM * smoothstep(0.0, -SHELF_CRUST, crust);
+  return mix(shelf, -ABYSS_KM, smoothstep(-SHELF_CRUST, -SHELF_CRUST - CONTINENTAL_SLOPE_CRUST, crust));
+}
+
+Tectonic tectonicRelief(vec3 local, float seed, float plains, float fine, float octaves) {
+  PlateEdge edge = plateEdgeAt(local, seed);
+  float continentalHere = mix(edge.otherContinental, edge.continental, 0.5 + 0.5 * smoothstep(0.0, PLATE_CRUST_BLEND, edge.inward));
+  float raggedness = mix(COAST_FRAY_CALM, COAST_FRAY_RAGGED, smoothstep(0.35, 0.65, broadNoise(local * 3.0 + seed + 50.0)));
+  float crust = plains - SEA_LEVEL + raggedness * (fine - 0.5) + mix(OCEANIC_PLATE_CRUST, CONTINENTAL_PLATE_CRUST, continentalHere);
+  float hills = LOWLAND_HILLS_KM * max(detailNoise(local * RELIEF_SCALE + seed, octaves), 0.0) * smoothstep(0.0, 0.03, crust);
+  float belt = beltKm(edge, local, seed);
+  float baseKm = crust > 0.0 ? LAND_KM_PER_CRUST * crust + hills : seaFloorKm(crust);
+  return Tectonic(baseKm + belt, clamp(belt / BELT_KM_FOR_RUGGED, 0.0, 1.0));
+}
+
+vec3 bareRock(vec3 local, float seed, vec3 tint, float fine, float rugged) {
+  float dusty = smoothstep(0.4, 0.6, broadNoise(local * 2.5 + seed + 70.0));
+  vec3 rock = tint * mix(BASALT_SHADE, DUST_SHADE, dusty) * (0.7 + 0.6 * fine);
+  return mix(rock, FRESH_ROCK_SHADE * vec3(dot(rock, vec3(0.3, 0.59, 0.11))), FRESH_ROCK_SHARE * rugged);
+}
+
 Invented inventSurface(vec3 local, vec3 sun, vec3 tint, float seed, float kelvin, float tideLocked, bool wet, float footprint, bool bareGround) {
-  Invented made = Invented(tint, vec3(0.0), 0.0, kelvin, tint, 1.0, 0.0, 0.0, 0.0, 0.0);
+  Invented made = Invented(tint, vec3(0.0), 0.0, kelvin, tint, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0);
   float sunHeight = dot(local, sun);
   vec3 p = local * 1.7 + seed;
   vec3 warp = broadWarp(p * 1.3);
@@ -1596,11 +1732,14 @@ Invented inventSurface(vec3 local, vec3 sun, vec3 tint, float seed, float kelvin
     float warmth = tideLocked > 0.5 ? kelvin + 42.0 * sunHeight + 14.0 : kelvin + 32.0 - 60.0 * poleward;
     warmth += 26.0 * (fine - 0.5) + 30.0 * (plains - 0.5);
     bool terrainMapped = uMappedTerrain.w > 0.0;
-    float aboveSea = terrainMapped ? mappedAboveSea(local, detailNoise(local * RELIEF_SCALE + seed, octaves)) : plains + 0.12 * (fine - 0.5) - SEA_LEVEL;
+    Tectonic tectonic = Tectonic(0.0, 0.0);
+    if (!terrainMapped) tectonic = tectonicRelief(local, seed, plains, fine, octaves);
+    float aboveSea = terrainMapped ? mappedAboveSea(local, detailNoise(local * RELIEF_SCALE + seed, octaves)) : tectonic.heightKm / (tectonic.heightKm > 0.0 ? LAND_RISE_KM : SEA_FLOOR_KM);
     float land = smoothstep(0.0, max(0.004, 2.0 * footprint), aboveSea);
     float ice = smoothstep(FREEZING_KELVIN + 3.0, FREEZING_KELVIN - 3.0, warmth - 5.0 * land);
     float crack = ice > 0.0 && land < 1.0 ? 1.0 - smoothstep(0.0, 0.035, abs(terrain(p * 3.4 + 5.0 * warp) - 0.5)) : 0.0;
-    vec3 ground = tint * (0.55 + 0.9 * fine);
+    vec3 ground = bareRock(local, seed, tint, fine, tectonic.rugged);
+    made.reliefGain = terrainMapped ? 1.0 : mix(LOWLAND_RELIEF, MOUNTAIN_RELIEF, tectonic.rugged);
     if (terrainMapped) {
       float damp = smoothstep(0.3, 0.7, terrain(p * 2.3 + 7.0) + 0.25 * (0.5 - abs(abs(local.z) - 0.45)));
       float lowland = smoothstep(0.45, 0.15, aboveSea);
@@ -1614,7 +1753,7 @@ Invented inventSurface(vec3 local, vec3 sun, vec3 tint, float seed, float kelvin
     made.dryAlbedo = mix(ground, frozen, ice);
     made.solid = max(smoothstep(-COAST_HALF_WIDTH, COAST_HALF_WIDTH, aboveSea), ice);
     if (bareGround) {
-      float mountains = (terrainMapped ? MAPPED_MOUNTAIN_SHARE : 1.0) * MOUNTAIN_KM * max(detailNoise(local * RELIEF_SCALE + seed, octaves), 0.0) * smoothstep(0.0, 0.06, aboveSea);
+      float mountains = terrainMapped ? MAPPED_MOUNTAIN_SHARE * MOUNTAIN_KM * max(detailNoise(local * RELIEF_SCALE + seed, octaves), 0.0) * smoothstep(0.0, 0.06, aboveSea) : 0.0;
       made.heightKm = aboveSea > 0.0 ? LAND_RISE_KM * aboveSea + mountains : mix(SEA_FLOOR_KM * aboveSea, FROZEN_SEA_KM, ice);
       float coast = exp(-COAST_CROWDING * max(aboveSea, 0.0));
       float region = smoothstep(0.42, 0.62, terrain(local * 5.0 + seed + 33.0));
@@ -1624,7 +1763,7 @@ Invented inventSurface(vec3 local, vec3 sun, vec3 tint, float seed, float kelvin
       made.settled = land * mix(1.0, FROZEN_LAND_SETTLED, ice) * crowded * max(3.2 * cities + 0.4 * roads - 0.09, 0.0);
     }
     float relief = max(land, 0.25 * ice);
-    if (relief > 0.0) made.slope = RELIEF_STRENGTH * relief * reliefSlope(local * RELIEF_SCALE + seed, octaves);
+    if (relief > 0.0) made.slope = RELIEF_STRENGTH * relief * made.reliefGain * reliefSlope(local * RELIEF_SCALE + seed, octaves);
     return made;
   }
   float craterKm = 0.0;
@@ -1664,7 +1803,7 @@ vec4 inventedPaint(vec2 uv, float footprint) {
 
 Invented paintedSeaWorld(vec3 local, vec2 uv, float seed, float footprint) {
   vec4 paint = inventedPaint(uv, footprint);
-  Invented made = Invented(paint.rgb, vec3(0.0), 0.0, 0.0, paint.rgb, 1.0, 0.0, 0.0, 0.0, 0.0);
+  Invented made = Invented(paint.rgb, vec3(0.0), 0.0, 0.0, paint.rgb, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0);
   float coastTexel = 6.2831853 / float(textureSize(uInventedLand, 0).x);
   float solid = textureLod(uInventedLand, uv, 0.0).r;
   float nearCoast = 4.0 * solid * (1.0 - solid);
@@ -1673,7 +1812,7 @@ Invented paintedSeaWorld(vec3 local, vec2 uv, float seed, float footprint) {
   float land = smoothstep(0.5 - edge, 0.5 + edge, solid);
   made.albedo = mix(INVENTED_OCEAN, paint.rgb, land);
   made.water = 1.0 - land;
-  if (land > 0.0) made.slope = RELIEF_STRENGTH * land * reliefSlope(local * RELIEF_SCALE + seed, clamp(log2(1.0 / (RELIEF_SCALE * footprint)), 0.0, PAINTED_RELIEF_OCTAVES));
+  if (land > 0.0) made.slope = RELIEF_STRENGTH * land * paint.a * MOUNTAIN_RELIEF * reliefSlope(local * RELIEF_SCALE + seed, clamp(log2(1.0 / (RELIEF_SCALE * footprint)), 0.0, PAINTED_RELIEF_OCTAVES));
   return made;
 }
 
@@ -1752,7 +1891,7 @@ vec3 shadeBody(int i, vec3 direction, float hit, float radius) {
 #endif
 
   vec3 sun = uBodySun[i].xyz;
-  Invented made = Invented(albedo, vec3(0.0), 0.0, 0.0, albedo, 1.0, 0.0, 0.0, 0.0, 0.0);
+  Invented made = Invented(albedo, vec3(0.0), 0.0, 0.0, albedo, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0);
   vec3 sunLocal = bodyLocal(sun, frame);
   bool underClouds = look.w == BODY_OCEAN_WORLD || wet;
   vec2 sheet = vec2(0.0);
@@ -3116,7 +3255,7 @@ void main() {
     return;
   }
   bool hot = uInventedPlanet.y > HOT_PLANET_KELVIN;
-  outColour = vec4(sqrt(max(wet ? made.dryAlbedo : made.albedo, 0.0)), hot ? made.kelvin / HOTTEST_GROUND_KELVIN : 1.0);
+  outColour = vec4(sqrt(max(wet ? made.dryAlbedo : made.albedo, 0.0)), hot ? made.kelvin / HOTTEST_GROUND_KELVIN : wet ? made.reliefGain / MOUNTAIN_RELIEF : 1.0);
 }`;
 
 export const CLOUD_NEARBY_FRAGMENT = `#version 300 es
