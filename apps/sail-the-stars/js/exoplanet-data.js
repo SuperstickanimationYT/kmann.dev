@@ -3,6 +3,16 @@ export const planets = (...rows) => rows.map((row) => Object.fromEntries(PLANET_
 
 const JUPITER_RADIUS_KM = 71492;
 
+const CANCRI_E = {
+  ...planets(['e', 1.875, 7.99, 0.7365474, 0.01544, 0.05, 83.59, 86, 1958, 2457063.2096, null, true, 'measured'])[0],
+  thickAir: { dayKelvin: 1800 },
+};
+
+const TOI_561_B = {
+  ...planets(['b', 1.397, 2.02, 0.4465697, 0.01064, 0, 87, null, 2319, 2459317.75002, null, true, 'measured'])[0],
+  thickAir: { dayKelvin: 1970 },
+};
+
 const LHS_1140_B = {
   ...planets(['b', 1.73, 5.6, 24.73723, 0.0946, 0.043, 89.86, null, 226, 2458399.93, null, true, 'measured'])[0],
   openSeaAcrossKm: 4000,
@@ -50,13 +60,12 @@ export const EXOPLANET_SYSTEMS = [
   },
   {
     name: '55 Cancri', ra: 133.1468373, dec: 28.3298154, parsecs: 12.5855, motion: [-485.872, -233.651], radialKmS: 27.409, kelvin: 5172, radius: 0.943, visual: 5.95084,
-    planets: planets(
-      ['e', 1.875, 7.99, 0.7365474, 0.01544, 0.05, 83.59, 86, 1958, 2457063.2096, null, true, 'measured'],
+    planets: [CANCRI_E].concat(planets(
       ['b', 13.9, 263.98, 14.651552, 0.118, 0.0029, 89.73, 23, 700, 2455495.595, null, false, 'measured'],
       ['c', 8.51, 54.47, 44.3936, 0.247, 0.088, 89.73, 31, 499, 2455491.23, null, false, 'measured'],
       ['f', 7.59, 44.81, 260.58, 0.802, 0.063, 89.73, 100, 277, 2455236.4, null, false, 'measured'],
       ['d', 13, 1232.5, 4799, 5.6, 0.0913, 89.73, -90, 105, 2451517.8, null, false, 'measured'],
-    ),
+    )),
   },
   {
     name: 'LHS 1140', ra: 11.248632, dec: -15.2741085, parsecs: 14.9861, motion: [317.585, -596.617], radialKmS: -13.23, kelvin: 3096, radius: 0.2159, visual: 14.15,
@@ -131,5 +140,13 @@ export const EXOPLANET_SYSTEMS = [
       ['g', 7.718, 15, 210.73514, 0.71704, 0.0292, 89.92, 114.6, 342, 2454979.97608, null, true, 'guessed'],
       ['h', 11.252, 203, 331.60296, 0.97062, 0.0276, 89.927, 119, 294, 2454973.50056, null, true, 'measured'],
     ),
+  },
+  {
+    name: 'TOI-561', ra: 148.1851516, dec: 6.216103, parsecs: 85.799, motion: [-108.432, -61.5108], radialKmS: 79.54, kelvin: 5342, radius: 0.843, visual: 10.252,
+    planets: [TOI_561_B].concat(planets(
+      ['c', 2.865, 5.93, 10.778838, 0.0889, 0.023, 89.61, 219, 802, 2459238.46284, null, true, 'measured'],
+      ['d', 2.615, 13.33, 25.71268, 0.1587, 0.111, 89.51, -131, 600, 2459318.9711, null, true, 'measured'],
+      ['e', 2.517, 12.4, 77.144, 0.33, 0.074, 89.864, 148, 416, 2458538.1803, null, true, 'measured'],
+    )),
   },
 ];

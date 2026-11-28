@@ -138,13 +138,14 @@ function starFacts(pick) {
 
 const GENERATED_KINDS = { rocky: 'Procedurally generated rocky planet', hazy: 'Procedurally generated small gas planet', giant: 'Procedurally generated giant planet' };
 
-function exoplanetKind({ kind, invented, looks, civilization, madeUp, speculative }) {
+function exoplanetKind({ kind, invented, looks, civilization, madeUp, speculative, thickAir }) {
   const peopled = civilization && speculationShown();
   if (speculative) return 'Proposed planet, probably not real; clouds and ring made up';
   if (madeUp) return `${GENERATED_KINDS[kind]}${peopled ? ' with a civilization' : ''}`;
   const world = invented?.openSea ? 'Water world under ice' : 'Rocky planet';
   if (peopled) return `${world}, surface and civilization made up`;
   if (looks && !invented.wet) return 'Rocky planet, surface made up; air and water unknown, shown bare';
+  if (thickAir) return 'Lava world under thick air; surface and air thickness made up';
   if (invented) return `${world}, surface made up`;
   return kind === 'hazy' ? 'Small gas planet, clouds made up' : 'Giant planet, clouds made up';
 }

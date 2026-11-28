@@ -21,6 +21,7 @@ const LARGEST_SLOWING_PER_STEP = 0.1;
 const LARGEST_CLIMB_PER_STEP_SCALE_HEIGHTS = 0.2;
 
 export function airOf(body) {
+  if (body.thickAir) return body.thickAir;
   if (body.invented) return body.invented.wet ? MEASURED_AIR.Earth : null;
   return MEASURED_AIR[body.name] ?? null;
 }
