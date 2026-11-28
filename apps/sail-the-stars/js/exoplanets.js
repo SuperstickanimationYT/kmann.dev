@@ -3,6 +3,7 @@ import { isQuiet, steadyLongEnough, suitsLife } from './civilizations.js';
 import { cloudTurn, SIMULATED_CLOUD_MAPS } from './clouds.js';
 import { BRIGHT_SYSTEMS } from './bright-exoplanet-data.js';
 import { EXOPLANET_SYSTEMS } from './exoplanet-data.js';
+import { IAU_NAMES } from './iau-names.js';
 import { DEGREES, directionFromEquatorial, equatorialToFrame, fromHeliocentric, SUN_PECULIAR, SUN_POSITION, velocityFromHeliocentric } from './milky-way.js';
 import { createRandom } from './random.js';
 import { orbitPoint } from './kepler.js';
@@ -217,9 +218,10 @@ const poleOf = ({ inclination, node }) => [Math.sin(inclination) * Math.sin(node
 function measuredSystem(data, index) {
   const position = fromHeliocentric(scale(directionFromEquatorial(data.ra, data.dec), data.parsecs));
   const absolute = data.visual - 5 * Math.log10(data.parsecs / 10);
-  const catalogueStar = { name: data.name, host: data.name, position, velocity: velocityOf(data), absolute, colour: colourFromTemperature(data.kelvin), wellKnown: index < EXOPLANET_SYSTEMS.length };
+  const iau = IAU_NAMES[data.name];
+  const catalogueStar = { name: data.name, iauName: iau?.star, host: data.name, position, velocity: velocityOf(data), absolute, colour: colourFromTemperature(data.kelvin), wellKnown: index < EXOPLANET_SYSTEMS.length };
   const planets = data.planets.map((planet) => ({ ...planet, inhabited: isRocky(planet) && suitsLife(planet) && isQuiet(data) }));
-  return buildSystem({ ...data, planets }, { random: createRandom(7001 + 97 * index), toFrame: skyFrame(data), catalogueStar });
+  return buildSystem({ ...data, iau, planets }, { random: createRandom(7001 + 97 * index), toFrame: skyFrame(data), catalogueStar });
 }
 
 function madeUpPlanets(properties, random, { seed, companionAu }) {
@@ -248,9 +250,10 @@ const thermalAbsolute = ({ suns, kelvin }) => SUN_ABSOLUTE - 2.5 * Math.log10((a
 function pulsarSystem(data, index) {
   const position = fromHeliocentric(scale(directionFromEquatorial(data.ra, data.dec), data.parsecs));
   const absolute = data.visual === undefined ? thermalAbsolute(data.pulsar) : data.visual - 5 * Math.log10(data.parsecs / 10);
-  const catalogueStar = { name: data.name, host: data.name, position, velocity: velocityOf(data), absolute, colour: colourFromTemperature(data.pulsar.kelvin), wellKnown: true, pulsar: data.pulsar };
+  const iau = IAU_NAMES[data.name];
+  const catalogueStar = { name: data.name, iauName: iau?.star, host: data.name, position, velocity: velocityOf(data), absolute, colour: colourFromTemperature(data.pulsar.kelvin), wellKnown: true, pulsar: data.pulsar };
   const planets = data.planets.map((planet) => ({ ...planet, inhabited: false }));
-  return buildSystem({ ...data, planets }, { random: createRandom(9001 + 97 * index), toFrame: skyFrame(data), catalogueStar });
+  return buildSystem({ ...data, iau, planets }, { random: createRandom(9001 + 97 * index), toFrame: skyFrame(data), catalogueStar });
 }
 
 export function blackHoleSystem(star, seed) {
@@ -294,7 +297,9 @@ function buildSystem(data, { random, toFrame, catalogueStar }) {
     const albedo = ALBEDO_FOR_BRIGHTNESS[look.kind] ?? 1;
     return {
       name: planet.name ?? `${data.name} ${planet.letter}`,
+      iauName: data.iau?.planets[planet.letter],
       host: data.name,
+      hostIauName: data.iau?.star,
       radiusKm: bodyRadiusKm,
       magnitude: planet.pulsar ? thermalAbsolute(planet.pulsar) : 5 * Math.log10(ABSOLUTE_MAGNITUDE_KM / (2 * bodyRadiusKm * Math.sqrt(albedo))) + absolute - SUN_ABSOLUTE,
       glowOverReflected: emits ? planckBands(planet.kelvin)[1] / lamp[1] / albedo : 0,
@@ -316,7 +321,7 @@ function buildSystem(data, { random, toFrame, catalogueStar }) {
   });
   const north = data.hole?.pole ?? (data.pulsar?.spin && spinFromSky(data.pulsar.spin, toFrame, random)) ?? normalize(toFrame(poleOf(planets[0]?.orbit ?? { inclination: madeUpInclination * DEGREES, node })));
   const meridian = normalize(cross(north, [0.3, 0.5, 0.8]));
-  const star = { name: data.name, kind: 'star', radiusKm, tint: light, magnitude: absolute, host: data.name, hole: data.hole, pulsar: data.pulsar, north, meridian, fromSunKm: [0, 0, 0] };
+  const star = { name: data.name, iauName: data.iau?.star, kind: 'star', radiusKm, tint: light, magnitude: absolute, host: data.name, hole: data.hole, pulsar: data.pulsar, north, meridian, fromSunKm: [0, 0, 0] };
   const offsetAt = ({ orbit }, ms) => toFrame(orbitPoint({ ...orbit, meanAnomaly: orbit.meanAnomalyAt(ms) }));
 
   function facing(planet, offset, ms) {

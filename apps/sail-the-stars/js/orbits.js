@@ -238,10 +238,11 @@ export function drawCraftMarks(context, { craft, ...scene }) {
     context.beginPath();
     context.arc(x, y, BODY_DOT_PX, 0, 2 * Math.PI);
     context.fill();
-    const box = { x: x + 7, y, width: context.measureText(body.name).width };
+    const name = body.iauName ?? body.name;
+    const box = { x: x + 7, y, width: context.measureText(name).width };
     if (crowded(box)) continue;
     written.push(box);
-    context.fillText(body.name, box.x, box.y);
+    context.fillText(name, box.x, box.y);
   }
   context.restore();
 }

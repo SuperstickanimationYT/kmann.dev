@@ -40,6 +40,7 @@ function hostDestination(star) {
   const rise = compact ? HOLE_VIEW_RISE : SYSTEM_VIEW_RISE;
   return {
     ...plainStarDestination(star),
+    iauName: star.iauName,
     ...(pulsar && { group: 'Pulsars' }),
     ...(compact && { group: hole ? 'Black holes' : 'Pulsars', up: north, speed: (radiusKm / HOLE_CROSSING_SECONDS / KM_PER_PC) * LY_PER_PC }),
     arrival: (from) => {
@@ -87,6 +88,7 @@ export function bodyDestination(body) {
 function placeDestination(body) {
   return {
     name: body.name,
+    iauName: body.iauName,
     group: groupOf(body),
     subject: { kind: 'body', body },
     get target() {

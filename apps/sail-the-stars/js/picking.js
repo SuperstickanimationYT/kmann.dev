@@ -79,6 +79,8 @@ const ONLY_PLAUSIBLE = 'not real, only plausible and consistent with physics.';
 const notRealPlanets = ({ planets, madeUp }) => (madeUp && planets.length ? `The planets are ${ONLY_PLAUSIBLE}` : '');
 const notRealPlanet = ({ madeUp, civilization, speculative }) => speculative ?? (madeUp ? `This planet is ${ONLY_PLAUSIBLE}${civilization && speculationShown() ? ' Its civilization is speculation.' : ''}` : '');
 
+const alongsideCatalogueName = (iauName, catalogueName, kind) => (iauName ? `${catalogueName} · ${kind}` : kind);
+
 const planetCount = (count, source) => `${count} ${source} planet${count === 1 ? '' : 's'}`;
 
 function holeKind({ hole, planets }) {
@@ -122,8 +124,8 @@ function starFacts(pick) {
   const kelvin = pick.hostData?.kelvin ?? temperatureFromColour(pick.colour);
   const named = pick.hostData || pick.kind === KIND.sun || pick.kind === KIND.catalogue;
   return {
-    title: pick.kind === KIND.sun ? 'Sun' : (named && pick.name) || UNNAMED_STAR,
-    kind: starKind(pick),
+    title: pick.kind === KIND.sun ? 'Sun' : (named && (pick.iauName ?? pick.name)) || UNNAMED_STAR,
+    kind: alongsideCatalogueName(pick.iauName, pick.name, starKind(pick)),
     facts: [
       ['Distance', formatDistance(pick.distance)],
       ['Brightness from here', `magnitude ${magnitude(apparent)}`],
@@ -157,13 +159,13 @@ function formatPeriod(days) {
 function exoplanetFacts(body, facts) {
   const { earthRadii, earthMasses, radiusMeasured, massKnown, periodDays, kelvin } = body.measured;
   return {
-    title: body.name,
-    kind: exoplanetKind(body),
+    title: body.iauName ?? body.name,
+    kind: alongsideCatalogueName(body.iauName, body.name, exoplanetKind(body)),
     facts: [
       facts[0],
       ['Radius', `${radiusMeasured ? '' : 'about '}${earthRadii.toPrecision(3)} × Earth`],
       ['Mass', `${ESTIMATED_MASS[massKnown]}${Number(earthMasses.toPrecision(3)).toLocaleString('en')} × Earth`],
-      ['Orbits', body.host],
+      ['Orbits', body.hostIauName ?? body.host],
       [body.litFrom ? 'From the black hole' : 'From its star', `${body.sunDistanceAu.toPrecision(3)} AU`],
       ['Year', formatPeriod(periodDays)],
       ['Temperature', `about ${Math.round(kelvin)} K`],
@@ -259,11 +261,11 @@ function deepSkyFacts(pick) {
 const formatSpin = (seconds) => (seconds < 1 ? `${(1 / seconds).toPrecision(3)} turns a second` : `once every ${seconds.toPrecision(3)} s`);
 const INVISIBLE_BEAMS = 'Its beams are invisible: in empty space nothing scatters their light toward you. Pulses show only where a beam sweeps over you.';
 
-function pulsarFacts({ title, pulsar, radiusKm, distance, planets = [], beamHere }) {
+function pulsarFacts({ name, iauName, pulsar, radiusKm, distance, planets = [], beamHere }) {
   const kind = pulsar.kind ?? (planets.length ? `Pulsar with ${planetCount(planets.length, 'known')}` : 'Pulsar (spinning neutron star)');
   return {
-    title,
-    kind,
+    title: iauName ?? name,
+    kind: alongsideCatalogueName(iauName, name, kind),
     facts: [
       ['Distance', distance],
       ['Spins', formatSpin(pulsar.periodSeconds)],
@@ -280,8 +282,8 @@ function pulsarFacts({ title, pulsar, radiusKm, distance, planets = [], beamHere
 const hostDistance = (pick) => (pick.distance < SHOW_PARSECS_FROM ? formatKm(pick.distance * KM_PER_PC) : formatDistance(pick.distance));
 
 export function describePick(pick) {
-  if (pick.kind === 'body' && pick.body.pulsar) return pulsarFacts({ title: pick.body.name, pulsar: pick.body.pulsar, radiusKm: pick.body.radiusKm, distance: formatKm(pick.distanceKm), beamHere: pick.beamHere });
-  if (pick.hostData?.pulsar) return pulsarFacts({ title: pick.name, pulsar: pick.hostData.pulsar, radiusKm: pick.radiusKm, distance: hostDistance(pick), planets: pick.hostData.planets, beamHere: pick.beamHere });
+  if (pick.kind === 'body' && pick.body.pulsar) return pulsarFacts({ name: pick.body.name, iauName: pick.body.iauName, pulsar: pick.body.pulsar, radiusKm: pick.body.radiusKm, distance: formatKm(pick.distanceKm), beamHere: pick.beamHere });
+  if (pick.hostData?.pulsar) return pulsarFacts({ name: pick.name, iauName: pick.iauName, pulsar: pick.hostData.pulsar, radiusKm: pick.radiusKm, distance: hostDistance(pick), planets: pick.hostData.planets, beamHere: pick.beamHere });
   if (pick.kind === 'body') return bodyFacts(pick);
   if (pick.kind === 'galaxy' || pick.kind === 'nebula') return deepSkyFacts(pick);
   return pick.hostData?.hole ? holeFacts(pick) : starFacts(pick);
