@@ -1004,7 +1004,7 @@ vec2 cloudMapPlace(vec3 local) {
 uniform highp sampler2DArray uSimulatedClouds;
 uniform float uSimulatedCloudsOn;
 uniform vec4 uBodyClouds[${MAX_BODIES}];
-uniform float uBodyWet[${MAX_BODIES}];
+uniform vec2 uBodySea[${MAX_BODIES}];
 const vec2 SIMULATED_CLOUD_SIZE = vec2(${SIMULATED_CLOUD_SIZE.map((size) => size.toFixed(1)).join(', ')});
 const float SUBSTELLAR_THICKENING = 2.2;
 vec4 cloudsNow = vec4(${EARTH_CLOUDS.toFixed(1)}, 0.0, 1.0, 0.0);
@@ -1469,6 +1469,9 @@ const float SEA_LEVEL = 0.53;
 const float FREEZING_KELVIN = 258.0;
 const float MELTING_KELVIN = 1250.0;
 const float SUBSTELLAR_WARMTH = 1.41;
+const float SEA_ICE_EDGE_WIGGLE = 0.3;
+const float SEA_ICE_EDGE_SOFTNESS = 0.05;
+const float ICE_SETTLEMENT_FALLOFF = 1.5;
 const vec3 INVENTED_OCEAN = vec3(0.025, 0.06, 0.11);
 const vec3 INVENTED_ICE = vec3(0.82, 0.87, 0.92);
 const float CLOUD_HIDES_SURFACE = 0.97;
@@ -1716,7 +1719,13 @@ vec3 bareRock(vec3 local, float seed, vec3 tint, float fine, float rugged) {
   return mix(rock, FRESH_ROCK_SHADE * vec3(dot(rock, vec3(0.3, 0.59, 0.11))), FRESH_ROCK_SHARE * rugged);
 }
 
-Invented inventSurface(vec3 local, vec3 sun, vec3 tint, float seed, float kelvin, float tideLocked, bool wet, float footprint, bool bareGround) {
+float iceAroundOpenSea(float fromSubstellar, float openSea, float fine, float footprint) {
+  float edge = openSea * (1.0 + SEA_ICE_EDGE_WIGGLE * (fine - 0.5));
+  float soft = max(2.0 * footprint, SEA_ICE_EDGE_SOFTNESS * openSea);
+  return smoothstep(edge - soft, edge + soft, fromSubstellar);
+}
+
+Invented inventSurface(vec3 local, vec3 sun, vec3 tint, float seed, float kelvin, float tideLocked, bool wet, float openSea, float footprint, bool bareGround) {
   Invented made = Invented(tint, vec3(0.0), 0.0, kelvin, tint, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0);
   float sunHeight = dot(local, sun);
   vec3 p = local * 1.7 + seed;
@@ -1732,11 +1741,13 @@ Invented inventSurface(vec3 local, vec3 sun, vec3 tint, float seed, float kelvin
     float warmth = tideLocked > 0.5 ? kelvin + 42.0 * sunHeight + 14.0 : kelvin + 32.0 - 60.0 * poleward;
     warmth += 26.0 * (fine - 0.5) + 30.0 * (plains - 0.5);
     bool terrainMapped = uMappedTerrain.w > 0.0;
+    bool landless = openSea > 0.0;
+    float fromSubstellar = acos(clamp(sunHeight, -1.0, 1.0));
     Tectonic tectonic = Tectonic(0.0, 0.0);
-    if (!terrainMapped) tectonic = tectonicRelief(local, seed, plains, fine, octaves);
-    float aboveSea = terrainMapped ? mappedAboveSea(local, detailNoise(local * RELIEF_SCALE + seed, octaves)) : tectonic.heightKm / (tectonic.heightKm > 0.0 ? LAND_RISE_KM : SEA_FLOOR_KM);
+    if (!terrainMapped && !landless) tectonic = tectonicRelief(local, seed, plains, fine, octaves);
+    float aboveSea = landless ? -1.0 : terrainMapped ? mappedAboveSea(local, detailNoise(local * RELIEF_SCALE + seed, octaves)) : tectonic.heightKm / (tectonic.heightKm > 0.0 ? LAND_RISE_KM : SEA_FLOOR_KM);
     float land = smoothstep(0.0, max(0.004, 2.0 * footprint), aboveSea);
-    float ice = smoothstep(FREEZING_KELVIN + 3.0, FREEZING_KELVIN - 3.0, warmth - 5.0 * land);
+    float ice = landless ? iceAroundOpenSea(fromSubstellar, openSea, fine, footprint) : smoothstep(FREEZING_KELVIN + 3.0, FREEZING_KELVIN - 3.0, warmth - 5.0 * land);
     float crack = ice > 0.0 && land < 1.0 ? 1.0 - smoothstep(0.0, 0.035, abs(terrain(p * 3.4 + 5.0 * warp) - 0.5)) : 0.0;
     vec3 ground = bareRock(local, seed, tint, fine, tectonic.rugged);
     made.reliefGain = terrainMapped ? 1.0 : mix(LOWLAND_RELIEF, MOUNTAIN_RELIEF, tectonic.rugged);
@@ -1755,12 +1766,13 @@ Invented inventSurface(vec3 local, vec3 sun, vec3 tint, float seed, float kelvin
     if (bareGround) {
       float mountains = terrainMapped ? MAPPED_MOUNTAIN_SHARE * MOUNTAIN_KM * max(detailNoise(local * RELIEF_SCALE + seed, octaves), 0.0) * smoothstep(0.0, 0.06, aboveSea) : 0.0;
       made.heightKm = aboveSea > 0.0 ? LAND_RISE_KM * aboveSea + mountains : mix(SEA_FLOOR_KM * aboveSea, FROZEN_SEA_KM, ice);
-      float coast = exp(-COAST_CROWDING * max(aboveSea, 0.0));
+      float coast = landless ? 1.0 : exp(-COAST_CROWDING * max(aboveSea, 0.0));
+      float settledGround = landless ? ice * exp(-ICE_SETTLEMENT_FALLOFF * max(fromSubstellar - openSea, 0.0)) : land;
       float region = smoothstep(0.42, 0.62, terrain(local * 5.0 + seed + 33.0));
       float roads = smoothstep(0.07, 0.0, abs(terrain(local * 16.0 + seed + 2.0 * warp) - 0.5)) * smoothstep(0.4, 0.65, broadNoise(local * 60.0 + seed));
       float cities = citiesNear(local, 16.0, seed) + 0.8 * citiesNear(local, 45.0, seed) + 0.5 * citiesNear(local, 110.0, seed);
       float crowded = mix(0.3, 1.0, coast) * mix(0.15, 1.0, region);
-      made.settled = land * mix(1.0, FROZEN_LAND_SETTLED, ice) * crowded * max(3.2 * cities + 0.4 * roads - 0.09, 0.0);
+      made.settled = settledGround * mix(1.0, FROZEN_LAND_SETTLED, ice) * crowded * max(3.2 * cities + 0.4 * roads - 0.09, 0.0);
     }
     float relief = max(land, 0.25 * ice);
     if (relief > 0.0) made.slope = RELIEF_STRENGTH * relief * made.reliefGain * reliefSlope(local * RELIEF_SCALE + seed, octaves);
@@ -1839,7 +1851,7 @@ vec3 shadeBody(int i, vec3 direction, float hit, float radius) {
   float mu = max(dot(normal, -direction), 0.0);
   if (look.w == BODY_STAR) return look.rgb * (0.4 + 0.6 * mu);
   bool invented = INVENTED_PASS == 1;
-  bool wet = invented && uBodyWet[i] > 0.5;
+  bool wet = invented && uBodySea[i].x > 0.5;
 
   BodyFrame frame = BodyFrame(uBodyNorth[i], uBodyMeridian[i], cross(uBodyNorth[i], uBodyMeridian[i]));
   vec3 local = bodyLocal(normal, frame);
@@ -1903,7 +1915,7 @@ vec3 shadeBody(int i, vec3 direction, float hit, float radius) {
   if (sheet.x <= CLOUD_HIDES_SURFACE) {
     bool painted = i == uInventedBody && wet;
     if (painted) made = paintedSeaWorld(local, uv, map.y, footprint);
-    else made = inventSurface(placeOnShape(i, direction * hit - place.xyz, frame, local), sunLocal, look.rgb, map.y, map.z, uBodyLamp[i].w, wet, footprint, false);
+    else made = inventSurface(placeOnShape(i, direction * hit - place.xyz, frame, local), sunLocal, look.rgb, map.y, map.z, uBodyLamp[i].w, wet, uBodySea[i].y, footprint, false);
     albedo = made.albedo;
     vec3 slope = made.slope.x * frame.meridian + made.slope.y * frame.east + made.slope.z * frame.north;
     shaded = normalize(normal - (slope - normal * dot(slope, normal)));
@@ -3244,12 +3256,13 @@ uniform vec3 uInventedSun;
 uniform vec4 uInventedPlanet;
 uniform vec3 uInventedShape;
 uniform float uInventedFootprint;
+uniform float uInventedOpenSea;
 void main() {
   float longitude = (vUv.x - 0.5) * 6.2831853;
   float latitude = (0.5 - vUv.y) * 3.1415927;
   vec3 local = vec3(cos(latitude) * cos(longitude), cos(latitude) * sin(longitude), sin(latitude));
   bool wet = uInventedPlanet.w > 0.5;
-  Invented made = inventSurface(local, uInventedSun, uInventedTint, uInventedPlanet.x, uInventedPlanet.y, uInventedPlanet.z, wet, uInventedFootprint, true);
+  Invented made = inventSurface(local, uInventedSun, uInventedTint, uInventedPlanet.x, uInventedPlanet.y, uInventedPlanet.z, wet, uInventedOpenSea, uInventedFootprint, true);
   if (uInventedShape.x > 0.5) {
     outColour = vec4((made.heightKm - uInventedShape.y) / uInventedShape.z, made.solid, pow(clamp(made.settled, 0.0, 1.0), CITY_LIGHT_LIFT), 0.5 * made.runny + 0.5 * made.growing);
     return;

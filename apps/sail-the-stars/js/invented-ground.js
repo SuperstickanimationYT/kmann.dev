@@ -78,6 +78,7 @@ export function createInventedGround(gl, { emptyVao, latticeUnit, colourUnit, la
       uInventedSun: sunLocal,
       uInventedPlanet: [body.invented.seed, kelvinOf(body), body.tideLocked ? 1 : 0, body.invented.wet ? 1 : 0],
       uInventedShape: [shape ? 1 : 0, lowKm, rangeKm],
+      uInventedOpenSea: body.invented.openSea ?? 0,
       uInventedFootprint: (2 * Math.PI) / width,
       ...terrainUniforms(body),
     });

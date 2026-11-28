@@ -3,6 +3,11 @@ export const planets = (...rows) => rows.map((row) => Object.fromEntries(PLANET_
 
 const JUPITER_RADIUS_KM = 71492;
 
+const LHS_1140_B = {
+  ...planets(['b', 1.73, 5.6, 24.73723, 0.0946, 0.043, 89.86, null, 226, 2458399.93, null, true, 'measured'])[0],
+  openSeaAcrossKm: 4000,
+};
+
 const PROXIMA_C = {
   ...planets(['c', 2.5, 7, 1928, 1.489, 0.04, null, null, 39, null, null, false, 'least'])[0],
   speculative:
@@ -57,8 +62,7 @@ export const EXOPLANET_SYSTEMS = [
     name: 'LHS 1140', ra: 11.248632, dec: -15.2741085, parsecs: 14.9861, motion: [317.585, -596.617], radialKmS: -13.23, kelvin: 3096, radius: 0.2159, visual: 14.15,
     planets: planets(
       ['c', 1.272, 1.91, 3.77794, 0.027, 0.05, 89.8, null, 422, 2458389.2939, null, true, 'measured'],
-      ['b', 1.73, 5.6, 24.73723, 0.0946, 0.043, 89.86, null, 226, 2458399.93, null, true, 'measured'],
-    ),
+    ).concat(LHS_1140_B),
   },
   {
     name: '51 Pegasi', ra: 344.3675399, dec: 20.7690958, parsecs: 15.4614, motion: [207.363, 62.094], radialKmS: -33.139, kelvin: 5761, radius: 1.19, visual: 5.45309,
