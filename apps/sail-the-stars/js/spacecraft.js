@@ -3,6 +3,7 @@ import { LANDED, SPACECRAFT } from './spacecraft-catalogue.js';
 import { loadSpacecraftPaths, offsetInStretch, placeOnPath, within } from './spacecraft-paths.js';
 import { halfSizeKm } from './spacecraft-models.js';
 import { KM_PER_AU, KM_PER_PC, planetFromSunKm, sunShareVisible } from './solar-system.js';
+import { speculationShown } from './speculation.js';
 import { groundFrame, groundHeightMetres } from './terrain.js';
 import { add, cross, dot, normalize, scale, subtract } from './vectors.js';
 
@@ -152,9 +153,11 @@ function landed(craft, ms, bodies) {
   return { ...craft, landed: true, stop, parent: craft.on, fromSunKm, localKm, north: outward(north), meridian: outward(meridian), radiusKm: halfSizeKm(craft.model) };
 }
 
+export const craftShown = ({ speculative }) => !speculative || speculationShown();
+
 export function placeSpacecraft(ms, bodies, wanted = ALL) {
   return wanted
-    .filter((craft) => isOut(craft, ms))
+    .filter((craft) => craftShown(craft) && isOut(craft, ms))
     .map((craft) => (craft.stops ? landed : flying)(craft, ms, bodies))
     .filter(Boolean)
     .map((craft) => lit(craft, bodies));
