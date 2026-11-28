@@ -1,5 +1,5 @@
 {
-  "bytes": 7634989,
+  "bytes": 7637054,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -134,6 +134,7 @@
     "js/touch-controls.js",
     "js/vectors.js",
     "js/warp.js",
+    "js/without-air.js",
     "js/wormhole-bending.js",
     "js/wormholes.js",
     "manifest.webmanifest",
