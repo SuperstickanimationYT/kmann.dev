@@ -89,28 +89,19 @@ function writeUnresolved(row, bins, reaches) {
   }
 }
 
-const ROUND_ON_SKY = [0, 0, 1, 1];
-
-function stretchOnSky({ axis, radius, widthRadius }, toward) {
-  const along = axis.reduce((sum, value, k) => sum + value * toward[k], 0);
-  const across = axis.map((value, k) => value - along * toward[k]);
-  const acrossLength = Math.hypot(...across);
-  if (acrossLength < 1e-6) return ROUND_ON_SKY;
-  const skyRadius = Math.sqrt((radius * acrossLength) ** 2 + (widthRadius * along) ** 2);
-  return [...across.map((value) => value / acrossLength), skyRadius / widthRadius];
-}
+const ROUND_AXIS = [0, 0, 1];
 
 function writeNebulae(place, glow, shape, nebulae, camera) {
   nebulae.slice(0, MAX_NEBULAE).forEach((nebula, i) => {
     const firstGuess = Math.hypot(...nebula.present.map((value, axis) => value - camera[axis]));
     const seen = positionSeenAt(nebula.present, [0, 0, 0], firstGuess * LY_PER_PC);
     const offset = seen.map((value, axis) => value - camera[axis]);
-    const distance = Math.max(Math.hypot(...offset), 1e-3);
-    const radius = nebulaRadius(nebula);
-    const toward = offset.map((value) => value / distance);
-    place.set([...toward, Math.min((nebula.widthRadius ?? radius) / distance, 1.5)], i * 4);
-    glow.set([(nebulaLight(nebula) * NANOMAGGIES_PER_LIGHT_AT_PC) / Math.max(distance, radius) ** 2, distance, nebula.remnant ? 1 : 0, i * 0.618], i * 4);
-    shape.set(nebula.remnant ? stretchOnSky(nebula, toward) : ROUND_ON_SKY, i * 4);
+    const distance = Math.hypot(...offset);
+    const toward = distance > 0 ? offset.map((value) => value / distance) : ROUND_AXIS;
+    const widthRadius = nebula.widthRadius ?? nebulaRadius(nebula);
+    place.set([...toward, distance], i * 4);
+    glow.set([nebulaLight(nebula) * NANOMAGGIES_PER_LIGHT_AT_PC, widthRadius, nebula.remnant ? 1 : 0, i * 0.618], i * 4);
+    shape.set(nebula.remnant ? [...nebula.axis, nebula.radius] : [...ROUND_AXIS, widthRadius], i * 4);
   });
   return Math.min(nebulae.length, MAX_NEBULAE);
 }
