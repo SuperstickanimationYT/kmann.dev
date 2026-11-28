@@ -1068,7 +1068,8 @@ function startWarp(lightYears, destination) {
 }
 
 function destinationNamed(name) {
-  const place = destinations().find((listed) => listed.name.toLowerCase() === name.trim().toLowerCase());
+  const wanted = name.trim().toLowerCase();
+  const place = destinations().find((listed) => [listed.name, listed.iauName].some((called) => called?.toLowerCase() === wanted));
   return place?.now ? place.now() : place;
 }
 
@@ -1123,7 +1124,7 @@ function destinations() {
       nearestCivilization: () => nearestCivilization(game.camera, (reachPc) => starsWithin(game.camera, reachPc, { armMap, nearby })),
     });
     listedSystems = otherSystems().length;
-    selectList.replaceChildren(...destinationList.map((place) => new Option(place.group, place.name)));
+    selectList.replaceChildren(...destinationList.flatMap((place) => [place.name, place.iauName].filter(Boolean).map((called) => new Option(place.group, called))));
   }
   return destinationList ?? [];
 }
@@ -1293,7 +1294,7 @@ function inventGroundBelow() {
   if (settings || inventedGround?.name !== body.name) inventedGround = settings && { name: body.name, version: settings.version, settings };
 }
 
-const spokenName = (body) => (body.name === 'Moon' ? 'the Moon' : body.name);
+const spokenName = (body) => (body.name === 'Moon' ? 'the Moon' : body.iauName ?? body.name);
 const frameOffsetKm = (body, frame) => (frame.coRotating ? fromBodyLocal(body, frame.localKm) : frame.offsetKm);
 
 function enterSystem(entered) {

@@ -66,7 +66,7 @@ export const PULSAR_SYSTEMS = [
       periodSeconds: 0.00621853194840048, suns: ASSUMED_SUNS, kelvin: UNKNOWN_OLD_KELVIN, kelvinNote: UNKNOWN_KELVIN_NOTE,
       seenFromEarth: 'radio',
       spinAlongOrbits: true,
-      story: 'Named Lich. Its planets, found in 1992 by timing these pulses, were the first known beyond the Solar System.',
+      story: 'Its planets, found in 1992 by timing these pulses, were the first known beyond the Solar System.',
     },
     planets: planets(
       ['c', 1.5, 4.3, 66.5419, 0.3595, 0.0186, 53.1, 250.4, 37, null, 2449768.6, false, 'measured'],
