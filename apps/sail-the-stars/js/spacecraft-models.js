@@ -440,14 +440,22 @@ function maven(b) {
   for (const side of BOTH_SIDES) b.tube([side * 0.8, -1, 0.8], [side * 4.5, -6, 1.4], 0.03, steel, thin);
 }
 
+function fermiExplorer(b) {
+  b.box([0, 0, 0], [0.9, 0.9, 1.1], gold);
+  highGain(b, { radius: 0.4, z: 0.55 });
+  wings(b, { from: 0.45, length: 1.5, width: 0.9, panels: 2 });
+  b.tube([0, 0, -0.55], [0, 0, -0.75], 0.16, dark, { end: 0.2, open: true });
+  b.box([0, 0.5, 0.3], [0.2, 0.08, 0.2], mirror);
+}
+
 const MODELS = {
   voyager, pioneer, newHorizons, galileo, cassini, juno, ulysses, messenger, dawn, rosetta, parker, solarOrbiter, bepiColombo, juice, europaClipper, lucy, psyche,
-  osirisRex, hayabusa2, kepler, roadster, jamesWebb, roman, soho, gaia, orion, spaceStation, tiangong, hubble, lunarOrbiter, marsOrbiter, maven, ...LANDER_MODELS,
+  osirisRex, hayabusa2, kepler, roadster, jamesWebb, roman, soho, gaia, orion, spaceStation, tiangong, hubble, lunarOrbiter, marsOrbiter, maven, fermiExplorer, ...LANDER_MODELS,
 };
 
 const HALF_SIZE_METRES = {
   voyager: 3, pioneer: 2, newHorizons: 1.8, galileo: 4, cassini: 4, juno: 9, ulysses: 2.5, messenger: 2.5, dawn: 6, rosetta: 10, parker: 1.8, solarOrbiter: 5, bepiColombo: 9, juice: 9, europaClipper: 11, lucy: 7, psyche: 9,
-  osirisRex: 3, hayabusa2: 3, kepler: 2.4, roadster: 2, jamesWebb: 9, roman: 6, soho: 3.5, gaia: 5, orion: 7, spaceStation: 45, tiangong: 26, hubble: 7, lunarOrbiter: 3.5, marsOrbiter: 5, maven: 5,
+  osirisRex: 3, hayabusa2: 3, kepler: 2.4, roadster: 2, jamesWebb: 9, roman: 6, soho: 3.5, gaia: 5, orion: 7, spaceStation: 45, tiangong: 26, hubble: 7, lunarOrbiter: 3.5, marsOrbiter: 5, maven: 5, fermiExplorer: 3.6,
   apolloSite: 5, apolloRoverSite: 5, luna9: 0.8, surveyor: 2.2, lunokhod: 1.5, changE: 2.6, yutu: 1.3, vikram: 1.8, slim: 1.6, novaC: 2.2, blueGhost: 1.9, viking: 1.6, pathfinder: 1.5, explorationRover: 1.4, phoenix: 1.8, insight: 2,
   bigRover: 1.9, ingenuity: 0.6, zhurong: 1.5, beagle: 0.7, venera: 1.6, veneraSphere: 0.9, huygens: 0.8,
 };

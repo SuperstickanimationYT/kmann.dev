@@ -1,7 +1,7 @@
 import { LY_PER_PC, SUN_POSITION } from './milky-way.js';
 import { civilizedPlanet, otherSystems, SOLAR_SYSTEM, systemAround, systemNamed, systemOf } from './planetary-systems.js';
 import { arrivalNear, BODIES, KM_PER_PC } from './solar-system.js';
-import { isOut, placeSpacecraft } from './spacecraft.js';
+import { craftShown, isOut, placeSpacecraft } from './spacecraft.js';
 import { LANDED, SPACECRAFT } from './spacecraft-catalogue.js';
 import { simNow } from './sim-clock.js';
 import { speculationShown } from './speculation.js';
@@ -181,7 +181,7 @@ export function listDestinations({ nearby, nebulae, galaxies, speculative, neare
     SUN_DESTINATION,
     ...BODIES.filter((body) => body.kind !== 'star').map(bodyDestination),
     ...speculative.map(bodyDestination),
-    ...[...SPACECRAFT, ...LANDED].map(craftDestination),
+    ...[...SPACECRAFT, ...LANDED].filter(craftShown).map(craftDestination),
     MILKY_WAY_DESTINATION,
     ...nearestBlackHoleDestinations(nearestHole),
     ...(speculationShown() ? [nearestCivilizationDestination(nearestCivilization)] : []),

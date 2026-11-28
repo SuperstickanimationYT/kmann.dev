@@ -35,6 +35,10 @@ export const SPACECRAFT = [
   { name: 'Lunar Reconnaissance Orbiter', model: 'lunarOrbiter', faces: 'orbit', agency: 'NASA', until: day('2030-01-01'), did: 'Maps the Moon.' },
   { name: 'Mars Reconnaissance Orbiter', model: 'marsOrbiter', faces: 'orbit', agency: 'NASA', until: day('2036-01-01'), did: 'Maps Mars and relays for the rovers.' },
   { name: 'MAVEN', model: 'maven', faces: 'sun', agency: 'NASA', did: 'Studied the air of Mars. Lost contact in December 2025.' },
+  {
+    name: 'Fermi Explorer', model: 'fermiExplorer', faces: 'earth', agency: 'Fermi Explorer Mission', speculative: true, drifts: true,
+    did: 'Planned probe to Alpha Centauri, to launch by 2029 if funded. Dives to 0.42 AU and fires near the Sun for 12 years, then leaves at 24 km/s for where the star will be in 79,500 years: today that spot is in Cancer, far from the star.',
+  },
 ];
 
 const at = (date, lat, lon) => ({ ms: day(date), lat, lon });

@@ -205,7 +205,7 @@ function flightFacts(body) {
 function craftFacts({ body, distanceKm }) {
   return {
     title: body.name,
-    kind: body.on ? `${body.rover ? 'Rover' : 'Lander'} on ${body.on === 'Moon' ? 'the Moon' : body.on}` : 'Spacecraft',
+    kind: body.on ? `${body.rover ? 'Rover' : 'Lander'} on ${body.on === 'Moon' ? 'the Moon' : body.on}` : body.speculative ? 'Planned spacecraft; path and look made up from the plan' : 'Spacecraft',
     facts: [...(body.fromSunKm ? [['Distance', formatMetres(distanceKm)]] : []), ['Sent by', body.agency], ...flightFacts(body), ['', body.did]],
   };
 }

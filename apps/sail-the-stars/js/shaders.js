@@ -89,7 +89,17 @@ float starburst(vec2 offset, float reach) {
 }
 `;
 
+const EXACT_SINE = `
+const float GPU_SINE_ROUGH_BELOW = 0.1;
+
+float exactSine(float angle) {
+  float squared = angle * angle;
+  return angle < GPU_SINE_ROUGH_BELOW ? angle * (1.0 - squared / 6.0 * (1.0 - squared / 20.0)) : sin(angle);
+}
+`;
+
 const BODY_OCCLUDERS = `
+${EXACT_SINE}
 uniform vec4 uBodyOccluder[${MAX_BODIES}];
 uniform vec3 uBodyNorth[${MAX_BODIES}];
 uniform float uBodyFlattening[${MAX_BODIES}];
@@ -104,7 +114,7 @@ bool behindOblate(int i, vec3 direction) {
   vec3 ray = normalize(direction + north * dot(direction, north) * stretch + narrow * dot(direction, narrow));
   vec3 roundedCentre = centre + north * dot(centre, north) * stretch + narrow * dot(centre, narrow);
   float along = dot(ray, roundedCentre);
-  return along > 0.0 && length(ray * along - roundedCentre) < sin(uBodyOccluder[i].w) * uBodyNarrowing[i].w;
+  return along > 0.0 && length(ray * along - roundedCentre) < exactSine(uBodyOccluder[i].w) * uBodyNarrowing[i].w;
 }
 
 bool behindBody(vec3 direction) {
@@ -628,6 +638,7 @@ export const GROUND_DETAIL_SLOPE_RANGE = 2;
 const EYE_SHARED = `
 precision highp float;
 precision highp int;
+${EXACT_SINE}
 uniform sampler2D uSky;
 uniform vec3 uWhiteBalance;
 uniform uint uFrameSeed;
@@ -1325,7 +1336,7 @@ vec3 rounded(int i, vec3 place) {
 }
 
 float longestRadius(int i) {
-  return sin(uBodyPlace[i].w) * uBodyNarrowing[i].w;
+  return exactSine(uBodyPlace[i].w) * uBodyNarrowing[i].w;
 }
 
 vec3 surfaceNormal(int i, vec3 fromCentre) {
@@ -1389,7 +1400,7 @@ Haze hazeAround(int i, vec3 direction) {
   int k = hazeOf(i);
   if (k < 0) return NO_HAZE;
   vec3 centre = uBodyPlace[i].xyz;
-  float radius = sin(uBodyPlace[i].w);
+  float radius = exactSine(uBodyPlace[i].w);
   float along = dot(direction, centre) / radius;
   vec3 nearest = (direction * dot(direction, centre) - centre) / radius;
   float miss = length(nearest);
@@ -1842,7 +1853,7 @@ vec3 placeOnShape(int i, vec3 fromCentre, BodyFrame frame, vec3 ballLocal) {
   if (uBodyFlattening[i] <= 0.0) return ballLocal;
   vec3 narrow = uBodyNarrowing[i].xyz;
   inverseAxes = vec3(1.0, 1.0 + dot(narrow, narrow), 1.0 / (1.0 - uBodyFlattening[i])) / uBodyNarrowing[i].w;
-  return bodyLocal(fromCentre, frame) / sin(uBodyPlace[i].w);
+  return bodyLocal(fromCentre, frame) / exactSine(uBodyPlace[i].w);
 }
 
 #ifndef INVENTED_PASS
@@ -2037,7 +2048,7 @@ float ringRadiusKm(vec3 fromCentre, float radius) {
 vec4 ringSeen(int i, vec3 direction, out float ringHit) {
   ringHit = -1.0;
   vec3 centre = uBodyPlace[i].xyz;
-  float radius = sin(uBodyPlace[i].w);
+  float radius = exactSine(uBodyPlace[i].w);
   vec3 north = uBodyNorth[i];
   float facing = dot(direction, north);
   float ringReach = length(centre) + radius * RING_OUTER_KM / uRingedBodyKm;
@@ -2086,7 +2097,7 @@ float sunThroughRings(int i, vec3 direction, float hit) {
   if (abs(sunRise) < 1e-6) return 1.0;
   float toPlane = -dot(fromCentre, north) / sunRise;
   if (toPlane <= 0.0) return 1.0;
-  float radius = sin(uBodyPlace[i].w);
+  float radius = exactSine(uBodyPlace[i].w);
   vec3 shadowPlace = fromCentre + sun * toPlane;
   float rKm = ringRadiusKm(shadowPlace, radius);
   vec3 outward = normalize(shadowPlace);
@@ -2223,7 +2234,7 @@ float mirrorCover(int i, vec3 direction, out vec3 colour) {
   if (abs(along) < 1e-4) return 0.0;
   float reach = dot(place.xyz, uBodyNorth[i]) / along;
   if (reach <= 0.0) return 0.0;
-  float radius = sin(place.w);
+  float radius = exactSine(place.w);
   vec3 spot = direction * reach - place.xyz;
   float footprint = uPixelAngle * reach / radius;
   float cover = clamp((1.0 - length(spot) / radius) / footprint + 0.5, 0.0, 1.0);
@@ -2257,7 +2268,7 @@ struct BodyHit {
 BodyHit bodyHit(int i, vec3 direction) {
   vec4 place = uBodyPlace[i];
   bool oblate = uBodyFlattening[i] > 0.0;
-  float radius = oblate ? longestRadius(i) : sin(place.w);
+  float radius = oblate ? longestRadius(i) : exactSine(place.w);
   vec3 roundedRay = oblate ? rounded(i, direction) : direction;
   float stretch = oblate ? length(roundedRay) : 1.0;
   vec3 ray = roundedRay / stretch;
