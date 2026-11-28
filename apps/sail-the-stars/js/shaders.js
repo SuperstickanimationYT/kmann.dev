@@ -3752,7 +3752,9 @@ export const EYE_STAR_VERTEX = `#version 300 es
 ${COMMON}
 layout(location = 0) in vec3 aOffset;
 layout(location = 1) in vec3 aLook;
+layout(location = 2) in vec3 aDrift;
 uniform vec3 uAnchorShift;
+uniform float uDriftYears;
 uniform vec3 uWhiteBalance;
 uniform vec4 uPlanet;
 ${BODY_OCCLUDERS}
@@ -3872,7 +3874,7 @@ void hide() {
 }
 
 void main() {
-  vec3 offset = gl_VertexID == uHostStar ? uHostOffset : aOffset - uAnchorShift;
+  vec3 offset = gl_VertexID == uHostStar ? uHostOffset : aOffset + aDrift * uDriftYears - uAnchorShift;
   float distance = length(offset);
   vec3 seen = offset / distance;
   bool behindBodyBeforeWarp = uHoleImage < FIRST_FAR_IMAGE && behindBody(seen);
@@ -3971,7 +3973,9 @@ export const CAMERA_STAR_VERTEX = `#version 300 es
 ${COMMON}
 layout(location = 0) in vec3 aOffset;
 layout(location = 1) in vec3 aLook;
+layout(location = 2) in vec3 aDrift;
 uniform vec3 uAnchorShift;
+uniform float uDriftYears;
 uniform float uElectronsPerNanomaggy;
 uniform float uElectronsPerUnit;
 uniform float uPsfPixels;
@@ -3989,7 +3993,7 @@ vec3 bandFluxes(float colour) {
 }
 
 void main() {
-  vec3 offset = aOffset - uAnchorShift;
+  vec3 offset = aOffset + aDrift * uDriftYears - uAnchorShift;
   float distance = length(offset);
   vec3 local = vec3(dot(offset, uRight), dot(offset, uUp), dot(offset, uForward));
   if (local.z <= 0.0) {

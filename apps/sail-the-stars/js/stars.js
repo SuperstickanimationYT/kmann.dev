@@ -1,12 +1,13 @@
 import {
-  armedShape, fromGalactic, fromHeliocentric, GALAXY_HALF_HEIGHT, GALAXY_RADIUS, LY_PER_PC, oldShape, positionSeenAt,
-  sampleArmMap, SUN_PECULIAR, SUN_POSITION, velocityFromHeliocentric, youngShape,
+  armedShape, driftReachPc, fromGalactic, fromHeliocentric, GALAXY_HALF_HEIGHT, GALAXY_RADIUS, LY_PER_PC, movingWithTime, oldShape, positionSeenAt,
+  sampleArmMap, starYears, SUN_POSITION, SUN_VELOCITY, velocityFromHeliocentric, youngShape,
 } from './milky-way.js';
 import { ALL_BINS, ARMED_BINS, colourIndex, luminosityOf, YOUNG_BINS } from './population.js';
 import { createRandom } from './random.js';
 
-export const STAR_FLOATS = 6;
-const STAR_DISTANCE = 5;
+export const STAR_FLOATS = 9;
+export const STAR_DISTANCE = 5;
+const STAR_DRIFT = 6;
 export const KIND = { field: 0, cluster: 1, catalogue: 2, sun: 3 };
 
 const NEARBY_BYTES = 24;
@@ -18,7 +19,6 @@ const NEAREST_SPRITE_PC = 1e-16;
 const CROWDING_SAMPLES = 160;
 
 export const SUN_ABSOLUTE = 4.83;
-export const SUN_VELOCITY = velocityFromHeliocentric(SUN_PECULIAR);
 
 const YOUNG_LOCAL_LIGHT = YOUNG_BINS.reduce((sum, bin) => sum + bin.density * luminosityOf(bin.absolute), 0);
 
@@ -37,13 +37,13 @@ export async function loadNearbyStars(url, namesUrl) {
   for (let at = 0; at < buffer.byteLength; at += NEARBY_BYTES) {
     const float = (offset) => packed.getFloat32(at + offset, true);
     const short = (offset) => packed.getInt16(at + offset, true);
-    stars.push({
+    stars.push(movingWithTime({
       position: fromHeliocentric([float(0), float(4), float(8)]),
       velocity: velocityFromHeliocentric([short(12) / 10, short(14) / 10, short(16) / 10]),
       absolute: short(18) / 1000,
       colour: short(20) / 1000,
       name: names[at / NEARBY_BYTES] ?? null,
-    });
+    }));
   }
   return stars;
 }
@@ -152,7 +152,7 @@ function brightEnoughForCatalogue(present, absolute) {
   return fromSun < NEARBY_REACH && absolute + 5 * Math.log10(Math.max(fromSun, 0.1) / 10) < NEARBY_LIMIT;
 }
 
-function createCollector({ camera, axis, tanHalf, limit, nearbyActive }) {
+function createCollector({ camera, axis, tanHalf, limit, nearbyActive, years }) {
   const values = [];
   const kinds = [];
   const names = [];
@@ -161,7 +161,7 @@ function createCollector({ camera, axis, tanHalf, limit, nearbyActive }) {
 
   const add = (present, velocity, absolute, colour, kind, key, name = null) => {
     const delay = Math.hypot(present[0] - camera[0], present[1] - camera[1], present[2] - camera[2]) * LY_PER_PC;
-    const seen = positionSeenAt(present, velocity, delay);
+    const seen = positionSeenAt(present, velocity, delay, years);
     const rx = seen[0] - camera[0];
     const ry = seen[1] - camera[1];
     const rz = seen[2] - camera[2];
@@ -169,7 +169,8 @@ function createCollector({ camera, axis, tanHalf, limit, nearbyActive }) {
     if (distance < NEAREST_SPRITE_PC) return;
     if (absolute + 5 * Math.log10(distance / 10) > limit) return;
     if (axis && (rx * axis[0] + ry * axis[1] + rz * axis[2]) / distance < cosHalf) return;
-    values.push(rx, ry, rz, absolute, colour, distance);
+    const yearOn = positionSeenAt(present, velocity, delay, years + 1);
+    values.push(rx, ry, rz, absolute, colour, distance, yearOn[0] - seen[0], yearOn[1] - seen[1], yearOn[2] - seen[2]);
     kinds.push(kind);
     names.push(name);
     keys.push(key);
@@ -204,8 +205,8 @@ function forEachFieldStarNear(centre, reachPc, binIndex, armMap, collector) {
 
 function fieldStarsWithin(centre, reachPc, armMap) {
   const found = [];
-  const add = (position, velocity, absolute, colour, kind) => found.push({ position, velocity, absolute, colour, kind });
-  ALL_BINS.forEach((_, binIndex) => forEachFieldStarNear(centre, reachPc, binIndex, armMap, { add, shadowedByCatalogue: brightEnoughForCatalogue }));
+  const add = (position, velocity, absolute, colour, kind) => found.push(movingWithTime({ position, velocity, absolute, colour, kind }));
+  ALL_BINS.forEach((_, binIndex) => forEachFieldStarNear(centre, reachPc + driftReachPc(), binIndex, armMap, { add, shadowedByCatalogue: brightEnoughForCatalogue }));
   return found;
 }
 
@@ -222,9 +223,9 @@ const FARTHEST_LIGHT_DELAY_DRIFT_PC = 2;
 export function fieldStarSeenAt(seen, absolute, armMap) {
   const found = [];
   const add = (position, velocity, shone, colour) => {
-    if (shone === absolute) found.push({ position, velocity, absolute, colour });
+    if (shone === absolute) found.push(movingWithTime({ position, velocity, absolute, colour }));
   };
-  forEachFieldStarNear(seen, FARTHEST_LIGHT_DELAY_DRIFT_PC, nearestBinIndex(absolute), armMap, { add, shadowedByCatalogue: () => false });
+  forEachFieldStarNear(seen, FARTHEST_LIGHT_DELAY_DRIFT_PC + driftReachPc(), nearestBinIndex(absolute), armMap, { add, shadowedByCatalogue: () => false });
   return found[0] ?? null;
 }
 
@@ -298,7 +299,8 @@ function binsWithinBudget(expected, budget) {
 
 export function gatherStars({ camera, axis = null, tanHalf = 0, limit, budget, armMap, nebulae, nearby }) {
   const nearbyActive = nearby.length > 0;
-  const collector = createCollector({ camera, axis, tanHalf, limit, nearbyActive });
+  const years = starYears();
+  const collector = createCollector({ camera, axis, tanHalf, limit, nearbyActive, years });
   const affordable = axis ? binsWithinBudget(expectedConeCounts(camera, axis, tanHalf, limit, armMap), budget) : ALL_BINS.map(() => true);
   const reaches = [];
 
@@ -323,7 +325,7 @@ export function gatherStars({ camera, axis = null, tanHalf = 0, limit, budget, a
 
   const resolved = (absolute) => reaches[nearestBinIndex(absolute)] > 0;
   nearby.forEach((star) => {
-    if (star.hole || star.pulsar || resolved(star.absolute)) collector.add(star.position, star.velocity, star.absolute, star.colour, KIND.catalogue, star, star.name);
+    if (star.hole || star.pulsar || resolved(star.absolute)) collector.add(star.present ?? star.position, star.velocity, star.absolute, star.colour, KIND.catalogue, star, star.name);
   });
   if (resolved(SUN_ABSOLUTE)) collector.add(SUN_POSITION, SUN_VELOCITY, SUN_ABSOLUTE, 0.65, KIND.sun, 'Sun', 'Sun');
 
@@ -335,7 +337,14 @@ export function gatherStars({ camera, axis = null, tanHalf = 0, limit, budget, a
     names: collector.names,
     keys: collector.keys,
     reaches,
+    years,
   };
+}
+
+export function starOffsetAt(stars, index, years = starYears()) {
+  const at = index * STAR_FLOATS;
+  const since = years - stars.years;
+  return [0, 1, 2].map((axis) => stars.precise[at + axis] + stars.precise[at + STAR_DRIFT + axis] * since);
 }
 
 function nearestSightings(lists) {
@@ -352,14 +361,16 @@ export function starsOfBoth(departure, arrival) {
   const kinds = Uint8Array.from(sightings, ({ stars, index }) => stars.kinds[index]);
   const names = sightings.map(({ stars, index }) => stars.names[index]);
   const keys = sightings.map(({ stars, index }) => stars.keys[index]);
+  const { years } = arrival.stars;
   const measuredFrom = (anchor) => {
     const precise = [];
     sightings.forEach(({ stars, anchor: seenFrom, index }) => {
-      const [x, y, z, absolute, colour] = stars.precise.slice(index * STAR_FLOATS, (index + 1) * STAR_FLOATS);
-      const offset = [x, y, z].map((value, axis) => value + (seenFrom[axis] - anchor[axis]));
-      precise.push(...offset, absolute, colour, Math.hypot(...offset));
+      const at = index * STAR_FLOATS;
+      const [absolute, colour] = stars.precise.slice(at + 3, at + 5);
+      const offset = starOffsetAt(stars, index, years).map((value, axis) => value + (seenFrom[axis] - anchor[axis]));
+      precise.push(...offset, absolute, colour, Math.hypot(...offset), ...stars.precise.slice(at + STAR_DRIFT, at + STAR_FLOATS));
     });
-    return { anchor, stars: { count: sightings.length, values: Float32Array.from(precise), precise, kinds, names, keys, reaches: arrival.stars.reaches } };
+    return { anchor, stars: { count: sightings.length, values: Float32Array.from(precise), precise, kinds, names, keys, reaches: arrival.stars.reaches, years } };
   };
   return { departing: measuredFrom(departure.anchor), arriving: measuredFrom(arrival.anchor), landed: arrival };
 }

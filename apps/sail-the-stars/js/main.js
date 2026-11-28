@@ -4,7 +4,7 @@ import { CAMERA, imageFromRows, levelsFor, measureSignal, skyFillsPixels } from 
 import { createCutscene } from './cutscene.js';
 import { bodyDestination, craftDestination, craftNow, galaxyDestination, isSpeculative, listDestinations, nebulaDestination, placedNow, plainStarDestination, speculativeBodiesNow, starDestination, SUN_DESTINATION } from './destinations.js';
 import { GALAXIES, placeGalaxies } from './galaxies.js';
-import { AU_PER_LY, buildArmMap, DEGREES, equatorialToFrame, LY_PER_PC, positionSeenAt, SUN_POSITION } from './milky-way.js';
+import { AU_PER_LY, buildArmMap, DEGREES, equatorialToFrame, LY_PER_PC, positionSeenAt, setStarYears, starYears, SUN_POSITION } from './milky-way.js';
 import { describePick } from './picking.js';
 import { menuScene, turnedApart } from './menu-scene.js';
 import { DEFAULT_MODE, MENU_SCENE, MODES, modeFromName } from './modes.js';
@@ -44,14 +44,14 @@ import { drawCraftMarks, drawCraftPath, drawOrbits, drawRocketPath, rocketPathCo
 import { cruiseOf, cruisePoint, flightDates, isOut, loadSpacecraft, placeSpacecraft } from './spacecraft.js';
 import { createPathTracer } from './craft-path-line.js';
 import { offsetInStretch } from './spacecraft-paths.js';
-import { backToNow, capRate, capRateWithin, describeRate, EARLIEST_MS, faster, hitTimeLimit, jumpTo, LATEST_MS, paused, playFrom, realTime, simNow, slower, togglePause } from './sim-clock.js';
+import { backToNow, capRate, capRateWithin, describeRate, EARLIEST_MS, faster, hitTimeLimit, jumpTo, LATEST_MS, paused, playFrom, realTime, simNow, simYearsSinceJ2000, slower, togglePause } from './sim-clock.js';
 import { EYE_HEIGHT_METRES, groundFrame, groundHeightMetres } from './terrain.js';
 import { createGroundPatches } from './ground-patches.js';
 import { createSpeedDial, createThumbStick, createTwoFingerGesture, touchScreen } from './touch-controls.js';
 import { drainageOf } from './river-ribbons.js';
 import { riversNear } from './rivers.js';
 import { cockpitUniforms, OVERSHOOT_LY, SHIP, throughWindow, viewBasis } from './ship.js';
-import { fieldStarSeenAt, gatherStars, KIND, loadNearbyStars, placeNebulae, starsOfBoth, starsWithin, SUN_ABSOLUTE } from './stars.js';
+import { fieldStarSeenAt, gatherStars, KIND, loadNearbyStars, placeNebulae, STAR_DISTANCE, STAR_FLOATS, starOffsetAt, starsOfBoth, starsWithin, SUN_ABSOLUTE } from './stars.js';
 import { add, cross, dot, normalize, orthonormal, rotateAbout, rotateBasis, scale, subtract } from './vectors.js';
 import { otherEnd, spokenHost, throughThroat, travel } from './wormholes.js';
 
@@ -71,8 +71,7 @@ const REGATHER_DISTANCE = 0.3;
 const REGATHER_INTERVAL = 150;
 const REGATHER_SHARE_OF_NEAREST_STAR = 0.5;
 const SHORTEST_REGATHER_DISTANCE = 1e-9;
-const STAR_STRIDE = 6;
-const STAR_DISTANCE_SLOT = 5;
+const REGATHER_YEARS = 2000;
 const LOOK_RATE = 0.9;
 const ROLL_RATE = 0.9;
 const LANDING_REARM_KM = 1;
@@ -182,6 +181,7 @@ let eyeStars = null;
 let eyeAnchor = null;
 let eyeNearestStarPc = Infinity;
 let eyeGatheredAt = 0;
+let eyeGatheredIn = null;
 let eyeStarsChanged = false;
 let photo = null;
 let statusTimer = 0;
@@ -529,11 +529,28 @@ const simDateInput = $('[data-sim-date-input]');
 const SIM_TIME_REFRESH_MS = 250;
 let simTimeShownAt = -Infinity;
 
-const utcMinute = (ms) => new Date(ms).toISOString().slice(0, 16);
+const twoDigits = (value) => String(value).padStart(2, '0');
+function utcMinute(ms) {
+  const date = new Date(ms);
+  const day = [date.getUTCMonth() + 1, date.getUTCDate()].map(twoDigits).join('-');
+  return `${String(date.getUTCFullYear()).padStart(4, '0')}-${day}T${twoDigits(date.getUTCHours())}:${twoDigits(date.getUTCMinutes())}`;
+}
+const LOCAL_MINUTE = /^(\d{4,6})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/;
+function parseUtcMinute(text) {
+  const parts = LOCAL_MINUTE.exec(text);
+  if (!parts) return NaN;
+  const [year, month, day, hour, minute] = parts.slice(1).map(Number);
+  return Date.UTC(year, month - 1, day, hour, minute);
+}
 const formatSimDate = (ms) => `${utcMinute(ms).replace('T', ' ')} UTC`;
+const FIRST_FIVE_DIGIT_YEAR = 10000;
+function spokenYear(ms) {
+  const year = new Date(ms).getUTCFullYear();
+  return year < FIRST_FIVE_DIGIT_YEAR ? String(year) : year.toLocaleString('en');
+}
 
 function showSimTime(now) {
-  if (hitTimeLimit()) showStatus(`Time only runs from ${new Date(EARLIEST_MS).getUTCFullYear()} to ${new Date(LATEST_MS).getUTCFullYear()}, so it stopped there.`);
+  if (hitTimeLimit()) showStatus(`Time only runs from ${spokenYear(EARLIEST_MS)} to ${spokenYear(LATEST_MS)}, so it stopped there.`);
   if (now - simTimeShownAt < SIM_TIME_REFRESH_MS) return;
   simTimeShownAt = now;
   const shown = formatSimDate(simNow());
@@ -951,7 +968,10 @@ function showStars({ stars, anchor }) {
   eyeStars = stars;
   eyeAnchor = anchor;
   eyeStarsChanged = true;
+  eyeGatheredIn = { system, position: system.position };
 }
+
+const carriedSinceGather = () => (eyeGatheredIn?.system === system ? subtract(system.position, eyeGatheredIn.position) : [0, 0, 0]);
 
 function rollTo(up, level) {
   const sideways = dot(up, level.right);
@@ -2497,7 +2517,7 @@ function nextSkyRedraw() {
 
 function nearestStarPc(stars) {
   let nearest = Infinity;
-  for (let i = STAR_DISTANCE_SLOT; i < stars.precise.length; i += STAR_STRIDE) nearest = Math.min(nearest, stars.precise[i]);
+  for (let i = STAR_DISTANCE; i < stars.precise.length; i += STAR_FLOATS) nearest = Math.min(nearest, stars.precise[i]);
   return nearest;
 }
 
@@ -2514,26 +2534,25 @@ function meetStarsWithin(reachPc) {
   if (eyeNearestStarPc > reachPc) return;
   const { count, precise, kinds, keys } = eyeStars;
   for (let i = 0; i < count; i++) {
-    const at = i * STAR_STRIDE;
-    if (precise[at + STAR_DISTANCE_SLOT] > reachPc) continue;
-    const star = starFrom({ kind: kinds[i], key: keys[i], position: add(eyeAnchor, precise.slice(at, at + 3)), absolute: precise[at + 3] });
+    const at = i * STAR_FLOATS;
+    if (precise[at + STAR_DISTANCE] > reachPc) continue;
+    const star = starFrom({ kind: kinds[i], key: keys[i], position: add(eyeAnchor, starOffsetAt(eyeStars, i)), absolute: precise[at + 3] });
     if (star) systemAround(star);
   }
 }
 
 function refreshEyeStars(now) {
   if (!nearby.length || glide) return;
-  const drift = eyeAnchor ? Math.hypot(...subtract(game.camera, eyeAnchor)) : Infinity;
-  if (eyeStars && (drift < regatherDistancePc() || now - eyeGatheredAt < REGATHER_INTERVAL)) return;
-  eyeAnchor = [...game.camera];
-  eyeStars = gatherEyeStars(eyeAnchor);
+  const drift = eyeAnchor ? Math.hypot(...subtract(subtract(game.camera, eyeAnchor), carriedSinceGather())) : Infinity;
+  const aged = eyeStars && Math.abs(starYears() - eyeStars.years) > REGATHER_YEARS;
+  if (eyeStars && (now - eyeGatheredAt < REGATHER_INTERVAL || (!aged && drift < regatherDistancePc()))) return;
+  showStars({ anchor: [...game.camera], stars: gatherEyeStars(game.camera) });
   eyeNearestStarPc = nearestStarPc(eyeStars);
   if (game.mode.solarSystem) {
     meetStarsWithin(SYSTEM_REACH_PC + regatherDistancePc());
     blackHolesWithin(game.camera, SYSTEM_REACH_PC + regatherDistancePc(), armMap).forEach(systemAround);
   }
   eyeGatheredAt = now;
-  eyeStarsChanged = true;
 }
 
 function eyeView() {
@@ -2551,6 +2570,7 @@ let lastFrame = performance.now();
 function frame(now) {
   const seconds = Math.min(0.1, (now - lastFrame) / 1000);
   lastFrame = now;
+  setStarYears(simYearsSinceJ2000());
   if (!intro && !game.over && game.mode.scored && !photo?.running && !warp && document.visibilityState === 'visible') game.clock += seconds;
   if (intro) advanceIntro(now);
   const warpView = warp ? advanceWarp(now) : null;
@@ -2772,15 +2792,15 @@ function nearestStarAt([x, y], reachPx) {
   const shift = subtract(game.camera, eyeAnchor);
   let nearest = null;
   for (let i = 0; i < eyeStars.count; i++) {
-    const offset = subtract(eyeStars.precise.slice(i * 6, i * 6 + 3), shift);
+    const offset = subtract(starOffsetAt(eyeStars, i), shift);
     const spot = spotOnStage(offset);
     if (!spot) continue;
     const distance = Math.hypot(...offset);
     if (game.mode.cockpit && !throughWindow(game.ship, scale(offset, 1 / distance))) continue;
-    if (eyeStars.precise[i * 6 + 3] + 5 * Math.log10(distance / 10) > EYE_LIMIT) continue;
+    if (eyeStars.precise[i * STAR_FLOATS + 3] + 5 * Math.log10(distance / 10) > EYE_LIMIT) continue;
     const miss = Math.hypot(spot.x - x, spot.y - y);
     if (miss <= reachPx && (!nearest || miss < nearest.miss)) {
-      nearest = { kind: eyeStars.kinds[i], key: eyeStars.keys[i], name: eyeStars.names[i], absolute: eyeStars.precise[i * 6 + 3], colour: eyeStars.precise[i * 6 + 4], distance, miss, offset };
+      nearest = { kind: eyeStars.kinds[i], key: eyeStars.keys[i], name: eyeStars.names[i], absolute: eyeStars.precise[i * STAR_FLOATS + 3], colour: eyeStars.precise[i * STAR_FLOATS + 4], distance, miss, offset };
     }
   }
   return nearest;
@@ -2823,6 +2843,7 @@ const nebulaOffsetPc = (nebula) => {
 };
 
 const placedAt = (position) => () => subtract(position, game.camera);
+const placedWith = (star) => () => subtract(star.position, game.camera);
 
 function bodyPick(body) {
   return {
@@ -2865,7 +2886,7 @@ function pickFor(destination) {
 function hostPick(name) {
   const system = systemNamed(name);
   const { catalogueStar, data, star } = system;
-  const locate = placedAt(catalogueStar.position);
+  const locate = placedWith(catalogueStar);
   return {
     ...catalogueStar,
     kind: catalogueStar.kind ?? KIND.catalogue,
@@ -3264,7 +3285,7 @@ $('[data-time-faster]').addEventListener('click', () => changeTime(faster));
 $('[data-time-pause]').addEventListener('click', () => changeTime(togglePause));
 $('[data-time-now]').addEventListener('click', () => changeTime(backToNow));
 simDateInput.addEventListener('change', () => {
-  const chosen = Date.parse(`${simDateInput.value}Z`);
+  const chosen = parseUtcMinute(simDateInput.value);
   if (Number.isFinite(chosen)) changeTime(() => jumpTo(chosen));
 });
 const moreButton = $('[data-more]');

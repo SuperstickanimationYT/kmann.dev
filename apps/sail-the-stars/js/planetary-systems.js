@@ -15,7 +15,8 @@ const FARTHEST_SEARCH_PC = 128;
 
 export const SOLAR_SYSTEM = withWormholes({ name: 'Sun', position: SUN_POSITION, light: [1, 1, 1], place: placeBodies, planetFromStarKm: planetFromSunKm, paths: orbitPaths });
 
-const seedOf = ({ position }) => hashCell(...position.map((value) => Math.round(value * POSITION_STEPS_PER_PC)), 60013);
+const epochPosition = (star) => star.present ?? star.position;
+const seedOf = (star) => hashCell(...epochPosition(star).map((value) => Math.round(value * POSITION_STEPS_PER_PC)), 60013);
 const systemOfHole = (star) => blackHoleSystem(star, seedOf(star));
 
 const others = [...EXOPLANET_HOSTS.map(withWormholes), ...PULSAR_HOSTS, ...KNOWN_BLACK_HOLES.map(systemOfHole)];
@@ -41,11 +42,12 @@ export function knowStarsNearSun(stars) {
   starsNearSun = stars;
 }
 
-function companionAu({ position }) {
-  const alongside = starsNearSun.filter((star) => Math.abs(star.position[0] - position[0]) < FARTHEST_COMPANION_PC);
+function companionAu(star) {
+  const position = epochPosition(star);
+  const alongside = starsNearSun.filter((other) => Math.abs(other.present[0] - position[0]) < FARTHEST_COMPANION_PC);
   let nearest = Infinity;
-  for (const star of alongside) {
-    const distance = distanceBetween(star.position, position);
+  for (const other of alongside) {
+    const distance = distanceBetween(other.present, position);
     if (distance > 0 && distance < Math.min(nearest, FARTHEST_COMPANION_PC)) nearest = distance;
   }
   return nearest * AU_PER_PC;
@@ -54,8 +56,8 @@ function companionAu({ position }) {
 const padded = (value) => String(Math.floor(value)).padStart(2, '0');
 const sexagesimal = (seconds) => padded(seconds / 3600) + padded((seconds / 60) % 60) + padded(seconds % 60);
 
-function skyName({ position }) {
-  const [x, y, z] = frameToEquatorial(subtract(position, SUN_POSITION));
+function skyName(star) {
+  const [x, y, z] = frameToEquatorial(subtract(epochPosition(star), SUN_POSITION));
   const ra = (Math.atan2(y, x) / DEGREES + 360) % 360;
   const dec = Math.atan2(z, Math.hypot(x, y)) / DEGREES;
   return `Star J${sexagesimal((ra / 15) * 3600)}${dec < 0 ? '−' : '+'}${sexagesimal(Math.abs(dec) * 3600)}`;

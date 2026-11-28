@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 
 const MAGNITUDE_LIMIT = 6.5;
 const PARALLAX_FLOOR_MAS = 1;
-const RADIAL_VELOCITY_SPREAD = 15;
+const UNMEASURED_RADIAL_VELOCITY_SPREAD = 15;
 const KM_S_PER_MAS_YR_KPC = 4.74047;
 const SUN_PECULIAR = [11.1, 12.24, 7.25];
 const BYTES_PER_STAR = 24;
@@ -25,6 +25,10 @@ const EQUATORIAL_TO_GALACTIC = [
 ];
 
 const FAINT_NEIGHBOURS = [70890];
+const ALPHA_CENTAURI_BARYCENTRE = { radialKmS: -22.4, pmRa: -3679.25, pmDec: 473.67 };
+const MOVING_AS_ONE = { 71683: ALPHA_CENTAURI_BARYCENTRE, 71681: ALPHA_CENTAURI_BARYCENTRE };
+const VIZIER = 'https://vizier.cfa.harvard.edu/viz-bin/asu-tsv';
+const RADIAL_VELOCITIES = new URLSearchParams({ '-source': 'III/252', '-out.max': '50000', '-out': 'HIP,RV', Vmag: `<${MAGNITUDE_LIMIT + 1}` });
 const MODERN_PARALLAX_MAS = { 71683: 750.81, 71681: 750.81, 70890: 768.07 };
 const COLUMNS = { '-source': 'I/311/hip2', '-out.max': '20000', '-out': 'HIP,RArad,DErad,Plx,pmRA,pmDE,Hpmag,B-V' };
 const queries = [
@@ -43,12 +47,12 @@ function gaussianFromId(id) {
   return Math.sqrt(-2 * Math.log(next())) * Math.cos(2 * Math.PI * next());
 }
 
-function toGalactic({ hip, ra, dec, parallax, pmRa, pmDec, magnitude, colour }) {
+function toGalactic({ hip, ra, dec, parallax, pmRa, pmDec, radialKmS, magnitude, colour }) {
   const distance = 1000 / parallax;
   const along = [Math.cos(dec) * Math.cos(ra), Math.cos(dec) * Math.sin(ra), Math.sin(dec)];
   const east = [-Math.sin(ra), Math.cos(ra), 0];
   const north = [-Math.sin(dec) * Math.cos(ra), -Math.sin(dec) * Math.sin(ra), Math.cos(dec)];
-  const radial = RADIAL_VELOCITY_SPREAD * gaussianFromId(hip);
+  const radial = radialKmS ?? UNMEASURED_RADIAL_VELOCITY_SPREAD * gaussianFromId(hip);
   const eastSpeed = (KM_S_PER_MAS_YR_KPC * pmRa) / parallax;
   const northSpeed = (KM_S_PER_MAS_YR_KPC * pmDec) / parallax;
   const velocity = along.map((_, i) => radial * along[i] + eastSpeed * east[i] + northSpeed * north[i]);
@@ -63,18 +67,20 @@ function toGalactic({ hip, ra, dec, parallax, pmRa, pmDec, magnitude, colour }) 
   };
 }
 
-async function catalogueRows(query) {
-  const response = await fetch(`https://vizier.cds.unistra.fr/viz-bin/asu-tsv?${query}`);
+async function catalogueRows(query, columns) {
+  const response = await fetch(`${VIZIER}?${query}`);
   return (await response.text())
     .split('\n')
     .filter((line) => line && !line.startsWith('#'))
     .slice(3)
     .map((line) => line.split('\t').map((cell) => cell.trim()))
-    .filter((cells) => cells.length === 8 && cells.every((cell) => cell !== ''));
+    .filter((cells) => cells.length === columns && cells.every((cell) => cell !== ''));
 }
 
-const rows = (await Promise.all(queries.map(catalogueRows))).flat();
+const rows = (await Promise.all(queries.map((query) => catalogueRows(query, 8)))).flat();
 if (!rows.length) throw new Error('VizieR returned no rows');
+const measuredRadialKmS = new Map((await catalogueRows(RADIAL_VELOCITIES, 2)).map(([hip, radial]) => [Number(hip), Number(radial)]));
+if (!measuredRadialKmS.size) throw new Error('VizieR returned no radial velocities');
 
 const stars = rows.map(([hip, ra, dec, parallax, pmRa, pmDec, magnitude, colour]) =>
   toGalactic({
@@ -84,8 +90,10 @@ const stars = rows.map(([hip, ra, dec, parallax, pmRa, pmDec, magnitude, colour]
     parallax: MODERN_PARALLAX_MAS[Number(hip)] ?? Number(parallax),
     pmRa: Number(pmRa),
     pmDec: Number(pmDec),
+    radialKmS: measuredRadialKmS.get(Number(hip)),
     magnitude: Number(magnitude),
     colour: Number(colour),
+    ...MOVING_AS_ONE[Number(hip)],
   }),
 );
 
@@ -104,4 +112,4 @@ const names = Object.fromEntries(
 );
 writeFileSync(NAMES_OUTPUT, `${JSON.stringify(names, null, 2)}
 `);
-console.log(`${stars.length} stars written, ${Object.keys(names).length} named`);
+console.log(`${stars.length} stars written, ${Object.keys(names).length} named, ${rows.filter(([hip]) => measuredRadialKmS.has(Number(hip))).length} with measured radial velocity`);

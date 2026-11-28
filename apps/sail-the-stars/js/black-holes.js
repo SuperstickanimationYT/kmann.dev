@@ -1,4 +1,4 @@
-import { directionFromEquatorial, fromGalactic, fromHeliocentric, oldShape, sampleArmMap, SUN_POSITION, SUN_RADIUS } from './milky-way.js';
+import { directionFromEquatorial, driftReachPc, fromGalactic, fromHeliocentric, movingWithTime, oldShape, sampleArmMap, SUN_POSITION, SUN_RADIUS } from './milky-way.js';
 import { createRandom } from './random.js';
 import { forEachCellInSphere, hashCell, poisson } from './stars.js';
 import { normalize, rotateAbout, scale, subtract } from './vectors.js';
@@ -63,7 +63,7 @@ const GALAXY_CENTRE = fromGalactic(359.9443, -0.0462, SUN_RADIUS);
 const FLOW_TILT = Math.PI / 6;
 const turningClockwiseFromSun = rotateAbout(normalize(subtract(GALAXY_CENTRE, SUN_POSITION)), [1, 0, 0], FLOW_TILT);
 
-export const SAGITTARIUS_A = {
+export const SAGITTARIUS_A = movingWithTime({
   name: 'Sagittarius A*',
   position: GALAXY_CENTRE,
   velocity: [0, 0, 0],
@@ -71,21 +71,21 @@ export const SAGITTARIUS_A = {
   colour: 0.2,
   wellKnown: true,
   hole: { suns: 4.297e6, glowing: true, pole: turningClockwiseFromSun, measured: true },
-};
+});
 
-const LONE_BLACK_HOLE = {
+const LONE_BLACK_HOLE = movingWithTime({
   ...UNSEEN,
   name: 'OGLE-2011-BLG-0462',
   position: fromHeliocentric(scale(directionFromEquatorial(267.9179, -29.8873), 1520)),
   wellKnown: true,
   hole: { ...collapsed(progenitorOf(7.15), 7.15), measured: true },
-};
+});
 
 export const KNOWN_BLACK_HOLES = [SAGITTARIUS_A, LONE_BLACK_HOLE];
 
 function simulatedHole(position, random) {
   const digits = hashCell(...position.map((value) => Math.round(value * NAME_STEPS_PER_PC)), CELL_SALT).toString(16).toUpperCase().padStart(8, '0');
-  return { ...UNSEEN, name: `SIM BH ${digits.slice(0, 4)}-${digits.slice(4)}`, position, hole: drawHole(random) };
+  return movingWithTime({ ...UNSEEN, name: `SIM BH ${digits.slice(0, 4)}-${digits.slice(4)}`, position, hole: drawHole(random) });
 }
 
 const simulatedCells = new Map();
@@ -104,7 +104,7 @@ function holesInCell(ix, iy, iz, armMap) {
 
 export function blackHolesWithin(centre, reachPc, armMap) {
   const found = [...KNOWN_BLACK_HOLES];
-  forEachCellInSphere(centre, reachPc, CELL_PC, (...cell) => found.push(...holesInCell(...cell, armMap)));
+  forEachCellInSphere(centre, reachPc + driftReachPc(), CELL_PC, (...cell) => found.push(...holesInCell(...cell, armMap)));
   return found
     .map((star) => ({ star, distance: Math.hypot(...subtract(star.position, centre)) }))
     .filter(({ distance }) => distance <= reachPc)

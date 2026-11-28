@@ -7,6 +7,8 @@ export const SUN_RADIUS = 8150;
 export const SUN_HEIGHT = 5.5;
 export const SUN_POSITION = [0, SUN_RADIUS, SUN_HEIGHT];
 export const SUN_PECULIAR = [11.1, 12.24, 7.25];
+const FASTEST_STAR_DRIFT_KM_S = 100;
+const STILL = [0, 0, 0];
 
 const FLAT_SPEED = 236;
 const RISE_SCALE = 900;
@@ -63,6 +65,7 @@ export function frameToEquatorial([x, y, z]) {
 export const fromHeliocentric = ([towardCentre, towardRotation, north]) => [towardRotation, SUN_RADIUS - towardCentre, SUN_HEIGHT + north];
 
 export const velocityFromHeliocentric = ([towardCentre, towardRotation, north]) => [towardRotation, -towardCentre, north];
+export const SUN_VELOCITY = velocityFromHeliocentric(SUN_PECULIAR);
 
 export const circularSpeed = (radius) => FLAT_SPEED * (1 - Math.exp(-radius / RISE_SCALE));
 
@@ -76,11 +79,55 @@ export function turnAzimuth([x, y, z], angle) {
   return [x * cos + y * sin, -x * sin + y * cos, z];
 }
 
-export function positionSeenAt(present, peculiar, delayYears) {
-  const radius = Math.hypot(present[0], present[1]);
-  const [x, y, z] = turnAzimuth(present, -angularSpeed(radius) * delayYears);
-  const drift = PC_PER_YEAR_PER_KM_S * delayYears;
-  return [x - peculiar[0] * drift, y - peculiar[1] * drift, z - peculiar[2] * drift];
+let yearsSinceEpoch = 0;
+export const setStarYears = (years) => {
+  yearsSinceEpoch = years;
+};
+export const starYears = () => yearsSinceEpoch;
+export const driftReachPc = () => Math.abs(yearsSinceEpoch) * FASTEST_STAR_DRIFT_KM_S * PC_PER_YEAR_PER_KM_S;
+
+function travelled(present, peculiar, years) {
+  const [x, y, z] = turnAzimuth(present, angularSpeed(Math.hypot(present[0], present[1])) * years);
+  const drift = PC_PER_YEAR_PER_KM_S * years;
+  return [x + peculiar[0] * drift, y + peculiar[1] * drift, z + peculiar[2] * drift];
+}
+
+const sunShifts = new Map();
+function sunShift(years) {
+  if (!sunShifts.has(years)) {
+    if (sunShifts.size > 8) sunShifts.clear();
+    const [x, y, z] = travelled(SUN_POSITION, SUN_VELOCITY, years);
+    sunShifts.set(years, [x - SUN_POSITION[0], y - SUN_POSITION[1], z - SUN_POSITION[2]]);
+  }
+  return sunShifts.get(years);
+}
+
+export function positionSeenAt(present, peculiar, delayYears, years = yearsSinceEpoch) {
+  const [x, y, z] = travelled(present, peculiar, years - delayYears);
+  const [sunX, sunY, sunZ] = sunShift(years);
+  return [x - sunX, y - sunY, z - sunZ];
+}
+
+export const placeNow = (present, peculiar = STILL) => positionSeenAt(present, peculiar, 0);
+
+export function movingWithTime(star) {
+  const present = star.present ?? star.position;
+  let placedFor = NaN;
+  let placed = present;
+  return Object.defineProperties(star, {
+    present: { value: present, enumerable: true, configurable: true },
+    position: {
+      get() {
+        if (placedFor !== yearsSinceEpoch) {
+          placed = placeNow(present, star.velocity);
+          placedFor = yearsSinceEpoch;
+        }
+        return placed;
+      },
+      enumerable: true,
+      configurable: true,
+    },
+  });
 }
 
 const ARMS = [
