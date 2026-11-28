@@ -35,6 +35,7 @@ const SPIN_HOURS = [10, 26];
 const MOST_TILT_DEGREES = 28;
 const ALBEDO_FOR_BRIGHTNESS = { rocky: 0.25, hazy: 0.4, giant: 0.4 };
 const WET_KELVIN = [175, 300];
+const ICEBOUND_CLOUDINESS = 0.4;
 const AGE_SALT = 0x3c6ef372;
 const WET_SALT = 0x5be0cd19;
 const WET_CHANCE_BY_HOST_KELVIN = [[3900, 0.02], [5300, 0.15], [Infinity, 0.3]];
@@ -160,10 +161,14 @@ const nextCloudMap = () => seaWorlds++ % SIMULATED_CLOUD_MAPS;
 const cloudMapFor = (planet, random) => (planet.bare === undefined ? nextCloudMap() : random.integer(0, SIMULATED_CLOUD_MAPS - 1));
 const isRocky = ({ bare, earthRadii }) => bare ?? earthRadii < LARGEST_ROCKY_EARTH_RADII;
 
+const openSeaRadians = ({ openSeaAcrossKm, earthRadii }) => (openSeaAcrossKm ? openSeaAcrossKm / 2 / (earthRadii * EARTH_RADIUS_KM) : 0);
+
 function rockyLook(planet, random) {
   const seed = random.between(1, 60);
   if (!isWet(planet)) return { kind: 'rocky', invented: { seed }, tint: rockyTint(planet, random) };
-  const wet = { kind: 'rocky', invented: { seed, wet: true, version: 'wet', shapeVersion: 'wet', cloudMap: cloudMapFor(planet, random) }, tint: rockyTint(planet, random), haze: THIN_AIR };
+  const openSea = openSeaRadians(planet);
+  const version = openSea ? 'open sea' : 'wet';
+  const wet = { kind: 'rocky', invented: { seed, wet: true, openSea, ...(openSea && { cloudiness: ICEBOUND_CLOUDINESS }), version, shapeVersion: version, cloudMap: cloudMapFor(planet, random) }, tint: rockyTint(planet, random), haze: THIN_AIR };
   const dry = { kind: 'rocky', invented: { seed, version: 'dry', shapeVersion: 'dry' }, tint: dryTint(seed), haze: undefined };
   return { ...dry, looks: { wet, dry } };
 }

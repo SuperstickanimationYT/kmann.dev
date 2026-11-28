@@ -126,6 +126,7 @@ function setArray(gl, program, name, values, size) {
   const location = program.uniforms[name];
   if (!location) return;
   if (size === 1) gl.uniform1fv(location, values);
+  else if (size === 2) gl.uniform2fv(location, values);
   else if (size === 3) gl.uniform3fv(location, values);
   else gl.uniform4fv(location, values);
 }
@@ -354,7 +355,7 @@ function brightestInDistanceOrder(seen) {
   return seen.filter((entry) => kept.has(entry));
 }
 
-const VALUES_PER_BODY = { uBodyNorth: 3, uBodyMeridian: 3, uBodyFlattening: 1, uBodyWet: 1 };
+const VALUES_PER_BODY = { uBodyNorth: 3, uBodyMeridian: 3, uBodyFlattening: 1, uBodySea: 2 };
 const NO_STAR_SHIFT = [0, 0, 0];
 const NO_HOLE = [0, 0, 0, 0];
 const ONE_STAR_IMAGE = [0];
@@ -392,7 +393,7 @@ function bodyArrays(shown, mapRelief, giants) {
     uBodyGlow: new Float32Array(MAX_BODIES * 4),
     uBodyLamp: new Float32Array(MAX_BODIES * 4),
     uBodyClouds: new Float32Array(MAX_BODIES * 4),
-    uBodyWet: new Float32Array(MAX_BODIES),
+    uBodySea: new Float32Array(MAX_BODIES * 2),
   };
   const ringed = shown.findIndex(({ body }) => body.rings);
   const ringedBody = shown[ringed]?.body;
@@ -412,13 +413,13 @@ function bodyArrays(shown, mapRelief, giants) {
       arrays.uBodyEclipser.set([...eclipserKm.map((value) => value / body.radiusKm), ((reddens ? REDDENING_ECLIPSER_SIGN : 1) * radiusKm) / body.radiusKm], (i * ECLIPSERS_PER_BODY + k) * 4));
     arrays.uBodyNorth.set(body.north, i * 3);
     arrays.uBodyFlattening[i] = body.flattening ?? 0;
-    arrays.uBodyWet[i] = body.invented?.wet ? 1 : 0;
+    arrays.uBodySea.set([body.invented?.wet ? 1 : 0, body.invented?.openSea ?? 0], i * 2);
     arrays.uBodyNarrowing.set([...narrowAxis(body).map((value) => value * Math.sqrt(1 / (1 - (body.narrowing ?? 0)) - 1)), longestRadiusKm(body) / body.radiusKm], i * 4);
     arrays.uBodyMeridian.set(body.cloudMeridian || body.meridian, i * 3);
     arrays.uBodyLook.set([...body.tint.map((value) => (star ? value * SUN_DISK_GLOW : value)), body.invented ? INVENTED_ROCKY_CODE : BODY_KIND_CODES[body.kind]], i * 4);
     arrays.uBodyGlow.set([...(body.shines ? MIRROR_GLOW : body.glow ?? NO_GLOW), 1 - (body.lightShare ?? 1)], i * 4);
     arrays.uBodyLamp.set([...(body.lamp ?? UNLIT_LAMP), body.tideLocked ? 1 : 0], i * 4);
-    arrays.uBodyClouds.set([body.invented?.cloudMap ?? EARTH_CLOUDS, body.cloudTurn ?? 0, body.invented?.terrain?.cloudiness ?? 1, body.tideLocked ? 1 : 0], i * 4);
+    arrays.uBodyClouds.set([body.invented?.cloudMap ?? EARTH_CLOUDS, body.cloudTurn ?? 0, body.invented?.cloudiness ?? body.invented?.terrain?.cloudiness ?? 1, body.tideLocked ? 1 : 0], i * 4);
     arrays.uBodyMap.set([
       mapped ? body.mapLayer : -1,
       giantFaces ? giantFaces.now : body.invented?.seed ?? relief,
