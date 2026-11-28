@@ -13,11 +13,13 @@ const MAPPED_SEA_WORLD = { ...SEA_WORLD, lowKm: -4, rangeKm: 16 };
 const ICE_WORLD = { roughness: 0.05, craters: 0.4, rocks: { cover: [0.015, 0.01, 0.004, 0.0015], sharpness: 12, flatness: 0.75, tint: [1.12, 1.12, 1.14] }, lowKm: -8, rangeKm: 16 };
 const BARE_WORLD = { roughness: 0.06, craters: 1, rocks: { cover: [0.025, 0.018, 0.008, 0.003], sharpness: 10, flatness: 0.8, tint: [1, 1, 1] }, lowKm: -8, rangeKm: 16 };
 const LAVA_WORLD = { roughness: 0.04, craters: 0, molten: true, lowKm: -8, rangeKm: 16 };
+const HOT_THICK_AIR = { tint: [0.55, 0.68, 1], glow: [1, 0.92, 0.8], hazeKm: 30, sunset: [1, 0.5, 0.2] };
 
 const kelvinOf = (body) => body.invented.kelvin ?? body.measured.kelvin;
 const sameLook = (painted, body) => painted?.name === body.name && painted.version === body.invented.version;
 
 function groundKind(body) {
+  if (body.thickAir) return { ...LAVA_WORLD, air: { ...HOT_THICK_AIR, scaleKm: body.thickAir.scaleKm } };
   if (body.invented.terrain) return MAPPED_SEA_WORLD;
   if (body.invented.wet) return SEA_WORLD;
   const kelvin = kelvinOf(body);
@@ -79,6 +81,7 @@ export function createInventedGround(gl, { emptyVao, latticeUnit, colourUnit, la
       uInventedPlanet: [body.invented.seed, kelvinOf(body), body.tideLocked ? 1 : 0, body.invented.wet ? 1 : 0],
       uInventedShape: [shape ? 1 : 0, lowKm, rangeKm],
       uInventedOpenSea: body.invented.openSea ?? 0,
+      uInventedAirKelvin: body.thickAir?.dayKelvin ?? 0,
       uInventedFootprint: (2 * Math.PI) / width,
       ...terrainUniforms(body),
     });

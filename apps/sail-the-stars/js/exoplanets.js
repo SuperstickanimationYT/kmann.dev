@@ -36,6 +36,13 @@ const MOST_TILT_DEGREES = 28;
 const ALBEDO_FOR_BRIGHTNESS = { rocky: 0.25, hazy: 0.4, giant: 0.4 };
 const WET_KELVIN = [175, 300];
 const ICEBOUND_CLOUDINESS = 0.4;
+const THICK_AIR_BAR = 10;
+const CO2_SCATTERING_PER_MASS_OF_EARTH_AIR = 1.6;
+const EARTH_AIR_SCATTERING = [0.046, 0.108, 0.265];
+const CO2_RICH_KG_PER_MOLE = 0.04;
+const GAS_CONSTANT = 8.314;
+const EARTH_GRAVITY = 9.81;
+const KPA_PER_BAR = 100;
 const AGE_SALT = 0x3c6ef372;
 const WET_SALT = 0x5be0cd19;
 const WET_CHANCE_BY_HOST_KELVIN = [[3900, 0.02], [5300, 0.15], [Infinity, 0.3]];
@@ -163,9 +170,19 @@ const isRocky = ({ bare, earthRadii }) => bare ?? earthRadii < LARGEST_ROCKY_EAR
 
 const openSeaRadians = ({ openSeaAcrossKm, earthRadii }) => (openSeaAcrossKm ? openSeaAcrossKm / 2 / (earthRadii * EARTH_RADIUS_KM) : 0);
 
+function thickAirOf({ thickAir, earthMasses, earthRadii }) {
+  const gravity = (EARTH_GRAVITY * earthMasses) / earthRadii ** 2;
+  const scaleKm = (GAS_CONSTANT * thickAir.dayKelvin) / (CO2_RICH_KG_PER_MOLE * gravity) / 1000;
+  const depth = EARTH_AIR_SCATTERING.map((value) => (value * THICK_AIR_BAR * CO2_SCATTERING_PER_MASS_OF_EARTH_AIR * EARTH_GRAVITY) / gravity);
+  return {
+    thickAir: { dayKelvin: thickAir.dayKelvin, scaleKm, surfaceKPa: THICK_AIR_BAR * KPA_PER_BAR, kgPerM3: (THICK_AIR_BAR * KPA_PER_BAR * 1000 * CO2_RICH_KG_PER_MOLE) / (GAS_CONSTANT * thickAir.dayKelvin) },
+    haze: { gas: { depth, scaleKm }, dust: { depth: [0, 0, 0], light: [0, 0, 0], scaleKm, forwardness: 0.5, sunDimming: 1 } },
+  };
+}
+
 function rockyLook(planet, random) {
   const seed = random.between(1, 60);
-  if (!isWet(planet)) return { kind: 'rocky', invented: { seed }, tint: rockyTint(planet, random) };
+  if (!isWet(planet)) return { kind: 'rocky', invented: { seed }, tint: rockyTint(planet, random), ...(planet.thickAir && thickAirOf(planet)) };
   const openSea = openSeaRadians(planet);
   const version = openSea ? 'open sea' : 'wet';
   const wet = { kind: 'rocky', invented: { seed, wet: true, openSea, ...(openSea && { cloudiness: ICEBOUND_CLOUDINESS }), version, shapeVersion: version, cloudMap: cloudMapFor(planet, random) }, tint: rockyTint(planet, random), haze: THIN_AIR };
