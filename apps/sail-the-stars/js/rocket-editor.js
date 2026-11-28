@@ -48,10 +48,13 @@ const VIEW_MARGIN_M = 8;
 const DRAG_START_PIXELS = 4;
 const TOUCHING_M = 0.01;
 const PALETTE_ICON_PX = 34;
+const COPY_LABEL_GAP_PX = 4;
+const COPY_LABEL_HEIGHT_PX = 14;
 
 const overlapping = (p, q) => Math.min(p.right, q.right) - Math.max(p.left, q.left) > TOUCHING_M && Math.min(p.top, q.top) - Math.max(p.bottom, q.bottom) > TOUCHING_M;
 
 const images = (part) => (part.copies > 1 ? [1, -1] : [1]);
+const crossing = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
 function problemWith(placed, others) {
   const { widthM } = PARTS[placed.type];
@@ -166,9 +169,33 @@ export function createRocketEditor(panel, { onDone }) {
       const top = view.originY - (part.y + heightM) * view.scale;
       tracePart(context, part.type, left, top, widthM * view.scale, heightM * view.scale, sign < 0);
     }
-    if (part.copies > 1) {
+  }
+
+  function onScreen(part, sign) {
+    const rect = rectOf({ ...part, x: part.x * sign });
+    return { left: view.originX + rect.left * view.scale, right: view.originX + rect.right * view.scale, top: view.originY - rect.top * view.scale, bottom: view.originY - rect.bottom * view.scale };
+  }
+
+  function copyLabelSpots(box, width) {
+    const middleX = (box.left + box.right) / 2 - width / 2;
+    const besideTop = (box.top + box.bottom) / 2 - COPY_LABEL_HEIGHT_PX / 2;
+    return [
+      { left: box.right + COPY_LABEL_GAP_PX, top: besideTop },
+      { left: middleX, top: box.bottom + COPY_LABEL_GAP_PX },
+      { left: middleX, top: box.top - COPY_LABEL_GAP_PX - COPY_LABEL_HEIGHT_PX },
+    ].map((spot) => ({ ...spot, right: spot.left + width, bottom: spot.top + COPY_LABEL_HEIGHT_PX }));
+  }
+
+  function drawCopyLabels(context, shown) {
+    const taken = shown.flatMap(({ part }) => images(part).map((sign) => onScreen(part, sign)));
+    for (const { part, colour } of shown) {
+      if (part.copies < 2) continue;
+      const text = `×${part.copies}`;
+      const spots = copyLabelSpots(onScreen(part, 1), context.measureText(text).width);
+      const spot = spots.find((candidate) => !taken.some((box) => crossing(candidate, box))) ?? spots[0];
+      taken.push(spot);
       context.fillStyle = colour;
-      context.fillText(`×${part.copies}`, view.originX + (part.x + widthM / 2) * view.scale + 4, view.originY - (part.y + heightM / 2) * view.scale);
+      context.fillText(text, spot.left, spot.top + COPY_LABEL_HEIGHT_PX / 2);
     }
   }
 
@@ -209,12 +236,16 @@ export function createRocketEditor(panel, { onDone }) {
     context.lineWidth = 1.5;
     context.font = '12px system-ui, sans-serif';
     context.textBaseline = 'middle';
-    for (const part of design.parts) drawPart(context, part, part === chosen ? BLUEPRINT.chosen : loose.has(part) ? BLUEPRINT.loose : BLUEPRINT.line);
+    const shown = design.parts.map((part) => ({ part, colour: part === chosen ? BLUEPRINT.chosen : loose.has(part) ? BLUEPRINT.loose : BLUEPRINT.line }));
+    for (const { part, colour } of shown) drawPart(context, part, colour);
     if (drag?.place) {
+      const dragged = { part: drag.place.placed, colour: drag.place.problem ? BLUEPRINT.blocked : BLUEPRINT.chosen };
       context.setLineDash([5, 4]);
-      drawPart(context, drag.place.placed, drag.place.problem ? BLUEPRINT.blocked : BLUEPRINT.chosen);
+      drawPart(context, dragged.part, dragged.colour);
       context.setLineDash([]);
+      shown.push(dragged);
     }
+    drawCopyLabels(context, shown);
   }
 
   function describe() {
