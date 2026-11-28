@@ -332,6 +332,8 @@ function groundDetailTexels() {
 const NO_WARP = { uWarpAxis: [0, 0, 1, 0], uGlareLux: 0, uShutter: 0 };
 const NO_FLASH = { uFlashingStar: { int: -1 }, uFlash: [1, 1] };
 const flashUniforms = (flash) => (flash ? { uFlashingStar: { int: flash.star }, uFlash: [flash.share, flash.peak] } : NO_FLASH);
+const NO_HOST = { uHostStar: { int: -1 }, uHostOffset: [0, 0, 0] };
+const hostUniforms = (host) => (host ? { uHostStar: { int: host.star }, uHostOffset: host.offsetPc } : NO_HOST);
 
 const STAR_POINT_SLOPE = 0.16;
 const STAR_POINT_POWER = 2.5 * STAR_POINT_SLOPE;
@@ -1358,12 +1360,12 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     const farView = { ...view, camera: beyond.camera };
     for (const [target, anchorShift] of [[farStars, beyond.anchorShift], [farPlanets, NO_STAR_SHIFT]]) {
       for (const image of farStarImages) {
-        drawStars(eyeStarProgram, target, farView, { uWhiteBalance: WHITE_BALANCE, uAnchorShift: anchorShift, uStarShift: NO_STAR_SHIFT, ...farStarUniforms, uHoleImage: { int: image }, ...NO_FLASH }, HIDDEN_BEHIND_FOREGROUND);
+        drawStars(eyeStarProgram, target, farView, { uWhiteBalance: WHITE_BALANCE, uAnchorShift: anchorShift, uStarShift: NO_STAR_SHIFT, ...farStarUniforms, uHoleImage: { int: image }, ...NO_FLASH, ...NO_HOST }, HIDDEN_BEHIND_FOREGROUND);
       }
     }
   }
 
-  function renderEye({ view, nebulae, stars, starsChanged, seed, skyResolution, skySharpening, cockpit, planet, bodies: placedBodies, beyond, craft = [], cloudSeconds, ground, warp, adaptation, longExposure, blurMotion, starlight, flash }) {
+  function renderEye({ view, nebulae, stars, starsChanged, seed, skyResolution, skySharpening, cockpit, planet, bodies: placedBodies, beyond, craft = [], cloudSeconds, ground, warp, adaptation, longExposure, blurMotion, starlight, flash, host }) {
     systemLight = starlight ?? SUNLIGHT;
     const hole = nearest(placedBodies?.filter(({ body }) => body.hole || body.pulsar || body === beyond?.mouth) ?? []);
     const holeInFront = Boolean(hole) && nearest(placedBodies) === hole;
@@ -1445,7 +1447,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     bindWarp(eyeStarProgram, warp, adaptation);
     blackHoleView.bindStarImages(eyeStarProgram);
     for (const image of lens?.starImages ?? ONE_STAR_IMAGE) {
-      drawStars(eyeStarProgram, eyeStars, view, { uWhiteBalance: WHITE_BALANCE, uAnchorShift: view.anchorShift, uStarShift: motion?.starShiftPc ?? NO_STAR_SHIFT, uHole: NO_HOLE, ...lens?.starUniforms, uHoleImage: { int: image }, ...flashUniforms(flash) }, HIDDEN_BEHIND_FOREGROUND);
+      drawStars(eyeStarProgram, eyeStars, view, { uWhiteBalance: WHITE_BALANCE, uAnchorShift: view.anchorShift, uStarShift: motion?.starShiftPc ?? NO_STAR_SHIFT, uHole: NO_HOLE, ...lens?.starUniforms, uHoleImage: { int: image }, ...flashUniforms(flash), ...hostUniforms(host) }, HIDDEN_BEHIND_FOREGROUND);
     }
     if (lens?.farStarImages) drawFarStars(view, beyond, lens);
     if (craft.length && !warp) craftView.draw({ craft, bodies, ground, groundDepth: groundView?.depth ?? null, view, width: canvas.width, height: canvas.height, light: systemLight, drawInto: null });

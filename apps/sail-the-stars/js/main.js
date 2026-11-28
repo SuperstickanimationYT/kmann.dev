@@ -2422,6 +2422,13 @@ function refreshFlashes() {
   flashesNow = longExposureShown() ? [] : FLASHING_PULSARS.filter(sweptBy).map((system) => ({ system, flash: visibleFlash(system.star.pulsar, fromMs, toMs) }));
 }
 
+function hostEyeStar() {
+  if (!solarFrame) return null;
+  const host = solarBodies.find((body) => body.kind === 'star' && !body.orbit);
+  const star = host ? Array.prototype.indexOf.call(eyeStars.names, host.name) : -1;
+  return star >= 0 ? { star, offsetPc: scale(seenFromCamera([host])[0].offsetKm, 1 / KM_PER_PC) } : null;
+}
+
 function flashingEyeStar() {
   const [flashing] = flashesNow;
   const star = flashing && Array.prototype.indexOf.call(eyeStars.names, flashing.system.catalogueStar.name);
@@ -2547,6 +2554,7 @@ function frame(now) {
       planet: intro?.planet ?? null,
       bodies: bodiesInView(),
       flash: flashingEyeStar(),
+      host: hostEyeStar(),
       beyond: seenThroughMouth(),
       craft: [...craftInView(), ...rocketInView()],
       starlight: system.light,

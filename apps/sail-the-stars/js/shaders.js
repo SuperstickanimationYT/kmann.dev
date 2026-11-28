@@ -3564,6 +3564,8 @@ uniform sampler2D uHoleImages;
 uniform mat3 uFarToNear;
 uniform int uFlashingStar;
 uniform vec2 uFlash;
+uniform int uHostStar;
+uniform vec3 uHostOffset;
 const float POINT_BRIGHTNESS_POWER = 2.5 * 0.16;
 const int FIRST_FAR_IMAGE = 2;
 const float BEHIND_HOLE = 2.0;
@@ -3657,7 +3659,7 @@ void hide() {
 }
 
 void main() {
-  vec3 offset = aOffset - uAnchorShift;
+  vec3 offset = gl_VertexID == uHostStar ? uHostOffset : aOffset - uAnchorShift;
   float distance = length(offset);
   vec3 seen = offset / distance;
   bool behindBodyBeforeWarp = uHoleImage < FIRST_FAR_IMAGE && behindBody(seen);
