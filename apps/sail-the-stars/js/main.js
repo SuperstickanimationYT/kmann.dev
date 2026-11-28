@@ -38,6 +38,7 @@ import { blackHolesWithin, KNOWN_BLACK_HOLES, nearestBlackHole } from './black-h
 import { PULSAR_HOSTS, withExoplanetHosts } from './exoplanets.js';
 import { beamReaches, visibleFlash } from './pulsars.js';
 import { createPulsarSound } from './pulsar-sound.js';
+import { bodyWithoutAir, groundWithoutAir } from './without-air.js';
 import { knowStarsNearSun, nearestCivilization, otherSystems, SOLAR_SYSTEM, SYSTEM_REACH_PC, systemAround, systemNamed, systemNear, systemOf, withinSystem } from './planetary-systems.js';
 import { drawCraftMarks, drawCraftPath, drawOrbits, drawRocketPath, rocketPathColour } from './orbits.js';
 import { cruiseOf, cruisePoint, flightDates, isOut, loadSpacecraft, placeSpacecraft } from './spacecraft.js';
@@ -96,6 +97,7 @@ const TAP_DISTANCE = { mouse: 6, touch: 12 };
 const ARCSEC_PER_RADIAN = 206264.8;
 const GUIDE_FONT = 13;
 const MOTION_BLUR_STORAGE_KEY = 'sail-the-stars-motion-blur';
+const ATMOSPHERES_STORAGE_KEY = 'sail-the-stars-atmospheres';
 const PULSAR_SOUND_STORAGE_KEY = 'sail-the-stars-pulsar-sound';
 const UNLIMITED_FUEL_STORAGE_KEY = 'sail-the-stars-unlimited-fuel';
 const ROCKET_DESIGN_STORAGE_KEY = 'sail-the-stars-rocket-design';
@@ -138,6 +140,7 @@ const unlimitedFuelField = $('[data-unlimited-fuel-field]');
 const unlimitedFuelToggle = $('[data-unlimited-fuel]');
 const rocketToggle = $('[data-rocket]');
 const motionBlurToggle = $('[data-motion-blur]');
+const atmospheresToggle = $('[data-atmospheres]');
 const pulsarSoundToggle = $('[data-pulsar-sound]');
 const pulsarSound = createPulsarSound();
 const trueSizeToggle = $('[data-true-size]');
@@ -444,6 +447,19 @@ function motionBlurWanted() {
 function rememberMotionBlur() {
   try {
     localStorage.setItem(MOTION_BLUR_STORAGE_KEY, motionBlurToggle.checked ? 'on' : 'off');
+  } catch {}
+}
+
+function recallAtmospheres() {
+  try {
+    atmospheresToggle.checked = localStorage.getItem(ATMOSPHERES_STORAGE_KEY) !== 'off';
+  } catch {}
+}
+
+function atmospheresChanged() {
+  viewChanged();
+  try {
+    localStorage.setItem(ATMOSPHERES_STORAGE_KEY, atmospheresToggle.checked ? 'on' : 'off');
   } catch {}
 }
 
@@ -2383,8 +2399,9 @@ function groundInView() {
   if (!solarFrame) return null;
   const holder = bodyNamed(solarFrame.holder);
   const body = holder.kind === 'craft' ? bodyNamed(holder.parent) : holder;
-  const settings = groundFor(body);
-  if (!settings) return null;
+  const found = groundFor(body);
+  if (!found) return null;
+  const settings = atmospheresToggle.checked ? found : groundWithoutAir(found);
   const cameraLocalKm = solarFrame.coRotating && body === holder ? solarFrame.localKm : toBodyLocal(body, subtract(cameraFromSunKm(), body.fromSunKm));
   const frame = groundFrame(cameraLocalKm, body.radiusKm);
   const highest = settings.viewFromKm ?? Math.min(GROUND_VIEW_SHARE_OF_RADIUS * body.radiusKm, GROUND_VIEW_HIGHEST_KM);
@@ -2403,6 +2420,11 @@ function bodiesInView() {
   return seenFromCamera(solarBodies)
     .map(withFlash)
     .sort((a, b) => Math.hypot(...a.offsetKm) - Math.hypot(...b.offsetKm));
+}
+
+function bodiesShown() {
+  const seen = bodiesInView();
+  return atmospheresToggle.checked ? seen : seen?.map((entry) => ({ ...entry, body: bodyWithoutAir(entry.body) }));
 }
 
 const beamSweepsCamera = ({ body, offsetKm }) => beamHereFor(body.pulsar, systemOf(body), () => offsetKm)();
@@ -2552,7 +2574,8 @@ function frame(now) {
       ...nextSkyRedraw(),
       cockpit: { ...cockpitUniforms(game.ship), enabled: game.mode.cockpit && !rocketOutside() },
       planet: intro?.planet ?? null,
-      bodies: bodiesInView(),
+      bodies: bodiesShown(),
+      atmospheres: atmospheresToggle.checked,
       flash: flashingEyeStar(),
       host: hostEyeStar(),
       beyond: seenThroughMouth(),
@@ -3334,6 +3357,8 @@ $('[data-pick-close]').addEventListener('click', clearSelection);
 $('[data-pick-fold]').addEventListener('click', togglePickDetails);
 motionBlurToggle.checked = motionBlurWanted();
 motionBlurToggle.addEventListener('change', rememberMotionBlur);
+recallAtmospheres();
+atmospheresToggle.addEventListener('change', atmospheresChanged);
 recallPulsarSound();
 pulsarSoundToggle.addEventListener('change', pulsarSoundChanged);
 for (const gesture of ['pointerdown', 'keydown']) addEventListener(gesture, () => pulsarSoundToggle.checked && pulsarSound.wake(), { once: true });

@@ -585,6 +585,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   }
 
   let simulatedClouds = null;
+  let cloudsShown = true;
 
   function prepareSimulatedClouds() {
     simulatedClouds = gl.createTexture();
@@ -656,7 +657,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     if (program.uniforms.uLattice) gl.uniform1i(program.uniforms.uLattice, LATTICE_UNIT);
     if (program.uniforms.uCloudMap) gl.uniform1i(program.uniforms.uCloudMap, CLOUD_MAP_UNIT);
     if (program.uniforms.uSimulatedClouds) gl.uniform1i(program.uniforms.uSimulatedClouds, SIMULATED_CLOUDS_UNIT);
-    setUniforms(gl, program, { uSimulatedCloudsOn: simulatedClouds ? 1 : 0, uCloudMapOn: cloudMapOn ? 1 : 0, uGroundCloudsMapped: ground?.settings.clouds?.mapped ? 1 : 0 });
+    setUniforms(gl, program, { uSimulatedCloudsOn: simulatedClouds && cloudsShown ? 1 : 0, uCloudMapOn: cloudMapOn && cloudsShown ? 1 : 0, uGroundCloudsMapped: ground?.settings.clouds?.mapped ? 1 : 0 });
     const shown = brightestInDistanceOrder(seen ?? []);
     inventedGround.bind(program, shown);
     if (program.uniforms.uCityLights) {
@@ -1356,7 +1357,8 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     }
   }
 
-  function renderEye({ view, nebulae, stars, starsChanged, seed, skyResolution, skySharpening, cockpit, planet, bodies: placedBodies, beyond, craft = [], cloudSeconds, ground, warp, adaptation, longExposure, blurMotion, starlight, flash, host }) {
+  function renderEye({ view, nebulae, stars, starsChanged, seed, skyResolution, skySharpening, cockpit, planet, bodies: placedBodies, beyond, craft = [], cloudSeconds, ground, warp, adaptation, longExposure, blurMotion, starlight, flash, host, atmospheres = true }) {
+    cloudsShown = atmospheres;
     systemLight = starlight ?? SUNLIGHT;
     const hole = nearest(placedBodies?.filter(({ body }) => body.hole || body.pulsar || body === beyond?.mouth) ?? []);
     const holeInFront = Boolean(hole) && nearest(placedBodies) === hole;
