@@ -3,7 +3,7 @@ import { createInventedGround } from './invented-ground.js';
 import { SIMULATED_CLOUD_MAPS } from './clouds.js';
 import {
   ARMED_NORMAL, BAR_ANGLE, BAR_ANGULAR_SPEED, DISK, LY_PER_PC, MAP_HALF_WIDTH, MAP_SIZE, PC_PER_YEAR_PER_KM_S,
-  positionSeenAt, SUN_RADIUS,
+  positionSeenAt, starYears, SUN_RADIUS,
 } from './milky-way.js';
 import { ARMED_BINS, BULGE_BINS, luminosityOf, SMOOTH_OLD_BINS, WHITE_BALANCE, YOUNG_BINS } from './population.js';
 import { createRandom } from './random.js';
@@ -342,7 +342,7 @@ function pointsOf(planets) {
   const values = planets.flatMap(({ body, offsetKm }) => {
     const apparent = apparentMagnitude(body, offsetKm);
     const offset = offsetKm.map((value) => value / KM_PER_PC);
-    return apparent > FAINTEST_FAR_PLANET ? [] : [...offset, apparent - 5 * Math.log10(Math.hypot(...offset) / 10), FAR_PLANET_COLOUR, 0];
+    return apparent > FAINTEST_FAR_PLANET ? [] : [...offset, apparent - 5 * Math.log10(Math.hypot(...offset) / 10), FAR_PLANET_COLOUR, 0, 0, 0, 0];
   });
   return { values: Float32Array.from(values), count: values.length / STAR_FLOATS };
 }
@@ -705,8 +705,10 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, STAR_FLOATS * 4, 0);
     gl.enableVertexAttribArray(1);
     gl.vertexAttribPointer(1, 3, gl.FLOAT, false, STAR_FLOATS * 4, 12);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 3, gl.FLOAT, false, STAR_FLOATS * 4, 24);
     gl.bindVertexArray(null);
-    return { buffer, vao, count: 0 };
+    return { buffer, vao, count: 0, years: 0 };
   }
   const eyeStars = makeStarBuffer();
   const cameraStars = makeStarBuffer();
@@ -718,6 +720,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.bindBuffer(gl.ARRAY_BUFFER, target.buffer);
     gl.bufferData(gl.ARRAY_BUFFER, stars.values, gl.STATIC_DRAW);
     target.count = stars.count;
+    target.years = stars.years ?? starYears();
   }
 
   const tables = new Float32Array(TABLE_WIDTH * Object.keys(TABLE_ROWS).length * 4);
@@ -867,7 +870,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   function drawStars(program, target, view, extra, hiddenBehindForeground = false) {
     gl.useProgram(program.program);
     bindGalaxyTextures(program);
-    setUniforms(gl, program, { ...viewUniforms(view), ...extra });
+    setUniforms(gl, program, { ...viewUniforms(view), uDriftYears: starYears() - target.years, ...extra });
     gl.enable(gl.BLEND);
     if (hiddenBehindForeground) gl.blendFuncSeparate(gl.ONE_MINUS_DST_ALPHA, gl.ONE, gl.ZERO, gl.ONE);
     else gl.blendFunc(gl.ONE, gl.ONE);

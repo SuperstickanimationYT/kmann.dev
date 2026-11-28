@@ -1,9 +1,12 @@
 const SECONDS_PER_DAY = 86400;
 const SECONDS_PER_YEAR = 365.25 * SECONDS_PER_DAY;
+const MS_PER_YEAR = SECONDS_PER_YEAR * 1000;
+const J2000_MS = Date.UTC(2000, 0, 1, 12);
 export const EARLIEST_MS = Date.UTC(1800, 0, 1);
-export const LATEST_MS = Date.UTC(9999, 0, 1);
+export const LATEST_MS = Date.UTC(100000, 0, 1);
 
 const RATES = [
+  [1000 * SECONDS_PER_YEAR, '1,000 years'],
   [100 * SECONDS_PER_YEAR, '100 years'],
   [10 * SECONDS_PER_YEAR, '10 years'],
   [SECONDS_PER_YEAR, '1 year'],
@@ -44,6 +47,7 @@ function setStep(next) {
 }
 
 export const simNow = () => Math.min(LATEST_MS, Math.max(EARLIEST_MS, unclamped()));
+export const simYearsSinceJ2000 = () => (simNow() - J2000_MS) / MS_PER_YEAR;
 
 export function hitTimeLimit() {
   const now = unclamped();

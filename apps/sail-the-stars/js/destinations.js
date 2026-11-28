@@ -1,4 +1,4 @@
-import { LY_PER_PC, SUN_POSITION } from './milky-way.js';
+import { LY_PER_PC, placeNow, SUN_POSITION } from './milky-way.js';
 import { civilizedPlanet, otherSystems, SOLAR_SYSTEM, systemAround, systemNamed, systemOf } from './planetary-systems.js';
 import { arrivalNear, BODIES, KM_PER_PC } from './solar-system.js';
 import { craftShown, isOut, placeSpacecraft } from './spacecraft.js';
@@ -29,27 +29,36 @@ export function craftNow(craft) {
 }
 
 const backOff = (from, target, standoff) => add(target, scale(normalize(subtract(from, target)), standoff));
-const approach = (name, group, target, standoff, subject) => ({ name, group, target, subject, arrival: (from) => backOff(from, target, standoff) });
+const approach = (name, group, targetNow, standoff, subject) => ({
+  name,
+  group,
+  subject,
+  get target() {
+    return targetNow();
+  },
+  arrival: (from) => backOff(from, targetNow(), standoff),
+});
 
-export const plainStarDestination = (star) => approach(star.name, 'Stars', star.position, STAR_STANDOFF, { kind: 'star', star });
+export const plainStarDestination = (star) => approach(star.name, 'Stars', () => star.position, STAR_STANDOFF, { kind: 'star', star });
 
 function hostDestination(star) {
-  const { position, star: { north, hole, pulsar, radiusKm }, planets, outermostKm } = systemNamed(star.host);
+  const system = systemNamed(star.host);
+  const { star: { north, hole, pulsar, radiusKm }, planets, outermostKm } = system;
   const compact = hole || (pulsar && !planets.length);
   const standoff = (compact ? HOLE_VIEW_RADII * radiusKm : SYSTEM_VIEW_ORBITS * outermostKm) / KM_PER_PC;
   const rise = compact ? HOLE_VIEW_RISE : SYSTEM_VIEW_RISE;
-  return {
-    ...plainStarDestination(star),
+  return Object.assign(plainStarDestination(star), {
     iauName: star.iauName,
     ...(pulsar && { group: 'Pulsars' }),
     ...(compact && { group: hole ? 'Black holes' : 'Pulsars', up: north, speed: (radiusKm / HOLE_CROSSING_SECONDS / KM_PER_PC) * LY_PER_PC }),
     arrival: (from) => {
+      const { position } = system;
       const toward = normalize(subtract(from, position));
       const side = Math.sign(dot(toward, north)) || 1;
       const across = subtract(toward, scale(north, dot(toward, north)));
       return add(position, scale(normalize(add(normalize(across), scale(north, rise * side))), standoff));
     },
-  };
+  });
 }
 
 export const nearestBlackHoleDestinations = (nearest) => [
@@ -152,10 +161,10 @@ export function craftDestination(listed) {
 }
 
 export const nebulaDestination = (nebula) =>
-  approach(nebula.name, 'Nebulae', nebula.present, NEBULA_STANDOFF_RADII * nebulaRadius(nebula), { kind: 'nebula', nebula });
+  approach(nebula.name, 'Nebulae', () => placeNow(nebula.present), NEBULA_STANDOFF_RADII * nebulaRadius(nebula), { kind: 'nebula', nebula });
 
 export const galaxyDestination = (galaxy) =>
-  approach(galaxy.name, 'Galaxies', galaxy.centre, GALAXY_STANDOFF_SCALE_LENGTHS * galaxy.scaleLength, { kind: 'galaxy', galaxy });
+  approach(galaxy.name, 'Galaxies', () => galaxy.centre, GALAXY_STANDOFF_SCALE_LENGTHS * galaxy.scaleLength, { kind: 'galaxy', galaxy });
 
 const MILKY_WAY = { name: 'Milky Way', centre: [0, 0, 0] };
 const MILKY_WAY_DESTINATION = {

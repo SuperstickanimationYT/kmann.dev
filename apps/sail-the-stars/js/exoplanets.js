@@ -4,7 +4,7 @@ import { cloudTurn, SIMULATED_CLOUD_MAPS } from './clouds.js';
 import { BRIGHT_SYSTEMS } from './bright-exoplanet-data.js';
 import { EXOPLANET_SYSTEMS } from './exoplanet-data.js';
 import { IAU_NAMES } from './iau-names.js';
-import { DEGREES, directionFromEquatorial, equatorialToFrame, fromHeliocentric, SUN_PECULIAR, SUN_POSITION, velocityFromHeliocentric } from './milky-way.js';
+import { DEGREES, directionFromEquatorial, equatorialToFrame, fromHeliocentric, movingWithTime, SUN_POSITION, SUN_VELOCITY } from './milky-way.js';
 import { createRandom } from './random.js';
 import { orbitPoint } from './kepler.js';
 import { apparentRadiusKm, PULSAR_SYSTEMS } from './pulsars.js';
@@ -79,7 +79,7 @@ function velocityOf({ ra, dec, parsecs, motion: [pmRa, pmDec], radialKmS }) {
   const north = [-Math.sin(d) * Math.cos(a), -Math.sin(d) * Math.sin(a), Math.cos(d)];
   const acrossKmS = (masPerYear) => (KM_S_PER_MAS_YR_KPC * masPerYear * parsecs) / 1000;
   const heliocentric = add(add(scale(along(a, d), radialKmS), scale(east, acrossKmS(pmRa))), scale(north, acrossKmS(pmDec)));
-  return add(equatorialToFrame(heliocentric), velocityFromHeliocentric(SUN_PECULIAR));
+  return add(equatorialToFrame(heliocentric), SUN_VELOCITY);
 }
 
 export function skyFrame({ ra, dec }) {
@@ -280,12 +280,13 @@ function spinFromSky({ positionAngle, fromEarthDegrees }, toFrame, random) {
 
 export const skyAxis = (place, { positionAngle, fromEarthDegrees }) => normalize(skyFrame(place)(axisOnSky(positionAngle, fromEarthDegrees)));
 
-function buildSystem(data, { random, toFrame, catalogueStar }) {
-  const { position, absolute } = catalogueStar;
+function buildSystem(data, { random, toFrame, catalogueStar: listed }) {
+  const catalogueStar = movingWithTime(listed);
+  const { present, absolute } = catalogueStar;
   const node = random.between(0, 2 * Math.PI);
   const madeUpInclination = random.between(...MADE_UP_INCLINATION);
   const { radiusKm, light, starBands } = shapeOf(data);
-  const skylit = data.hole && { litFrom: normalize(scale(position, -1)), sunAngularRadius: SKYLIGHT_RADIANS };
+  const skylit = data.hole && { litFrom: normalize(scale(present, -1)), sunAngularRadius: SKYLIGHT_RADIANS };
   const selfLit = data.selfLit || SELF_LIT_HOSTS.includes(data.name);
   const planets = data.planets.map((planet) => {
     const orbit = orbitOf(planet, node, madeUpInclination, random);
@@ -335,7 +336,9 @@ function buildSystem(data, { random, toFrame, catalogueStar }) {
 
   return {
     name: data.name,
-    position,
+    get position() {
+      return catalogueStar.position;
+    },
     light: light.map((value) => value ** EYE_ADAPTS_TO_STARLIGHT),
     star,
     get planets() {
@@ -350,7 +353,7 @@ function buildSystem(data, { random, toFrame, catalogueStar }) {
         const fromSunKm = offsetAt(planet, ms);
         return { ...planet, ...shownLook(planet), ...facing(planet, fromSunKm, ms), fromSunKm, cloudTurn: planet.tideLocked ? 0 : cloudTurn(ms) };
       });
-      return inStarlight([star, ...bodies], position, radiusKm);
+      return inStarlight([star, ...bodies], catalogueStar.position, radiusKm);
     },
     paths: (ms) =>
       planets.filter(shownNow).map(({ name, orbit }) => ({
@@ -370,7 +373,7 @@ const SAME_STAR_MAGNITUDES = 1;
 export function withExoplanetHosts(stars) {
   const hosts = EXOPLANET_HOSTS.map(({ catalogueStar }) => catalogueStar);
   const seenFromSun = (star) => {
-    const offset = subtract(star.position, SUN_POSITION);
+    const offset = subtract(star.present ?? star.position, SUN_POSITION);
     const distance = Math.hypot(...offset);
     return { toward: scale(offset, 1 / distance), apparent: star.absolute + 5 * Math.log10(distance / 10) };
   };

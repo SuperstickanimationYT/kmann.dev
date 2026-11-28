@@ -1,5 +1,5 @@
-import { AU_PER_LY, LY_PER_PC, positionSeenAt, SUN_POSITION } from './milky-way.js';
-import { KIND, nebulaLight, SUN_VELOCITY } from './stars.js';
+import { AU_PER_LY, LY_PER_PC, positionSeenAt, SUN_POSITION, SUN_VELOCITY } from './milky-way.js';
+import { KIND, nebulaLight } from './stars.js';
 
 const NEBULA_COLOUR = '#ff8fa8';
 const GALAXY_COLOUR = '#c9b8ff';

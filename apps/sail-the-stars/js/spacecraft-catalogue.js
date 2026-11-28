@@ -37,7 +37,7 @@ export const SPACECRAFT = [
   { name: 'MAVEN', model: 'maven', faces: 'sun', agency: 'NASA', did: 'Studied the air of Mars. Lost contact in December 2025.' },
   {
     name: 'Fermi Explorer', model: 'fermiExplorer', faces: 'earth', agency: 'Fermi Explorer Mission', speculative: true, drifts: true,
-    did: 'Planned probe to Alpha Centauri, to launch by 2029 if funded. Dives to 0.42 AU and fires near the Sun for 12 years, then leaves at 24 km/s for where the star will be in 79,500 years: today that spot is in Cancer, far from the star.',
+    did: 'Planned probe to Alpha Centauri, to launch by 2029 if funded. Dives to 0.42 AU and fires near the Sun for 12 years, then leaves at 24 km/s for where the star will be in 79,500 years, passing about 1,200 AU from it around the year 81,160.',
   },
 ];
 

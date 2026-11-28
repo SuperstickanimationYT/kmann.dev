@@ -285,6 +285,9 @@ const FAR_MEAN_ANOMALY_TERMS = {
 };
 const FAR_FUTURE_STARTS = 0.4;
 const FAR_FUTURE_FULL = 0.5;
+const SHAPES_FROZEN_AFTER_CENTURIES = 80;
+const MEAN_LONGITUDE = 3;
+const shapeCenturies = (centuries) => Math.min(centuries, SHAPES_FROZEN_AFTER_CENTURIES);
 
 export const BODIES = [
   { name: 'Sun', kind: 'star', radiusKm: SUN_RADIUS_KM, pole: [286.13, 63.87], spin: [84.176, 14.1844], tint: [1, 0.96, 0.88] },
@@ -331,14 +334,14 @@ const farFutureShare = (centuries) => Math.max(0, Math.min(1, (centuries - FAR_F
 const mixed = (near, far, share) => near * (1 - share) + far * share;
 
 function elementsFrom(orbits, name, centuries) {
-  const [a, e, i, L, perihelion, node] = orbits[name].map(([value, rate]) => value + rate * centuries);
+  const [a, e, i, L, perihelion, node] = orbits[name].map(([value, rate], index) => value + rate * (index === MEAN_LONGITUDE ? centuries : shapeCenturies(centuries)));
   return { a, e, inclination: i * DEGREES, node: node * DEGREES, periapsisArgument: (perihelion - node) * DEGREES, meanAnomaly: (L - perihelion) * DEGREES };
 }
 
 function farMeanAnomalyShift(name, centuries) {
   const [quadratic, cosine, sine, degreesPerCentury] = FAR_MEAN_ANOMALY_TERMS[name] ?? [0, 0, 0, 0];
   const angle = degreesPerCentury * centuries * DEGREES;
-  return (quadratic * centuries ** 2 + cosine * Math.cos(angle) + sine * Math.sin(angle)) * DEGREES;
+  return (quadratic * shapeCenturies(centuries) ** 2 + cosine * Math.cos(angle) + sine * Math.sin(angle)) * DEGREES;
 }
 
 function farElements(name, centuries) {
@@ -417,7 +420,7 @@ function moonNowOffsetKm(centuries) {
 
 function moonFarOffsetKm(centuries) {
   const arguments_ = MOON_ARGUMENTS.map((linear, k) => polynomial([...linear, ...(MOON_ARGUMENT_CURVES[k] ?? [])], centuries) * DEGREES);
-  const sunTermShare = polynomial([1, -0.002516, -0.0000074], centuries);
+  const sunTermShare = polynomial([1, -0.002516, -0.0000074], shapeCenturies(centuries));
   const series = (terms) => sumSeries(terms, arguments_, centuries, sunTermShare);
   const longitude = arguments_[4] + series(FAR_MOON_LONGITUDE_TERMS) * DEGREES;
   const latitude = series(FAR_MOON_LATITUDE_TERMS) * DEGREES;
