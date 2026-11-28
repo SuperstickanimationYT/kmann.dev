@@ -319,22 +319,60 @@ const float SHELL_EDGE_SOFTNESS = 0.06;
 const float SHELL_LIMB_DEPTH = 0.25;
 const float STRANDS_PER_MEAN = 4.0;
 
-vec3 remnantSurface(vec3 direction, float cosAngle, vec4 place, vec4 glow, vec4 shape, int n) {
-  vec3 across = direction - place.xyz * cosAngle;
-  float width = max(place.w, 1e-9);
-  float lengthwise = width * shape.w;
-  float along = dot(across, shape.xyz);
-  float aside = sqrt(max(dot(across, across) - along * along, 0.0));
-  float pixel = 0.25 * uPixelAngle * uPixelAngle;
-  float sigmaAlong = sqrt(0.25 * lengthwise * lengthwise + pixel);
-  float sigmaAside = sqrt(0.25 * width * width + pixel);
-  float blur = exp(-0.5 * (along * along / (sigmaAlong * sigmaAlong) + aside * aside / (sigmaAside * sigmaAside))) / (6.2831853 * sigmaAlong * sigmaAside);
-  float resolvedShare = clamp(width / max(uPixelAngle, 1e-12), 0.0, 1.0);
-  vec3 offset = across / width;
+const float SQRT_HALF_PI = 1.2533141;
+const float TWO_PI_TO_THREE_HALVES = 15.749610;
+const float ERFC_FIT_SCALE = 0.3275911;
+const float GAUSSIAN_REACH = 5.0;
+const float CORE_WIDTH_SHARE = 0.25;
+
+float erfc(float x) {
+  float t = 1.0 / (1.0 + ERFC_FIT_SCALE * abs(x));
+  float fit = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429)))) * exp(-x * x);
+  return x >= 0.0 ? fit : 2.0 - fit;
+}
+
+vec3 squeeze(vec3 v, vec3 axis, vec2 scale) {
+  float along = dot(v, axis);
+  return axis * (along / scale.x) + (v - axis * along) / scale.y;
+}
+
+vec3 closestApproach(vec3 toward, float distance, vec3 direction, vec3 axis, vec2 scale) {
+  vec3 squeezedDirection = squeeze(direction, axis, scale);
+  float spread = dot(squeezedDirection, squeezedDirection);
+  float ahead = distance * dot(squeeze(toward, axis, scale), squeezedDirection) / spread;
+  vec3 nearest = squeeze(direction * ahead - toward * distance, axis, scale);
+  return vec3(dot(nearest, nearest), ahead, spread);
+}
+
+float gaussianAlongRay(vec3 approach, vec2 sigma) {
+  float pathShare = SQRT_HALF_PI / sqrt(approach.z) * erfc(-approach.y * sqrt(0.5 * approach.z));
+  return exp(-0.5 * approach.x) * pathShare / (TWO_PI_TO_THREE_HALVES * sigma.x * sigma.y * sigma.y);
+}
+
+float shellAlongRay(vec3 approach, bool inside, vec2 semiAxes) {
+  float missBy = sqrt(approach.x);
+  float crossings = inside ? 1.0 : approach.y > 0.0 ? 2.0 : 0.0;
+  float limb = smoothstep(1.0 + SHELL_EDGE_SOFTNESS, 1.0 - SHELL_EDGE_SOFTNESS, missBy) / sqrt(max(1.0 - missBy * missBy, SHELL_LIMB_DEPTH));
+  return 0.5 * crossings * limb / (6.2831853 * semiAxes.x * semiAxes.y * semiAxes.y * sqrt(approach.z));
+}
+
+vec3 patternPoint(vec3 toward, float distance, vec3 direction, float width) {
+  return (direction * max(distance * dot(direction, toward), width) - toward * distance) / width;
+}
+
+vec3 remnantSurface(vec3 direction, vec4 place, vec4 glow, vec4 shape, int n) {
+  vec3 toward = place.xyz;
+  float distance = place.w;
+  vec2 semiAxes = vec2(shape.w, glow.y);
+  float pixelPc = 0.5 * uPixelAngle * distance;
+  vec2 sigma = sqrt(0.25 * semiAxes * semiAxes + pixelPc * pixelPc);
+  float blur = gaussianAlongRay(closestApproach(toward, distance, direction, shape.xyz, sigma), sigma);
+  float resolvedShare = clamp(semiAxes.y / max(distance * uPixelAngle, 1e-30), 0.0, 1.0);
+  vec3 offset = patternPoint(toward, distance, direction, semiAxes.y);
   float wisps = fbm(offset * 3.0 + vec3(glow.w * 11.0), uint(n) * 23u + 7u, 4.0);
   float synchrotron = mix(blur, blur * (0.6 + 0.8 * wisps), resolvedShare);
-  float fromCentre = length(vec2(along / lengthwise, aside / width));
-  float shell = smoothstep(1.0 + SHELL_EDGE_SOFTNESS, 1.0 - SHELL_EDGE_SOFTNESS, fromCentre) / sqrt(max(1.0 - fromCentre * fromCentre, SHELL_LIMB_DEPTH)) / (6.2831853 * lengthwise * width);
+  bool inside = distance * length(squeeze(toward, shape.xyz, semiAxes)) < 1.0;
+  float shell = shellAlongRay(closestApproach(toward, distance, direction, shape.xyz, semiAxes), inside, semiAxes);
   float strands = pow(1.0 - abs(2.0 * fbm(offset * 5.0 - vec3(glow.w * 3.7), uint(n) * 29u + 1u, 5.0) - 1.0), 6.0);
   float filaments = mix(blur, shell * strands * STRANDS_PER_MEAN, resolvedShare);
   return glow.x / ARCSEC2_PER_STERADIAN * ((1.0 - FILAMENT_SHARE) * synchrotron * SYNCHROTRON_COLOUR + FILAMENT_SHARE * filaments * FILAMENT_COLOUR);
@@ -397,29 +435,34 @@ void main() {
     if (n >= uNebulaCount) break;
     vec4 place = texelFetch(uTables, ivec2(n, ${TABLE_ROWS.nebulaPlace}), 0);
     vec4 glow = texelFetch(uTables, ivec2(n, ${TABLE_ROWS.nebulaGlow}), 0);
-    float cosAngle = dot(direction, place.xyz);
-    if (cosAngle <= 0.0) continue;
-    float angle = acos(min(cosAngle, 1.0));
-    float sigma = sqrt(place.w * place.w + 0.25 * uPixelAngle * uPixelAngle);
-    if (angle > 5.0 * sigma) continue;
+    vec4 shape = texelFetch(uTables, ivec2(n, ${TABLE_ROWS.nebulaShape}), 0);
+    bool remnant = glow.z > 0.5;
+    vec3 toward = place.xyz;
+    float distance = place.w;
+    float pixelPc = 0.5 * uPixelAngle * distance;
+    float ahead = distance * dot(direction, toward);
+    float closestPc = ahead > 0.0 ? length(direction * ahead - toward * distance) : distance;
+    float widest = max(shape.w, glow.y) * (remnant ? 0.5 : 1.0);
+    if (closestPc > GAUSSIAN_REACH * sqrt(widest * widest + pixelPc * pixelPc)) continue;
     float behind = 0.0;
     for (int c = 0; c < CHECKPOINTS; c++) {
       if (c >= checkpoints) break;
-      if (checkpointDistance[c] <= glow.y) behind = checkpointDepth[c];
+      if (checkpointDistance[c] <= distance) behind = checkpointDepth[c];
     }
     vec3 dimmed = exp(-behind * EXTINCTION_BANDS);
-    if (glow.z > 0.5) {
-      light += remnantSurface(direction, cosAngle, place, glow, texelFetch(uTables, ivec2(n, ${TABLE_ROWS.nebulaShape}), 0), n) * dimmed;
+    if (remnant) {
+      light += remnantSurface(direction, place, glow, shape, n) * dimmed;
       continue;
     }
-    vec3 offset = (direction - place.xyz * cosAngle) / max(place.w, 1e-9);
+    vec3 offset = patternPoint(toward, distance, direction, glow.y);
     float structure = fbm(offset * 2.2 + vec3(glow.w * 13.1), uint(n) * 31u + 5u, 5.0);
     float filaments = pow(1.0 - abs(2.0 * fbm(offset * 3.1 - vec3(glow.w * 5.7), uint(n) * 13u + 9u, 5.0) - 1.0), 4.0);
     float lanes = smoothstep(0.38, 0.62, fbm(offset * 2.6 - vec3(glow.w * 7.3), uint(n) * 17u + 3u, 5.0));
-    float sigmaCore = sqrt(0.0625 * place.w * place.w + 0.25 * uPixelAngle * uPixelAngle);
-    float outer = 0.6 * exp(-0.5 * angle * angle / (sigma * sigma)) / (6.2831853 * sigma * sigma);
-    float core = 0.4 * exp(-0.5 * angle * angle / (sigmaCore * sigmaCore)) / (6.2831853 * sigmaCore * sigmaCore);
-    float resolvedShare = clamp(place.w / max(uPixelAngle, 1e-12), 0.0, 1.0);
+    vec2 sigmaOuter = vec2(sqrt(glow.y * glow.y + pixelPc * pixelPc));
+    vec2 sigmaCore = vec2(sqrt(CORE_WIDTH_SHARE * CORE_WIDTH_SHARE * glow.y * glow.y + pixelPc * pixelPc));
+    float outer = 0.6 * gaussianAlongRay(closestApproach(toward, distance, direction, shape.xyz, sigmaOuter), sigmaOuter);
+    float core = 0.4 * gaussianAlongRay(closestApproach(toward, distance, direction, shape.xyz, sigmaCore), sigmaCore);
+    float resolvedShare = clamp(glow.y / max(distance * uPixelAngle, 1e-30), 0.0, 1.0);
     float pattern = mix(1.0, (0.1 + 1.5 * structure * structure + 1.3 * filaments) * (0.2 + 0.8 * lanes), resolvedShare);
     float surface = glow.x * (outer + core) * pattern / ARCSEC2_PER_STERADIAN;
     light += surface * dimmed * IONIZED_GAS_COLOUR;
