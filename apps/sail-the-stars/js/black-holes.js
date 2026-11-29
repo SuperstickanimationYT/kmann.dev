@@ -5,7 +5,7 @@ import { normalize, rotateAbout, scale, subtract } from './vectors.js';
 
 export const HORIZON_KM_PER_SUN = 2.95325;
 const BLACK_HOLES_IN_GALAXY = 1.2e8;
-const OLD_SHAPE_OVER_GALAXY = 8.845e11;
+const OLD_SHAPE_OVER_GALAXY = 9.190e11;
 const CELL_PC = 20;
 const CELL_SALT = 40127;
 const NAME_STEPS_PER_PC = 1024;
