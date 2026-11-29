@@ -18,6 +18,9 @@ export const SIMULATED_CLOUD_SIZE = [2048, 1024];
 export const EARTH_CLOUDS = -1;
 export const UNRESOLVED_STEPS = 48;
 export const NOISE_SIZE = 64;
+const DUST_OCTAVES = 9;
+const DUST_OCTAVE_FALLOFF = 0.62;
+const FULL_DUST_DETAIL_VARIANCE = Array.from({ length: DUST_OCTAVES }, (_, octave) => DUST_OCTAVE_FALLOFF ** (2 * octave)).reduce((sum, variance) => sum + variance);
 export const LATTICE_PERIOD = 64;
 export const INVENTED_COLOUR_WIDTH = 4096;
 export const TABLE_WIDTH = 64;
@@ -203,9 +206,9 @@ float fbm(vec3 p, uint seed, float octaves) {
 
 const float DUST_SHEET_MEAN = 0.697;
 const float DUST_SHEET_SPREAD = 0.212;
-const int MAX_DUST_OCTAVES = 9;
+const int MAX_DUST_OCTAVES = ${DUST_OCTAVES};
 const float DUST_CLOUD_PC = 150.0;
-const float DUST_OCTAVE_FALLOFF = 0.62;
+const float DUST_OCTAVE_FALLOFF = ${DUST_OCTAVE_FALLOFF};
 const float DUST_LOG_SPREAD = 1.2;
 const float DUST_MEAN_CLUMPING = 0.75;
 
@@ -221,22 +224,20 @@ float smoothValueNoise(vec3 p, uint seed) {
 
 float dustClumping(vec3 p, float octaves) {
   float total = 0.0;
-  float amplitude = 0.5;
-  float weight = 0.0;
-  float weightSquared = 0.0;
+  float amplitude = 1.0;
+  float keptVariance = 0.0;
   for (int i = 0; i < MAX_DUST_OCTAVES; i++) {
     float fade = clamp(octaves - float(i), 0.0, 1.0);
     if (fade <= 0.0) break;
     float sheet = 1.0 - 2.0 * abs(smoothValueNoise(p, 29u + uint(i) * 977u) - 0.5);
     total += fade * amplitude * (sheet - DUST_SHEET_MEAN);
-    weight += fade * amplitude;
-    weightSquared += fade * amplitude * fade * amplitude;
+    keptVariance += fade * amplitude * fade * amplitude;
     p = DUST_OCTAVE_TURN * p + vec3(17.1, 3.3, 9.7);
     amplitude *= DUST_OCTAVE_FALLOFF;
   }
-  if (weight <= 0.0) return DUST_MEAN_CLUMPING;
-  float normal = total / (DUST_SHEET_SPREAD * sqrt(weightSquared));
-  return DUST_MEAN_CLUMPING * exp(DUST_LOG_SPREAD * normal - 0.5 * DUST_LOG_SPREAD * DUST_LOG_SPREAD);
+  float logDensity = DUST_LOG_SPREAD * total / (DUST_SHEET_SPREAD * ${Math.sqrt(FULL_DUST_DETAIL_VARIANCE)});
+  float logVariance = DUST_LOG_SPREAD * DUST_LOG_SPREAD * keptVariance / ${FULL_DUST_DETAIL_VARIANCE};
+  return DUST_MEAN_CLUMPING * exp(logDensity - 0.5 * logVariance);
 }
 
 float angularSpeed(float radius) {
@@ -343,6 +344,7 @@ uniform float uOutputScale;
 uniform uint uFrameSeed;
 uniform vec3 uGasColour;
 uniform float uGasPerYoung;
+uniform float uNearStepShare;
 
 in vec2 vUv;
 out vec4 outColour;
@@ -350,9 +352,6 @@ out vec4 outColour;
 const int MAX_STEPS = 400;
 const float NEAR_DUST_REACH_PC = 2500.0;
 const float NEAREST_STEP_PC = 2.0;
-const float NEAR_STEP_PIXELS = 40.0;
-const float FINEST_NEAR_STEP_SHARE = 0.03;
-const float COARSEST_NEAR_STEP_SHARE = 0.12;
 const int CHECKPOINTS = 32;
 const float LIGHT_TO_SURFACE_BRIGHTNESS = 0.02748;
 
@@ -454,7 +453,6 @@ void main() {
   int checkpoints = 0;
 
   if (span.x < span.y) {
-    float nearStepShare = clamp(NEAR_STEP_PIXELS * uPixelAngle, FINEST_NEAR_STEP_SHARE, COARSEST_NEAR_STEP_SHARE);
     float jitter = float(hashUint(uint(gl_FragCoord.x) * 7919u + uint(gl_FragCoord.y) * 104729u + uFrameSeed)) / 4294967295.0;
     float s = span.x;
     float nextCheckpoint = s;
@@ -462,7 +460,7 @@ void main() {
       vec3 probe = uCamera + direction * s;
       float zStep = (abs(probe.z) * 0.35 + 25.0) / max(abs(direction.z), 0.02);
       bool nearDust = s < NEAR_DUST_REACH_PC;
-      float reachStep = max(nearDust ? NEAREST_STEP_PC : 4.0, (nearDust ? nearStepShare : 0.03) * s);
+      float reachStep = max(nearDust ? NEAREST_STEP_PC : 4.0, (nearDust ? uNearStepShare : 0.03) * s);
       float ds = clamp(min(zStep, nearDust ? reachStep : max(reachStep, 0.012 * (span.y - span.x))), NEAREST_STEP_PC, 1600.0);
       float t = s + ds * (i == 0 ? jitter : 0.5);
       vec3 p = uCamera + direction * t;
