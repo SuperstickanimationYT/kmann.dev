@@ -119,19 +119,18 @@ function writeNebulae(place, glow, shape, nebulae, camera) {
 function galaxyUniforms(galaxies, camera) {
   const centre = new Float32Array(MAX_GALAXIES * 3);
   const normal = new Float32Array(MAX_GALAXIES * 3);
-  const shape = new Float32Array(MAX_GALAXIES * 4);
+  const disk = new Float32Array(MAX_GALAXIES * 4);
+  const core = new Float32Array(MAX_GALAXIES * 4);
   const tint = new Float32Array(MAX_GALAXIES * 3);
-  const young = new Float32Array(MAX_GALAXIES);
   galaxies.slice(0, MAX_GALAXIES).forEach((galaxy, i) => {
     const offset = galaxy.centre.map((value, axis) => value - camera[axis]);
-    const distance = Math.hypot(...offset);
     centre.set(offset, i * 3);
     normal.set(galaxy.normal, i * 3);
-    shape.set([galaxy.diskLight, galaxy.scaleLength, (galaxy.coreLight * NANOMAGGIES_PER_LIGHT_AT_PC) / distance ** 2, galaxy.coreSigma / distance], i * 4);
+    disk.set([galaxy.diskLight, galaxy.scaleLength, galaxy.scaleHeight, galaxy.youngScaleHeight], i * 4);
+    core.set([galaxy.coreLight, galaxy.coreSigma, galaxy.reach, galaxy.youngShare], i * 4);
     tint.set(galaxy.tint, i * 3);
-    young[i] = galaxy.youngShare;
   });
-  return { centre, normal, shape, tint, young, count: Math.min(galaxies.length, MAX_GALAXIES) };
+  return { centre, normal, disk, core, tint, count: Math.min(galaxies.length, MAX_GALAXIES) };
 }
 
 function setArray(gl, program, name, values, size) {
@@ -878,9 +877,9 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     const galaxyValues = galaxyUniforms(galaxies, view.camera);
     setArray(gl, skyProgram, 'uGalaxyCentre', galaxyValues.centre, 3);
     setArray(gl, skyProgram, 'uGalaxyNormal', galaxyValues.normal, 3);
-    setArray(gl, skyProgram, 'uGalaxyShape', galaxyValues.shape, 4);
+    setArray(gl, skyProgram, 'uGalaxyDisk', galaxyValues.disk, 4);
+    setArray(gl, skyProgram, 'uGalaxyCore', galaxyValues.core, 4);
     setArray(gl, skyProgram, 'uGalaxyTint', galaxyValues.tint, 3);
-    setArray(gl, skyProgram, 'uGalaxyYoung', galaxyValues.young, 1);
     gl.uniform1i(skyProgram.uniforms.uGalaxyCount, galaxyValues.count);
     gl.bindVertexArray(emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);

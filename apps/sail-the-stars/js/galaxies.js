@@ -67,6 +67,7 @@ export function placeGalaxies(galaxies) {
       diskLight,
       coreLight: luminosity * (1 - galaxy.diskShare),
       youngShare: youngShareOfDisk(galaxy.solarMassesPerYear, diskLight),
+      youngScaleHeight: YOUNG_THICKNESS_SHARE * galaxy.scaleHeight,
       reach,
       tint: bandFluxes(galaxy.colour),
     };
@@ -93,5 +94,5 @@ export function oldGalaxyDensity(galaxy, point) {
 
 export function youngGalaxyDensity(galaxy, point) {
   const { height, radius } = galaxyFrame(galaxy, point);
-  return (galaxy.youngShare * galaxy.diskLight * exponentialDisk(radius, height, galaxy.scaleLength, YOUNG_THICKNESS_SHARE * galaxy.scaleHeight)) / YOUNG_LOCAL_LIGHT;
+  return (galaxy.youngShare * galaxy.diskLight * exponentialDisk(radius, height, galaxy.scaleLength, galaxy.youngScaleHeight)) / YOUNG_LOCAL_LIGHT;
 }
