@@ -1,3 +1,4 @@
+import { ARM_SHARPNESS, ARM_WAVE_MEAN, CLUMP_CONTRAST, MAX_RINGS } from './galaxies.js';
 import { DEFLECTION_SAMPLES } from './light-bending.js';
 import { GIANT_FACE_OVERSCAN, GIANT_FACE_SIZE } from './giant-shader.js';
 import { SHADOW_MAP_SIZE } from './ground-patches.js';
@@ -408,6 +409,13 @@ uniform vec3 uGalaxyCentre[${MAX_GALAXIES}];
 uniform vec3 uGalaxyNormal[${MAX_GALAXIES}];
 uniform vec4 uGalaxyDisk[${MAX_GALAXIES}];
 uniform vec4 uGalaxyCore[${MAX_GALAXIES}];
+uniform vec3 uGalaxyAxisU[${MAX_GALAXIES}];
+uniform vec3 uGalaxyAxisV[${MAX_GALAXIES}];
+uniform vec4 uGalaxyArms[${MAX_GALAXIES}];
+uniform vec3 uGalaxyRings[${MAX_GALAXIES * MAX_RINGS}];
+uniform vec4 uGalaxyGas[${MAX_GALAXIES}];
+uniform float uGalaxyFinest[${MAX_GALAXIES}];
+uniform float uGalaxyOldClumps[${MAX_GALAXIES}];
 uniform vec3 uGalaxyTint[${MAX_GALAXIES}];
 uniform int uGalaxyCount;
 uniform float uOutputScale;
@@ -443,7 +451,8 @@ vec3 youngUnresolvedAt(float distance) {
   return lookupUnresolved(${TABLE_ROWS.youngUnresolved}, distance).rgb;
 }
 
-const int GALAXY_STEPS = 96;
+const int GALAXY_STEPS = 128;
+const float GALAXY_STRUCTURE_STEP_SHARE = 0.5;
 const float GALAXY_HEIGHTS_DEEP = 6.0;
 const float GALAXY_CORE_SIGMAS_DEEP = 4.0;
 const float GALAXY_RADIAL_STEP_SHARE = 0.3;
@@ -478,6 +487,24 @@ float exponentialDisk(float radius, float height, float scaleLength, float scale
   return exp(-radius / scaleLength - abs(height) / scaleHeight) / (6.2831853 * scaleLength * scaleLength * 2.0 * scaleHeight);
 }
 
+float armWave(float phase) {
+  return pow(0.5 + 0.5 * cos(phase), ${ARM_SHARPNESS}.0);
+}
+
+float gasAt(int g, vec3 inPlane, float radius, float scaleLength) {
+  vec4 arms = uGalaxyArms[g];
+  vec4 gas = uGalaxyGas[g];
+  float profile = gas.x * exp(-radius / scaleLength);
+  for (int k = 0; k < ${MAX_RINGS}; k++) {
+    vec3 ring = uGalaxyRings[g * ${MAX_RINGS} + k];
+    float off = (radius - ring.x) / max(ring.y, 1.0);
+    profile += ring.z * exp(-0.5 * off * off);
+  }
+  float azimuth = atan(dot(inPlane, uGalaxyAxisV[g]), dot(inPlane, uGalaxyAxisU[g]));
+  float phase = arms.x * (azimuth + arms.y * log(max(radius, 1.0) / scaleLength) - arms.w);
+  return profile * (1.0 + arms.z * (armWave(phase) / ${ARM_WAVE_MEAN.toFixed(6)} - 1.0));
+}
+
 float gaussianBall(float distance, float sigma) {
   return exp(-0.5 * distance * distance / (sigma * sigma)) / (TWO_PI_TO_THREE_HALVES * sigma * sigma * sigma);
 }
@@ -497,12 +524,18 @@ vec3 galaxyGlow(int g, vec3 direction, GalaxyLight reference) {
   vec2 layer = layerSpan(facing, centreHeight, max(GALAXY_HEIGHTS_DEEP * oldHeight, GALAXY_CORE_SIGMAS_DEEP * core.y));
   vec2 span = vec2(max(ball.x, layer.x), min(ball.y, layer.y));
   if (span.x >= span.y) return vec3(0.0);
+  vec4 gas = uGalaxyGas[g];
+  float youngPerGas = gas.y;
+  float dustPerGas = gas.z;
+  float dustHeight = gas.w;
+  float radialStep = min(GALAXY_RADIAL_STEP_SHARE * scaleLength, GALAXY_STRUCTURE_STEP_SHARE * uGalaxyFinest[g]);
   vec3 light = vec3(0.0);
+  vec3 depth = vec3(0.0);
   float s = span.x;
   for (int i = 0; i < GALAXY_STEPS; i++) {
     float heightHere = abs(facing * s - centreHeight);
     float heightStep = (GALAXY_HEIGHT_STEP_SHARE * heightHere + GALAXY_THINNEST_STEP_SHARE * youngHeight) / max(abs(facing), 0.02);
-    float ds = max(min(min(heightStep, GALAXY_RADIAL_STEP_SHARE * scaleLength), GALAXY_NEAR_STEP_SHARE * s + GALAXY_SHORTEST_STEP_PC), GALAXY_SHORTEST_STEP_PC);
+    float ds = max(min(min(heightStep, radialStep), GALAXY_NEAR_STEP_SHARE * s + GALAXY_SHORTEST_STEP_PC), GALAXY_SHORTEST_STEP_PC);
     ds = min(ds, span.y - s);
     float t = s + ds * (i == 0 ? reference.jitter : 0.5);
     vec3 offset = direction * t - centre;
@@ -515,13 +548,24 @@ vec3 galaxyGlow(int g, vec3 direction, GalaxyLight reference) {
     float octaves = clamp(log2(clumpCell / max(max(t * uPixelAngle, 0.25 * ds), 1.0)), 0.0, 5.0);
     vec3 clumpPoint = inPlane / clumpCell + vec3(float(g) * 37.0);
     float clumps = octaves > 0.0 ? fbm(clumpPoint, uint(g) * 71u + 19u, octaves) : 0.5;
-    float clumping = 0.3 + 1.4 * clumps;
-    float oldDisk = (1.0 - youngShare) * disk.x * exponentialDisk(radius, height, scaleLength, oldHeight) * clumping;
-    float youngDisk = youngShare * disk.x * exponentialDisk(radius, height, scaleLength, youngHeight) * clumping;
+    float youngClumping = 1.0 + ${CLUMP_CONTRAST.toFixed(2)} * (clumps - 0.5);
+    float oldClumping = 1.0 + uGalaxyOldClumps[g] * (clumps - 0.5);
+    float gasHere = gasAt(g, inPlane, radius, scaleLength);
+    float oldDisk = (1.0 - youngShare) * disk.x * exponentialDisk(radius, height, scaleLength, oldHeight) * oldClumping;
+    float youngDisk = youngShare * disk.x * gasHere * youngPerGas * exp(-abs(height) / youngHeight) / (2.0 * youngHeight) * youngClumping;
     float bulge = core.x * gaussianBall(length(offset), coreSigma);
-    light += ((oldDisk + bulge) * oldUnresolvedAt(t) / reference.farOld + youngDisk * youngUnresolvedAt(t) / reference.farYoung) * ds;
+    vec3 emission = (oldDisk + bulge) * oldUnresolvedAt(t) / reference.farOld + youngDisk * youngUnresolvedAt(t) / reference.farYoung;
+    vec3 tau = vec3(0.0);
+    if (dustPerGas > 0.0) {
+      float dustOctaves = clamp(log2(2.0 * DUST_CLOUD_PC / max(max(t * uPixelAngle, 0.25 * ds), 0.1)), 0.0, float(MAX_DUST_OCTAVES));
+      float filaments = dustClumping(offset / DUST_CLOUD_PC + vec3(float(g) * 13.0), dustOctaves) / DUST_MEAN_CLUMPING;
+      tau = dustPerGas * gasHere * exp(-abs(height) / dustHeight) / (2.0 * dustHeight) * filaments * MAG_TO_TAU * EXTINCTION_BANDS * ds;
+    }
+    vec3 absorbed = (1.0 - exp(-tau)) / max(tau, vec3(1e-6));
+    light += exp(-depth) * emission * absorbed * ds;
+    depth += tau;
     s += ds;
-    if (s >= span.y) break;
+    if (s >= span.y || depth.b > 18.0) break;
   }
   return light * LIGHT_TO_SURFACE_BRIGHTNESS * uGalaxyTint[g];
 }
