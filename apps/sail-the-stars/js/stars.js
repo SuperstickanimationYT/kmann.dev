@@ -297,9 +297,7 @@ function binsWithinBudget(expected, budget) {
   });
 }
 
-export function gatherStars({ camera, axis = null, tanHalf = 0, limit, budget, armMap, nebulae, nearby }) {
-  const nearbyActive = nearby.length > 0;
-  const years = starYears();
+export function generateStars({ camera, axis = null, tanHalf = 0, limit, budget, armMap, nebulae, nearbyActive, years }) {
   const collector = createCollector({ camera, axis, tanHalf, limit, nearbyActive, years });
   const affordable = axis ? binsWithinBudget(expectedConeCounts(camera, axis, tanHalf, limit, armMap), budget) : ALL_BINS.map(() => true);
   const reaches = [];
@@ -323,22 +321,54 @@ export function gatherStars({ camera, axis = null, tanHalf = 0, limit, budget, a
     reaches.push(reach);
   });
 
-  const resolved = (absolute) => reaches[nearestBinIndex(absolute)] > 0;
-  nearby.forEach((star) => {
-    if (star.hole || star.pulsar || resolved(star.absolute)) collector.add(star.present ?? star.position, star.velocity, star.absolute, star.colour, KIND.catalogue, star, star.name);
-  });
-  if (resolved(SUN_ABSOLUTE)) collector.add(SUN_POSITION, SUN_VELOCITY, SUN_ABSOLUTE, 0.65, KIND.sun, 'Sun', 'Sun');
+  return packed(collector, reaches, years);
+}
 
+function packed(collector, reaches, years) {
   return {
     count: collector.count(),
     values: Float32Array.from(collector.values),
-    precise: collector.values,
+    precise: Float64Array.from(collector.values),
     kinds: Uint8Array.from(collector.kinds),
     names: collector.names,
     keys: collector.keys,
     reaches,
     years,
   };
+}
+
+function joined(first, second) {
+  const join = (Type, a, b) => {
+    const both = new Type(a.length + b.length);
+    both.set(a);
+    both.set(b, a.length);
+    return both;
+  };
+  return {
+    count: first.count + second.count,
+    values: join(Float32Array, first.values, second.values),
+    precise: join(Float64Array, first.precise, second.precise),
+    kinds: join(Uint8Array, first.kinds, second.kinds),
+    names: first.names.concat(second.names),
+    keys: first.keys.concat(second.keys),
+    reaches: first.reaches,
+    years: first.years,
+  };
+}
+
+export function withCatalogueStars(generated, { camera, axis = null, tanHalf = 0, limit, nearby }) {
+  const { reaches, years } = generated;
+  const catalogue = createCollector({ camera, axis, tanHalf, limit, nearbyActive: true, years });
+  const resolved = (absolute) => reaches[nearestBinIndex(absolute)] > 0;
+  nearby.forEach((star) => {
+    if (star.hole || star.pulsar || resolved(star.absolute)) catalogue.add(star.present ?? star.position, star.velocity, star.absolute, star.colour, KIND.catalogue, star, star.name);
+  });
+  if (resolved(SUN_ABSOLUTE)) catalogue.add(SUN_POSITION, SUN_VELOCITY, SUN_ABSOLUTE, 0.65, KIND.sun, 'Sun', 'Sun');
+  return joined(generated, packed(catalogue, reaches, years));
+}
+
+export function gatherStars(options) {
+  return withCatalogueStars(generateStars({ ...options, nearbyActive: options.nearby.length > 0, years: starYears() }), options);
 }
 
 export function starOffsetAt(stars, index, years = starYears()) {
