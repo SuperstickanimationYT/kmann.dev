@@ -157,6 +157,10 @@ const KEPT_SKY_DRIFT_PC = 0.01;
 const KEPT_SKY_REACH_CHANGE = 0.02;
 const KEPT_SKY_COARSEST = 1.5;
 const SKY_PIXELS_PER_FRAME = 32768;
+const FINE_NEAR_STEP_SHARE = 0.04;
+const MOVING_NEAR_STEP_PIXELS = 40;
+const COARSEST_NEAR_STEP_SHARE = 0.12;
+const movingNearStepShare = (pixelAngle) => Math.min(Math.max(MOVING_NEAR_STEP_PIXELS * pixelAngle, FINE_NEAR_STEP_SHARE), COARSEST_NEAR_STEP_SHARE);
 const SKY_CUBE_UNIT = 3;
 const WARP_TABLE_UNIT = 4;
 const SUN_KELVIN = 5772;
@@ -845,10 +849,10 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.activeTexture(gl.TEXTURE0);
   }
 
-  function drawSky(view, nebulae, reaches, outputScale, seed) {
+  function drawSky(view, nebulae, reaches, outputScale, seed, nearStepShare = FINE_NEAR_STEP_SHARE) {
     gl.useProgram(skyProgram.program);
     bindGalaxyTextures(skyProgram);
-    setUniforms(gl, skyProgram, { ...viewUniforms(view), uOutputScale: outputScale, uFrameSeed: { uint: seed } });
+    setUniforms(gl, skyProgram, { ...viewUniforms(view), uOutputScale: outputScale, uFrameSeed: { uint: seed }, uNearStepShare: nearStepShare });
     writeUnresolved(tableRow(tables, TABLE_ROWS.oldUnresolved), SMOOTH_OLD_BINS, reaches.slice(YOUNG_BINS.length));
     writeUnresolved(tableRow(tables, TABLE_ROWS.armedUnresolved), ARMED_BINS, reaches.slice(YOUNG_BINS.length));
     writeUnresolved(tableRow(tables, TABLE_ROWS.youngUnresolved), YOUNG_BINS, reaches.slice(0, YOUNG_BINS.length));
@@ -913,7 +917,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, shownSky.framebuffer);
     gl.viewport(0, 0, shownSky.width, shownSky.height);
     if (keptSkyFineEnough(pixelAngle)) drawKeptSky(view);
-    else drawSky({ ...view, pixelAngle }, place.nebulae, place.stars.reaches, 1, seed);
+    else drawSky({ ...view, pixelAngle }, place.nebulae, place.stars.reaches, 1, seed, movingNearStepShare(pixelAngle));
   }
 
   function copySky(from, to) {
