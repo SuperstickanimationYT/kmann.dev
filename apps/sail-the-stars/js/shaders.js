@@ -231,22 +231,35 @@ float smoothValueNoise(vec3 p, uint seed) {
   return texture(uNoise, (cell + f * f * (3.0 - 2.0 * f) + 0.5) / ${NOISE_SIZE}.0).r;
 }
 
-float dustClumping(vec3 p, float octaves) {
+float lognormalClumping(vec3 p, float octaves, uint seed, float logSpread) {
   float total = 0.0;
   float amplitude = 1.0;
   float keptVariance = 0.0;
   for (int i = 0; i < MAX_DUST_OCTAVES; i++) {
     float fade = clamp(octaves - float(i), 0.0, 1.0);
     if (fade <= 0.0) break;
-    float sheet = 1.0 - 2.0 * abs(smoothValueNoise(p, 29u + uint(i) * 977u) - 0.5);
+    float sheet = 1.0 - 2.0 * abs(smoothValueNoise(p, seed + uint(i) * 977u) - 0.5);
     total += fade * amplitude * (sheet - DUST_SHEET_MEAN);
     keptVariance += fade * amplitude * fade * amplitude;
     p = DUST_OCTAVE_TURN * p + vec3(17.1, 3.3, 9.7);
     amplitude *= DUST_OCTAVE_FALLOFF;
   }
-  float logDensity = DUST_LOG_SPREAD * total / (DUST_SHEET_SPREAD * ${Math.sqrt(FULL_DUST_DETAIL_VARIANCE)});
-  float logVariance = DUST_LOG_SPREAD * DUST_LOG_SPREAD * keptVariance / ${FULL_DUST_DETAIL_VARIANCE};
-  return DUST_MEAN_CLUMPING * exp(logDensity - 0.5 * logVariance);
+  float logDensity = logSpread * total / (DUST_SHEET_SPREAD * ${Math.sqrt(FULL_DUST_DETAIL_VARIANCE)});
+  float logVariance = logSpread * logSpread * keptVariance / ${FULL_DUST_DETAIL_VARIANCE};
+  return exp(logDensity - 0.5 * logVariance);
+}
+
+float dustClumping(vec3 p, float octaves) {
+  return DUST_MEAN_CLUMPING * lognormalClumping(p, octaves, 29u, DUST_LOG_SPREAD);
+}
+
+const float STAR_FORMING_COMPLEX_PC = 600.0;
+const float STAR_FORMING_LOG_SPREAD = 1.5;
+const float STAR_FORMING_OCTAVES = 5.0;
+
+float starFormingClumping(vec3 p, float footprint) {
+  float octaves = clamp(log2(2.0 * STAR_FORMING_COMPLEX_PC / max(footprint, 0.1)), 0.0, STAR_FORMING_OCTAVES);
+  return lognormalClumping(p / STAR_FORMING_COMPLEX_PC + vec3(1.7, 8.1, 3.9), octaves, 11u, STAR_FORMING_LOG_SPREAD);
 }
 
 float angularSpeed(float radius) {
@@ -323,9 +336,7 @@ Matter matterAt(vec3 seen, float delayYears, float footprint) {
   m.armed = thinColumn(radius, p.z) * kept * outerEdge * (uArmedFloor + arm) * uArmedNormal;
   m.bar = uBulge * exp(-barDistance(barFrame, uBulgeScales)) + uLongBar * exp(-pow(barDistance(barFrame, uLongBarScales), 4.0));
 
-  float octaves = clamp(log2(900.0 / max(footprint, 1.0)), 0.0, 5.0);
-  float knots = octaves > 0.0 ? fbm(p / 450.0, 11u, octaves) : 0.5;
-  m.young = uYoungPerArm * arm * youngTaper(radius) * exp(-abs(p.z) / uYoungHeight) * (0.2 + 5.5 * knots * knots * knots);
+  m.young = uYoungPerArm * arm * youngTaper(radius) * exp(-abs(p.z) / uYoungHeight) * starFormingClumping(p, footprint);
 
   float clouds = dustClumping(p / DUST_CLOUD_PC + vec3(5.2, 1.3, 7.7), clamp(log2(2.0 * DUST_CLOUD_PC / max(footprint, 0.1)), 0.0, float(MAX_DUST_OCTAVES)));
   float laneArm = armsAt(p.xy * (1.0 + uDustLaneInset / max(radius, 1.0))).x;
@@ -3148,7 +3159,7 @@ float nakedEyeLightness(float logSeen, float colourShare) {
   return lightness + grain() * 0.06 * (1.0 - colourShare) * smoothstep(-6.6, -5.0, logSeen);
 }
 
-const float PHOTO_BLACK = ${PHOTO_BLACK};
+uniform float uPhotoBlack;
 const float PHOTO_WHITE = ${PHOTO_WHITE};
 uniform float uPhotoRange;
 uniform float uPhotoStretch;
@@ -3167,7 +3178,7 @@ const int STAR_CELL_REACH = 2;
 const float STAR_WARMTH_SPREAD = 0.25;
 
 vec3 photoTone(vec3 light) {
-  vec3 overBlack = max(light - PHOTO_BLACK, 0.0) / (PHOTO_WHITE - PHOTO_BLACK);
+  vec3 overBlack = max(light - uPhotoBlack, 0.0) / (PHOTO_WHITE - uPhotoBlack);
   float intensity = dot(overBlack, vec3(1.0 / 3.0));
   if (intensity <= 0.0) return vec3(0.0);
   vec3 toned = overBlack * asinh(intensity * uPhotoStretch) / (asinh(uPhotoStretch * uPhotoRange) * intensity);

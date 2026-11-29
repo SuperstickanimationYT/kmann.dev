@@ -522,7 +522,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   let previousCloudView = null;
   let riverSeconds = 0;
   const sampleTarget = createByteTarget(gl, SAMPLE_WIDTH, SAMPLE_HEIGHT);
-  const photoMeter = createPhotoMeter(gl, emptyVao, meterProgram);
+  const photoMeter = createPhotoMeter(gl, emptyVao, meterProgram, armMap);
 
   const armTexture = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, armTexture);
@@ -1399,7 +1399,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     riverSeconds = (riverSeconds + cloudSeconds) % RIVER_CYCLE_SECONDS;
     const groundView = ground && !warp ? drawGround(view, bodies, ground) : null;
     const lens = warp ? null : blackHoleView.lensed(hole && { ...hole, beyond }, { view, sky: shownSky.textures[0], keptSky, farSky, width: canvas.width, height: canvas.height });
-    const photoTone = photoMeter.toneFor(lens?.sky ?? shownSky.textures[0], WHITE_BALANCE, longExposure && !warp);
+    const photoTone = photoMeter.toneFor(lens?.sky ?? shownSky.textures[0], WHITE_BALANCE, view.camera, longExposure && !warp);
     const useEyeView = (program) => {
       gl.useProgram(program.program);
       gl.activeTexture(gl.TEXTURE0);

@@ -1,3 +1,5 @@
+import { createRandom } from './random.js';
+
 export const DEGREES = Math.PI / 180;
 export const LY_PER_PC = 3.26156;
 export const AU_PER_LY = 63241;
@@ -152,6 +154,44 @@ const FITTED_AZIMUTHS = {
 const WIDTH_GROWTH = 0.042;
 const EXTRAPOLATED_PITCH = 12;
 const ARM_TAPER = 35;
+const FAR_SIDE_REACH = 200;
+const UNMEASURED_STRENGTH = 0.6;
+const ARM_SEED = 6744;
+const WANDER_SPACING = 18;
+const MEASURED_WANDER_PC = 120;
+const GUESSED_WANDER_PC = 450;
+const CLUMP_SPACING = 6;
+const CLUMP_SPREAD = 1.2;
+const WIDTH_SPREAD = 0.3;
+const SPUR_GAPS = [10, 28];
+const SPUR_CHANCE = 0.7;
+const SPUR_PITCHES = [35, 55];
+const SPUR_LENGTHS_PC = [700, 2500];
+const SPUR_STRENGTHS = [0.3, 0.7];
+const SPUR_WIDTH_SHARE = 0.5;
+const SPUR_OLD_SHARE = 0.3;
+const SPUR_STEP_PC = 40;
+const FRAGMENT_COUNT = 520;
+const FRAGMENT_RADII = [3000, 15000];
+const FRAGMENT_PITCHES = [10, 35];
+const FRAGMENT_LENGTHS_PC = [500, 2000];
+const FRAGMENT_WIDTHS_PC = [120, 320];
+const FRAGMENT_STRENGTHS = [0.2, 0.7];
+const MEASURED_NEIGHBOURHOOD_PC = [1000, 3000];
+const GUESSED_ARM_RADII = [2500, 17000];
+const GUESSED_ARM_EDGE_PC = 1500;
+const WANDER_RADIUS_SHARE = 0.05;
+
+function insideGuessedRadii(radius) {
+  const [inner, outer] = GUESSED_ARM_RADII;
+  return Math.min(1, Math.max(0, (radius - inner) / GUESSED_ARM_EDGE_PC, 0), Math.max(0, (outer - radius) / GUESSED_ARM_EDGE_PC));
+}
+
+function madeUpShare(x, y) {
+  const [calm, free] = MEASURED_NEIGHBOURHOOD_PC;
+  const t = Math.min(1, Math.max(0, (Math.hypot(x - SUN_POSITION[0], y - SUN_POSITION[1]) - calm) / (free - calm)));
+  return t * t * (3 - 2 * t);
+}
 
 function measuredRadius(arm, azimuth) {
   const pitch = (azimuth <= arm.kinkAzimuth ? arm.pitchBefore : arm.pitchAfter) * DEGREES;
@@ -165,31 +205,123 @@ function armRadius(arm, azimuth) {
   return measuredRadius(arm, edge) * Math.exp(-(azimuth - edge) * DEGREES * Math.tan(pitch));
 }
 
+function smoothNoise(seed, spacing) {
+  const knots = new Map();
+  const knot = (index) => {
+    if (!knots.has(index)) knots.set(index, createRandom(seed ^ Math.imul(index, 0x9e3779b1)).normal());
+    return knots.get(index);
+  };
+  return (azimuth) => {
+    const at = azimuth / spacing;
+    const index = Math.floor(at);
+    const blend = (at - index) * (at - index) * (3 - 2 * (at - index));
+    return knot(index) * (1 - blend) + knot(index + 1) * blend;
+  };
+}
+
+const extendsAround = (arm) => arm.pitchBeyond === undefined;
+const reachOf = (arm) => (extendsAround(arm) ? [arm.from - FAR_SIDE_REACH, arm.to + FAR_SIDE_REACH] : [arm.from, arm.to]);
+
+const ARM_LOOKS = ARMS.map((arm, index) => {
+  const seed = ARM_SEED + 7919 * index;
+  return { wander: smoothNoise(seed, WANDER_SPACING), clumps: smoothNoise(seed + 1, CLUMP_SPACING), widths: smoothNoise(seed + 2, WANDER_SPACING) };
+});
+
+function armPoint(arm, look, azimuth) {
+  const [fittedFrom, fittedTo] = FITTED_AZIMUTHS[arm.name];
+  const [from, to] = reachOf(arm);
+  const outside = Math.max(fittedFrom - azimuth, azimuth - fittedTo, 0);
+  const guessed = Math.min(1, outside / ARM_TAPER);
+  const traced = armRadius(arm, azimuth);
+  const madeUp = madeUpShare(traced * Math.sin(azimuth * DEGREES), traced * Math.cos(azimuth * DEGREES));
+  const wander = Math.min(MEASURED_WANDER_PC + (GUESSED_WANDER_PC - MEASURED_WANDER_PC) * guessed, WANDER_RADIUS_SHARE * traced);
+  const radius = traced + madeUp * look.wander(azimuth) * wander;
+  const kept = outside === 0 ? 1 : insideGuessedRadii(traced);
+  const fade = Math.max(UNMEASURED_STRENGTH, 1 - guessed) * kept * Math.min(1, (azimuth - from) / ARM_TAPER, (to - azimuth) / ARM_TAPER);
+  const clumpSpread = CLUMP_SPREAD * madeUp;
+  const clumping = Math.exp(clumpSpread * look.clumps(azimuth) - 0.5 * clumpSpread * clumpSpread);
+  return {
+    x: radius * Math.sin(azimuth * DEGREES),
+    y: radius * Math.cos(azimuth * DEGREES),
+    radius,
+    width: (arm.width + WIDTH_GROWTH * (radius - arm.kinkRadius)) * Math.exp(WIDTH_SPREAD * madeUp * look.widths(azimuth)),
+    strength: arm.strength * Math.max(0, fade) * clumping,
+    oldStrength: arm.oldStrength * Math.max(0, fade),
+    fitted: outside === 0,
+  };
+}
+
 export function armTraces(stepDegrees = 1) {
-  return ARMS.map((arm) => {
-    const [fittedFrom, fittedTo] = FITTED_AZIMUTHS[arm.name];
+  return ARMS.map((arm, index) => {
+    const [from, to] = reachOf(arm);
     const points = [];
-    for (let azimuth = arm.from; azimuth <= arm.to; azimuth += stepDegrees) {
-      const radius = armRadius(arm, azimuth);
-      const outside = Math.max(fittedFrom - azimuth, azimuth - fittedTo, 0);
-      const fade = Math.max(0.35, 1 - outside / ARM_TAPER) * Math.min(1, (azimuth - arm.from) / ARM_TAPER, (arm.to - azimuth) / ARM_TAPER);
-      points.push({
-        x: radius * Math.sin(azimuth * DEGREES),
-        y: radius * Math.cos(azimuth * DEGREES),
-        width: arm.width + WIDTH_GROWTH * (radius - arm.kinkRadius),
-        strength: arm.strength * Math.max(0, fade),
-        oldStrength: arm.oldStrength * Math.max(0, fade),
-        fitted: outside === 0,
-      });
-    }
+    for (let azimuth = from; azimuth <= to; azimuth += stepDegrees) points.push(armPoint(arm, ARM_LOOKS[index], azimuth));
     return { name: arm.name, points };
   });
+}
+
+function spurFrom(start, azimuth, random) {
+  return trailingStreak(start.radius, azimuth, {
+    pitch: random.between(...SPUR_PITCHES),
+    length: random.between(...SPUR_LENGTHS_PC),
+    width: start.width * SPUR_WIDTH_SHARE,
+    strength: start.strength * random.between(...SPUR_STRENGTHS),
+  });
+}
+
+function trailingStreak(startRadius, azimuth, { pitch: pitchDegrees, length, width, strength }) {
+  const pitch = Math.tan(pitchDegrees * DEGREES);
+  const points = [];
+  let along = 0;
+  let turned = azimuth;
+  while (along <= length) {
+    const radius = startRadius * Math.exp((azimuth - turned) * DEGREES * pitch);
+    const x = radius * Math.sin(turned * DEGREES);
+    const y = radius * Math.cos(turned * DEGREES);
+    const left = (1 - along / length) * madeUpShare(x, y);
+    points.push({
+      x,
+      y,
+      width,
+      strength: strength * left,
+      oldStrength: strength * SPUR_OLD_SHARE * left,
+    });
+    turned -= (SPUR_STEP_PC * Math.cos(Math.atan(pitch))) / radius / DEGREES;
+    along += SPUR_STEP_PC;
+  }
+  return points;
+}
+
+const SPURS = ARMS.flatMap((arm, index) => {
+  if (!extendsAround(arm)) return [];
+  const random = createRandom(ARM_SEED + 104729 * (index + 1));
+  const [from, to] = reachOf(arm);
+  const spurs = [];
+  for (let azimuth = from + random.between(...SPUR_GAPS); azimuth < to; azimuth += random.between(...SPUR_GAPS)) {
+    if (random.next() < SPUR_CHANCE) spurs.push(spurFrom(armPoint(arm, ARM_LOOKS[index], azimuth), azimuth, random));
+  }
+  return spurs;
+});
+
+const FRAGMENTS = (() => {
+  const random = createRandom(ARM_SEED + 1);
+  const [inner, outer] = FRAGMENT_RADII;
+  return Array.from({ length: FRAGMENT_COUNT }, () => trailingStreak(Math.sqrt(random.between(inner * inner, outer * outer)), random.between(0, 360), {
+    pitch: random.between(...FRAGMENT_PITCHES),
+    length: random.between(...FRAGMENT_LENGTHS_PC),
+    width: random.between(...FRAGMENT_WIDTHS_PC),
+    strength: random.between(...FRAGMENT_STRENGTHS),
+  }));
+})();
+
+function galaxyTraces(stepDegrees) {
+  return [...armTraces(stepDegrees).map(({ points }) => points), ...SPURS, ...FRAGMENTS];
 }
 
 export function buildArmMap() {
   const map = new Float32Array(2 * MAP_SIZE * MAP_SIZE);
   const texel = (2 * MAP_HALF_WIDTH) / MAP_SIZE;
-  for (const { points } of armTraces(0.5)) {
+  for (const points of galaxyTraces(1)) {
     for (const point of points) {
       if (point.strength <= 0) continue;
       const reach = 3 * point.width;
@@ -273,7 +405,7 @@ export function oldShape([x, y, z], arms) {
 
 function armsFromTraces(x, y) {
   let young = 0;
-  for (const { points } of armTraces(0.5)) {
+  for (const points of galaxyTraces(1)) {
     for (const point of points) {
       young = Math.max(young, point.strength * Math.exp(-((point.x - x) ** 2 + (point.y - y) ** 2) / (2 * point.width * point.width)));
     }
