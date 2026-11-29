@@ -201,6 +201,44 @@ float fbm(vec3 p, uint seed, float octaves) {
   return weight > 0.0 ? total / weight : 0.5;
 }
 
+const float DUST_SHEET_MEAN = 0.697;
+const float DUST_SHEET_SPREAD = 0.212;
+const int MAX_DUST_OCTAVES = 9;
+const float DUST_CLOUD_PC = 150.0;
+const float DUST_OCTAVE_FALLOFF = 0.62;
+const float DUST_LOG_SPREAD = 1.2;
+const float DUST_MEAN_CLUMPING = 0.75;
+
+const mat3 DUST_OCTAVE_TURN = mat3(0.00, 0.80, 0.60, -0.80, 0.36, -0.48, -0.60, -0.48, 0.64) * 2.07;
+
+float smoothValueNoise(vec3 p, uint seed) {
+  vec3 shift = vec3(float(hashUint(seed) & 1023u), float(hashUint(seed + 1u) & 1023u), float(hashUint(seed + 2u) & 1023u));
+  vec3 q = p + shift;
+  vec3 cell = floor(q);
+  vec3 f = q - cell;
+  return texture(uNoise, (cell + f * f * (3.0 - 2.0 * f) + 0.5) / ${NOISE_SIZE}.0).r;
+}
+
+float dustClumping(vec3 p, float octaves) {
+  float total = 0.0;
+  float amplitude = 0.5;
+  float weight = 0.0;
+  float weightSquared = 0.0;
+  for (int i = 0; i < MAX_DUST_OCTAVES; i++) {
+    float fade = clamp(octaves - float(i), 0.0, 1.0);
+    if (fade <= 0.0) break;
+    float sheet = 1.0 - 2.0 * abs(smoothValueNoise(p, 29u + uint(i) * 977u) - 0.5);
+    total += fade * amplitude * (sheet - DUST_SHEET_MEAN);
+    weight += fade * amplitude;
+    weightSquared += fade * amplitude * fade * amplitude;
+    p = DUST_OCTAVE_TURN * p + vec3(17.1, 3.3, 9.7);
+    amplitude *= DUST_OCTAVE_FALLOFF;
+  }
+  if (weight <= 0.0) return DUST_MEAN_CLUMPING;
+  float normal = total / (DUST_SHEET_SPREAD * sqrt(weightSquared));
+  return DUST_MEAN_CLUMPING * exp(DUST_LOG_SPREAD * normal - 0.5 * DUST_LOG_SPREAD * DUST_LOG_SPREAD);
+}
+
 float angularSpeed(float radius) {
   return uFlatSpeed * (1.0 - exp(-radius / uRiseScale)) * uSpeedToPcPerYear / max(radius, 50.0);
 }
@@ -262,11 +300,11 @@ Matter matterAt(vec3 seen, float delayYears, float footprint) {
   float knots = octaves > 0.0 ? fbm(p / 450.0, 11u, octaves) : 0.5;
   m.young = uYoungPerArm * arm * youngTaper(radius) * exp(-abs(p.z) / uYoungHeight) * (0.2 + 5.5 * knots * knots * knots);
 
-  float clouds = octaves > 0.0 ? fbm(p / 380.0 + vec3(5.2, 1.3, 7.7), 29u, octaves) : 0.5;
+  float clouds = dustClumping(p / DUST_CLOUD_PC + vec3(5.2, 1.3, 7.7), clamp(log2(2.0 * DUST_CLOUD_PC / max(footprint, 0.1)), 0.0, float(MAX_DUST_OCTAVES)));
   float innerHole = 0.3 + 0.7 * smoothstep(2500.0, 4200.0, radius);
   float centralZone = 6.0 * exp(-radius / 250.0);
   m.dust = uDustPerPc * exp(-(radius - uSunRadius) / uDustLength) * sech2(p.z / uDustHeight) * (0.3 + 1.7 * arm) * innerHole
-    * max(0.0, 2.6 * clouds - 0.55) * outerEdge + uDustPerPc * centralZone * sech2(p.z / 60.0);
+    * clouds * outerEdge + uDustPerPc * centralZone * sech2(p.z / 60.0);
   return m;
 }
 
@@ -309,7 +347,12 @@ uniform float uGasPerYoung;
 in vec2 vUv;
 out vec4 outColour;
 
-const int MAX_STEPS = 240;
+const int MAX_STEPS = 400;
+const float NEAR_DUST_REACH_PC = 2500.0;
+const float NEAREST_STEP_PC = 2.0;
+const float NEAR_STEP_PIXELS = 40.0;
+const float FINEST_NEAR_STEP_SHARE = 0.03;
+const float COARSEST_NEAR_STEP_SHARE = 0.12;
 const int CHECKPOINTS = 32;
 const float LIGHT_TO_SURFACE_BRIGHTNESS = 0.02748;
 
@@ -411,14 +454,16 @@ void main() {
   int checkpoints = 0;
 
   if (span.x < span.y) {
+    float nearStepShare = clamp(NEAR_STEP_PIXELS * uPixelAngle, FINEST_NEAR_STEP_SHARE, COARSEST_NEAR_STEP_SHARE);
     float jitter = float(hashUint(uint(gl_FragCoord.x) * 7919u + uint(gl_FragCoord.y) * 104729u + uFrameSeed)) / 4294967295.0;
     float s = span.x;
     float nextCheckpoint = s;
     for (int i = 0; i < MAX_STEPS; i++) {
       vec3 probe = uCamera + direction * s;
       float zStep = (abs(probe.z) * 0.35 + 25.0) / max(abs(direction.z), 0.02);
-      float reachStep = max(4.0, 0.03 * s);
-      float ds = clamp(min(zStep, max(reachStep, 0.012 * (span.y - span.x))), 4.0, 1600.0);
+      bool nearDust = s < NEAR_DUST_REACH_PC;
+      float reachStep = max(nearDust ? NEAREST_STEP_PC : 4.0, (nearDust ? nearStepShare : 0.03) * s);
+      float ds = clamp(min(zStep, nearDust ? reachStep : max(reachStep, 0.012 * (span.y - span.x))), NEAREST_STEP_PC, 1600.0);
       float t = s + ds * (i == 0 ? jitter : 0.5);
       vec3 p = uCamera + direction * t;
       float footprint = max(t * uPixelAngle, ds * 0.25);
