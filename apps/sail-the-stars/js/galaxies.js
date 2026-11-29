@@ -7,8 +7,10 @@ export const GALAXIES = [
     shortName: 'M31',
     ra: 10.6847, dec: 41.269, kpc: 765,
     absolute: -21.5, colour: 0.92,
-    diskShare: 0.7, scaleLength: 5300, scaleHeight: 770, coreSigma: 1000, solarMassesPerYear: 0.28,
+    diskShare: 0.7, scaleLength: 5300, scaleHeight: 770, solarMassesPerYear: 0.28,
     inclination: 77, positionAngle: 38,
+    bulge: { sersicIndex: 4.3, effectiveRadius: 1220, flattening: 0.25 },
+    bar: { shareOfCentre: 0.62, halfMassRadius: 1300, angleInDisk: 54.7, skyPositionAngle: 55.7 },
     structure: {
       turnsAgainstNormal: true,
       arms: { count: 2, pitchDegrees: 8.9, contrast: 0.7, phaseDegrees: 0 },
@@ -26,7 +28,8 @@ export const GALAXIES = [
     shortName: 'LMC',
     ra: 80.894, dec: -69.756, kpc: 49.6,
     absolute: -18.1, colour: 0.5,
-    diskShare: 0.75, scaleLength: 1500, scaleHeight: 800, coreSigma: 700, solarMassesPerYear: 0.2,
+    diskShare: 0.75, scaleLength: 1500, scaleHeight: 800, solarMassesPerYear: 0.2,
+    bulge: { sersicIndex: 0.5, effectiveRadius: 824, flattening: 0 },
     inclination: 35, positionAngle: 170,
   },
   {
@@ -34,7 +37,8 @@ export const GALAXIES = [
     shortName: 'SMC',
     ra: 13.187, dec: -72.829, kpc: 62.4,
     absolute: -16.8, colour: 0.45,
-    diskShare: 0.5, scaleLength: 900, scaleHeight: 820, coreSigma: 700, solarMassesPerYear: 0.037,
+    diskShare: 0.5, scaleLength: 900, scaleHeight: 820, solarMassesPerYear: 0.037,
+    bulge: { sersicIndex: 0.5, effectiveRadius: 824, flattening: 0 },
     inclination: 65, positionAngle: 45,
   },
 ];
@@ -44,13 +48,34 @@ const CELESTIAL_POLE = directionFromEquatorial(0, 90);
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const normalize = (a) => a.map((value) => value / Math.hypot(...a));
 
-function diskNormal(sightline, inclination, positionAngle) {
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+function skyAxes(sightline) {
   const east = normalize(cross(CELESTIAL_POLE, sightline));
-  const north = cross(sightline, east);
-  const angle = positionAngle * DEGREES;
-  const minorAxis = north.map((n, i) => -Math.sin(angle) * n + Math.cos(angle) * east[i]);
+  return { east, north: cross(sightline, east) };
+}
+
+const towardPositionAngle = ({ east, north }, degrees) => north.map((n, i) => Math.cos(degrees * DEGREES) * n + Math.sin(degrees * DEGREES) * east[i]);
+
+function diskNormal(sightline, inclination, positionAngle) {
+  const minorAxis = towardPositionAngle(skyAxes(sightline), positionAngle + 90);
   const tilt = inclination * DEGREES;
   return sightline.map((s, i) => -Math.cos(tilt) * s + Math.sin(tilt) * minorAxis[i]);
+}
+
+function skyPositionAngle({ east, north }, direction) {
+  return (((Math.atan2(dot(direction, east), dot(direction, north)) / DEGREES) % 180) + 180) % 180;
+}
+
+const halfTurnApart = (a, b) => Math.min(Math.abs(a - b), 180 - Math.abs(a - b));
+
+function barAxis(sightline, normal, positionAngle, { angleInDisk, skyPositionAngle: wanted }) {
+  const axes = skyAxes(sightline);
+  const nodes = towardPositionAngle(axes, positionAngle);
+  const across = cross(normal, nodes);
+  const turned = (sign) => nodes.map((value, i) => Math.cos(angleInDisk * DEGREES) * value + sign * Math.sin(angleInDisk * DEGREES) * across[i]);
+  const [first, second] = [turned(1), turned(-1)];
+  return halfTurnApart(skyPositionAngle(axes, first), wanted) <= halfTurnApart(skyPositionAngle(axes, second), wanted) ? first : second;
 }
 
 const sumLight = (bins, band) => bins.reduce((sum, bin) => sum + bin.light[band], 0);
@@ -61,7 +86,7 @@ const MILKY_WAY_SOLAR_MASSES_PER_YEAR = 1.65;
 const YOUNG_LIGHT_PER_SOLAR_MASS_PER_YEAR = MILKY_WAY_MODEL_YOUNG_LIGHT / MILKY_WAY_SOLAR_MASSES_PER_YEAR;
 const YOUNG_THICKNESS_SHARE = 0.2;
 const DISK_EXTENT_SCALE_LENGTHS = 6;
-const CORE_EXTENT_SIGMAS = 4;
+const BULGE_EXTENT_EFFECTIVE_RADII = 8;
 
 const youngShareOfDisk = (solarMassesPerYear, diskLight) => Math.min(1, (solarMassesPerYear * YOUNG_LIGHT_PER_SOLAR_MASS_PER_YEAR) / diskLight);
 
@@ -124,20 +149,99 @@ function placeStructure(structure, { normal, scaleLength, scaleHeight, reach }) 
   };
 }
 
+export const BAR_BOXINESS = 3;
+export const BAR_AXIS_RATIOS = [1, 290 / 700, 250 / 700];
+const BAR_GRID_CELLS = 64;
+const BAR_GRID_REACH = 16;
+const SERSIC_LOG_STEPS = 2000;
+const SERSIC_INNERMOST = 1e-3;
+
+function sersicShape(sersicIndex) {
+  return {
+    inverseIndex: 1 / sersicIndex,
+    falloff: 2 * sersicIndex - 1 / 3 + 0.009876 / sersicIndex,
+    cusp: 1 - 0.6097 / sersicIndex + 0.05463 / sersicIndex ** 2,
+  };
+}
+
+const sersicProfile = ({ inverseIndex, falloff, cusp }, scaled) => {
+  const kept = Math.max(scaled, SERSIC_INNERMOST);
+  return kept ** -cusp * Math.exp(-falloff * kept ** inverseIndex);
+};
+
+function sersicVolume(shape) {
+  let total = 0;
+  const logStep = Math.log(1e6) / SERSIC_LOG_STEPS;
+  for (let i = 0; i < SERSIC_LOG_STEPS; i++) {
+    const scaled = 1e-4 * Math.exp((i + 0.5) * logStep);
+    total += sersicProfile(shape, scaled) * 4 * Math.PI * scaled ** 3 * logStep;
+  }
+  return total;
+}
+
+const boxyDistance = (along, across, height) =>
+  (Math.abs(along / BAR_AXIS_RATIOS[0]) ** BAR_BOXINESS + Math.abs(across / BAR_AXIS_RATIOS[1]) ** BAR_BOXINESS + Math.abs(height / BAR_AXIS_RATIOS[2]) ** BAR_BOXINESS) ** (1 / BAR_BOXINESS);
+
+const UNIT_BAR = (() => {
+  const cell = (2 * BAR_GRID_REACH) / BAR_GRID_CELLS;
+  const shells = [];
+  let volume = 0;
+  for (let i = 0; i < BAR_GRID_CELLS; i++) {
+    for (let j = 0; j < BAR_GRID_CELLS; j++) {
+      for (let k = 0; k < BAR_GRID_CELLS; k++) {
+        const [x, y, z] = [i, j, k].map((index) => -BAR_GRID_REACH + (index + 0.5) * cell);
+        const mass = Math.exp(-boxyDistance(x, y, z)) * cell ** 3;
+        volume += mass;
+        shells.push([Math.hypot(x, y, z), mass]);
+      }
+    }
+  }
+  shells.sort((a, b) => a[0] - b[0]);
+  let enclosed = 0;
+  const halfMassRadius = shells.find(([, mass]) => (enclosed += mass) >= volume / 2)[0];
+  return { volume, halfMassRadius };
+})();
+
+function placeCentre(galaxy, sightline, skyNormal, centreLight) {
+  const { sersicIndex, effectiveRadius, flattening } = galaxy.bulge;
+  const barShare = galaxy.bar?.shareOfCentre ?? 0;
+  const shape = sersicShape(sersicIndex);
+  const thickness = 1 - flattening;
+  const centre = {
+    ...shape,
+    bulgeDensity: (centreLight * (1 - barShare)) / (sersicVolume(shape) * thickness * effectiveRadius ** 3),
+    effectiveRadius,
+    thickness,
+    barDensity: 0,
+    barScale: 1,
+    barAlong: [1, 0, 0],
+  };
+  if (!galaxy.bar) return centre;
+  const barScale = galaxy.bar.halfMassRadius / UNIT_BAR.halfMassRadius;
+  return {
+    ...centre,
+    barDensity: (centreLight * barShare) / (UNIT_BAR.volume * barScale ** 3),
+    barScale,
+    barAlong: velocityFromHeliocentric(barAxis(sightline, skyNormal, galaxy.positionAngle, galaxy.bar)),
+  };
+}
+
 export function placeGalaxies(galaxies) {
   return galaxies.map((galaxy) => {
     const sightline = directionFromEquatorial(galaxy.ra, galaxy.dec);
     const luminosity = luminosityOf(galaxy.absolute);
     const diskLight = luminosity * galaxy.diskShare;
-    const reach = Math.max(DISK_EXTENT_SCALE_LENGTHS * galaxy.scaleLength, CORE_EXTENT_SIGMAS * galaxy.coreSigma);
-    const normal = velocityFromHeliocentric(diskNormal(sightline, galaxy.inclination, galaxy.positionAngle));
+    const reach = Math.max(DISK_EXTENT_SCALE_LENGTHS * galaxy.scaleLength, BULGE_EXTENT_EFFECTIVE_RADII * galaxy.bulge.effectiveRadius);
+    const skyNormal = diskNormal(sightline, galaxy.inclination, galaxy.positionAngle);
+    const normal = velocityFromHeliocentric(skyNormal);
     return {
       ...galaxy,
       centre: fromHeliocentric(sightline.map((s) => s * galaxy.kpc * 1000)),
       normal,
       layout: placeStructure(galaxy.structure ?? SMOOTH_STRUCTURE, { normal, scaleLength: galaxy.scaleLength, scaleHeight: galaxy.scaleHeight, reach }),
       diskLight,
-      coreLight: luminosity * (1 - galaxy.diskShare),
+      centrePlan: placeCentre(galaxy, sightline, skyNormal, luminosity * (1 - galaxy.diskShare)),
+      centreExtent: BULGE_EXTENT_EFFECTIVE_RADII * galaxy.bulge.effectiveRadius * (1 - galaxy.bulge.flattening),
       youngShare: youngShareOfDisk(galaxy.solarMassesPerYear, diskLight),
       youngScaleHeight: YOUNG_THICKNESS_SHARE * galaxy.scaleHeight,
       reach,
@@ -149,9 +253,14 @@ export function placeGalaxies(galaxies) {
 const exponentialDisk = (radius, height, scaleLength, scaleHeight) =>
   (Math.exp(-radius / scaleLength) / (2 * Math.PI * scaleLength * scaleLength)) * (Math.exp(-Math.abs(height) / scaleHeight) / (2 * scaleHeight));
 
-const gaussianCore = (distance, sigma) => Math.exp(-0.5 * (distance / sigma) ** 2) / ((2 * Math.PI) ** 1.5 * sigma ** 3);
-
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+function centreLightAt({ centrePlan: plan, normal }, offset, height, radius) {
+  const scaled = Math.hypot(radius, height / plan.thickness) / plan.effectiveRadius;
+  const bulge = plan.bulgeDensity * sersicProfile(plan, scaled);
+  if (!plan.barDensity) return bulge;
+  const along = dot(offset, plan.barAlong);
+  const across = dot(offset, cross(normal, plan.barAlong));
+  return bulge + plan.barDensity * Math.exp(-boxyDistance(along / plan.barScale, across / plan.barScale, height / plan.barScale));
+}
 
 function galaxyFrame(galaxy, point) {
   const offset = point.map((value, axis) => value - galaxy.centre[axis]);
@@ -167,9 +276,9 @@ function gasAt({ scaleLength, layout }, radius, azimuth) {
 }
 
 export function oldGalaxyDensity(galaxy, point) {
-  const { height, distance, radius } = galaxyFrame(galaxy, point);
+  const { offset, height, radius } = galaxyFrame(galaxy, point);
   const disk = (1 - galaxy.youngShare) * galaxy.diskLight * exponentialDisk(radius, height, galaxy.scaleLength, galaxy.scaleHeight);
-  return (disk + galaxy.coreLight * gaussianCore(distance, galaxy.coreSigma)) / OLD_LOCAL_LIGHT;
+  return (disk + centreLightAt(galaxy, offset, height, radius)) / OLD_LOCAL_LIGHT;
 }
 
 export function youngGalaxyDensity(galaxy, point) {
