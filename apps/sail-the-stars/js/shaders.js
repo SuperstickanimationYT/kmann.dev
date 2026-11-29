@@ -3163,7 +3163,7 @@ uniform float uPhotoBlack;
 const float PHOTO_WHITE = ${PHOTO_WHITE};
 uniform float uPhotoRange;
 uniform float uPhotoStretch;
-const float PHOTO_SATURATION = 1.25;
+const float PHOTO_ENCODING = 0.4545;
 const float CANDELAS_PER_FLUX_PER_ARCSEC2 = 1.08e5;
 const float ARCSEC2_PER_STERADIAN = 4.2545e10;
 const float LENSED_RESOLVABLE_SHARE = 0.4;
@@ -3181,8 +3181,8 @@ vec3 photoTone(vec3 light) {
   vec3 overBlack = max(light - uPhotoBlack, 0.0) / (PHOTO_WHITE - uPhotoBlack);
   float intensity = dot(overBlack, vec3(1.0 / 3.0));
   if (intensity <= 0.0) return vec3(0.0);
-  vec3 toned = overBlack * asinh(intensity * uPhotoStretch) / (asinh(uPhotoStretch * uPhotoRange) * intensity);
-  toned = max(mix(vec3(dot(toned, vec3(0.3, 0.5, 0.2))), toned, PHOTO_SATURATION), 0.0);
+  vec3 shade = pow(overBlack / intensity, vec3(PHOTO_ENCODING));
+  vec3 toned = shade / dot(shade, vec3(1.0 / 3.0)) * asinh(intensity * uPhotoStretch) / asinh(uPhotoStretch * uPhotoRange);
   return toned / max(max(toned.r, max(toned.g, toned.b)), 1.0);
 }
 
