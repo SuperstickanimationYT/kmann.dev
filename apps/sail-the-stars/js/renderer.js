@@ -124,6 +124,10 @@ function galaxyUniforms(galaxies, camera) {
   const normal = new Float32Array(MAX_GALAXIES * 3);
   const disk = new Float32Array(MAX_GALAXIES * 4);
   const core = new Float32Array(MAX_GALAXIES * 4);
+  const bulge = new Float32Array(MAX_GALAXIES * 4);
+  const sersic = new Float32Array(MAX_GALAXIES * 3);
+  const bar = new Float32Array(MAX_GALAXIES * 2);
+  const barAlong = new Float32Array(MAX_GALAXIES * 3);
   const tint = new Float32Array(MAX_GALAXIES * 3);
   const axisU = new Float32Array(MAX_GALAXIES * 3);
   const axisV = new Float32Array(MAX_GALAXIES * 3);
@@ -137,7 +141,12 @@ function galaxyUniforms(galaxies, camera) {
     centre.set(offset, i * 3);
     normal.set(galaxy.normal, i * 3);
     disk.set([galaxy.diskLight, galaxy.scaleLength, galaxy.scaleHeight, galaxy.youngScaleHeight], i * 4);
-    core.set([galaxy.coreLight, galaxy.coreSigma, galaxy.reach, galaxy.youngShare], i * 4);
+    core.set([galaxy.reach, galaxy.youngShare, galaxy.centreExtent, 0], i * 4);
+    const plan = galaxy.centrePlan;
+    bulge.set([plan.bulgeDensity, plan.effectiveRadius, plan.thickness, 0], i * 4);
+    sersic.set([plan.inverseIndex, plan.falloff, plan.cusp], i * 3);
+    bar.set([plan.barDensity, plan.barScale], i * 2);
+    barAlong.set(plan.barAlong, i * 3);
     tint.set(galaxy.tint, i * 3);
     const { layout } = galaxy;
     axisU.set(layout.axisU, i * 3);
@@ -148,7 +157,7 @@ function galaxyUniforms(galaxies, camera) {
     finest[i] = Math.min(layout.finestPc, FINEST_UNSTRUCTURED_PC);
     oldClumps[i] = layout.oldClumpContrast;
   });
-  return { centre, normal, disk, core, tint, axisU, axisV, arms, rings, gas, finest, oldClumps, count: Math.min(galaxies.length, MAX_GALAXIES) };
+  return { centre, normal, disk, core, bulge, sersic, bar, barAlong, tint, axisU, axisV, arms, rings, gas, finest, oldClumps, count: Math.min(galaxies.length, MAX_GALAXIES) };
 }
 
 function setArray(gl, program, name, values, size) {
@@ -897,6 +906,10 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     setArray(gl, skyProgram, 'uGalaxyNormal', galaxyValues.normal, 3);
     setArray(gl, skyProgram, 'uGalaxyDisk', galaxyValues.disk, 4);
     setArray(gl, skyProgram, 'uGalaxyCore', galaxyValues.core, 4);
+    setArray(gl, skyProgram, 'uGalaxyBulge', galaxyValues.bulge, 4);
+    setArray(gl, skyProgram, 'uGalaxySersic', galaxyValues.sersic, 3);
+    setArray(gl, skyProgram, 'uGalaxyBar', galaxyValues.bar, 2);
+    setArray(gl, skyProgram, 'uGalaxyBarAlong', galaxyValues.barAlong, 3);
     setArray(gl, skyProgram, 'uGalaxyTint', galaxyValues.tint, 3);
     setArray(gl, skyProgram, 'uGalaxyAxisU', galaxyValues.axisU, 3);
     setArray(gl, skyProgram, 'uGalaxyAxisV', galaxyValues.axisV, 3);

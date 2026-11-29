@@ -222,6 +222,17 @@ function addGalaxyStars(collector, galaxy, galaxyIndex, home, bin, binIndex, den
 
 const galaxyDensityFor = (bin) => (bin.population === 'young' ? youngGalaxyDensity : oldGalaxyDensity);
 
+function expectedGalaxyStars(galaxies, camera, reach, bin) {
+  const density = galaxyDensityFor(bin);
+  let expected = 0;
+  galaxies.forEach((galaxy) => {
+    forEachCellInSphere(camera, reach, bin.cell, (ix, iy, iz) => {
+      expected += density(galaxy, [(ix + 0.5) * bin.cell, (iy + 0.5) * bin.cell, (iz + 0.5) * bin.cell]);
+    }, galaxyBox(galaxy));
+  });
+  return expected * bin.density * bin.cell ** 3;
+}
+
 function addStarsOfGalaxies(collector, galaxies, camera, reach, bin, binIndex) {
   const density = galaxyDensityFor(bin);
   galaxies.forEach((galaxy, galaxyIndex) => {
@@ -358,7 +369,10 @@ export function generateStars({ camera, axis = null, tanHalf = 0, limit, budget,
       addFieldStars(collector, bin, binIndex, bin.cell, density, ix, iy, iz);
     };
     if (axis) forEachCellInCone(camera, axis, tanHalf, reach, bin.cell, visit);
-    else {
+    else if (expectedGalaxyStars(galaxies, camera, reach, bin) > budget) {
+      reaches.push(0);
+      return;
+    } else {
       forEachCellInSphere(camera, reach, bin.cell, visit);
       addStarsOfGalaxies(collector, galaxies, camera, reach, bin, binIndex);
     }

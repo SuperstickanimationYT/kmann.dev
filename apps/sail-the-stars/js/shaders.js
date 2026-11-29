@@ -1,4 +1,4 @@
-import { ARM_SHARPNESS, ARM_WAVE_MEAN, CLUMP_CONTRAST, MAX_RINGS } from './galaxies.js';
+import { ARM_SHARPNESS, ARM_WAVE_MEAN, BAR_AXIS_RATIOS, BAR_BOXINESS, CLUMP_CONTRAST, MAX_RINGS } from './galaxies.js';
 import { DEFLECTION_SAMPLES } from './light-bending.js';
 import { GIANT_FACE_OVERSCAN, GIANT_FACE_SIZE } from './giant-shader.js';
 import { SHADOW_MAP_SIZE } from './ground-patches.js';
@@ -409,6 +409,10 @@ uniform vec3 uGalaxyCentre[${MAX_GALAXIES}];
 uniform vec3 uGalaxyNormal[${MAX_GALAXIES}];
 uniform vec4 uGalaxyDisk[${MAX_GALAXIES}];
 uniform vec4 uGalaxyCore[${MAX_GALAXIES}];
+uniform vec4 uGalaxyBulge[${MAX_GALAXIES}];
+uniform vec3 uGalaxySersic[${MAX_GALAXIES}];
+uniform vec2 uGalaxyBar[${MAX_GALAXIES}];
+uniform vec3 uGalaxyBarAlong[${MAX_GALAXIES}];
 uniform vec3 uGalaxyAxisU[${MAX_GALAXIES}];
 uniform vec3 uGalaxyAxisV[${MAX_GALAXIES}];
 uniform vec4 uGalaxyArms[${MAX_GALAXIES}];
@@ -454,7 +458,7 @@ vec3 youngUnresolvedAt(float distance) {
 const int GALAXY_STEPS = 128;
 const float GALAXY_STRUCTURE_STEP_SHARE = 0.5;
 const float GALAXY_HEIGHTS_DEEP = 6.0;
-const float GALAXY_CORE_SIGMAS_DEEP = 4.0;
+const float GALAXY_CENTRE_STEP_SHARE = 0.35;
 const float GALAXY_RADIAL_STEP_SHARE = 0.3;
 const float GALAXY_NEAR_STEP_SHARE = 0.25;
 const float GALAXY_HEIGHT_STEP_SHARE = 0.35;
@@ -505,8 +509,21 @@ float gasAt(int g, vec3 inPlane, float radius, float scaleLength) {
   return profile * (1.0 + arms.z * (armWave(phase) / ${ARM_WAVE_MEAN.toFixed(6)} - 1.0));
 }
 
-float gaussianBall(float distance, float sigma) {
-  return exp(-0.5 * distance * distance / (sigma * sigma)) / (TWO_PI_TO_THREE_HALVES * sigma * sigma * sigma);
+const float SERSIC_INNERMOST = 1e-3;
+const vec3 BAR_AXIS_RATIOS = vec3(${BAR_AXIS_RATIOS.map((ratio) => ratio.toFixed(6)).join(', ')});
+const float BAR_BOXINESS = ${BAR_BOXINESS.toFixed(1)};
+
+float centreLightAt(int g, vec3 offset, vec3 normal, float height, float radius, float blurPc) {
+  vec4 bulge = uGalaxyBulge[g];
+  vec3 sersic = uGalaxySersic[g];
+  float scaled = max(length(vec3(radius, height / bulge.z, blurPc)) / bulge.y, SERSIC_INNERMOST);
+  float light = bulge.x * pow(scaled, -sersic.z) * exp(-sersic.y * pow(scaled, sersic.x));
+  vec2 bar = uGalaxyBar[g];
+  if (bar.x <= 0.0) return light;
+  vec3 along = uGalaxyBarAlong[g];
+  vec3 barFrame = vec3(dot(offset, along), dot(offset, cross(normal, along)), height) / (bar.y * BAR_AXIS_RATIOS);
+  vec3 powered = pow(abs(barFrame), vec3(BAR_BOXINESS));
+  return light + bar.x * exp(-pow(powered.x + powered.y + powered.z, 1.0 / BAR_BOXINESS));
 }
 
 vec3 galaxyGlow(int g, vec3 direction, GalaxyLight reference) {
@@ -517,11 +534,11 @@ vec3 galaxyGlow(int g, vec3 direction, GalaxyLight reference) {
   float scaleLength = disk.y;
   float oldHeight = disk.z;
   float youngHeight = disk.w;
-  float youngShare = core.w;
+  float youngShare = core.y;
   float facing = dot(direction, normal);
   float centreHeight = dot(centre, normal);
-  vec2 ball = sphereSpan(centre, direction, core.z);
-  vec2 layer = layerSpan(facing, centreHeight, max(GALAXY_HEIGHTS_DEEP * oldHeight, GALAXY_CORE_SIGMAS_DEEP * core.y));
+  vec2 ball = sphereSpan(centre, direction, core.x);
+  vec2 layer = layerSpan(facing, centreHeight, max(GALAXY_HEIGHTS_DEEP * oldHeight, core.z));
   vec2 span = vec2(max(ball.x, layer.x), min(ball.y, layer.y));
   if (span.x >= span.y) return vec3(0.0);
   vec4 gas = uGalaxyGas[g];
@@ -535,7 +552,8 @@ vec3 galaxyGlow(int g, vec3 direction, GalaxyLight reference) {
   for (int i = 0; i < GALAXY_STEPS; i++) {
     float heightHere = abs(facing * s - centreHeight);
     float heightStep = (GALAXY_HEIGHT_STEP_SHARE * heightHere + GALAXY_THINNEST_STEP_SHARE * youngHeight) / max(abs(facing), 0.02);
-    float ds = max(min(min(heightStep, radialStep), GALAXY_NEAR_STEP_SHARE * s + GALAXY_SHORTEST_STEP_PC), GALAXY_SHORTEST_STEP_PC);
+    float centreStep = GALAXY_CENTRE_STEP_SHARE * max(length(direction * s - centre), uPixelAngle * s);
+    float ds = max(min(min(min(heightStep, radialStep), centreStep), GALAXY_NEAR_STEP_SHARE * s + GALAXY_SHORTEST_STEP_PC), GALAXY_SHORTEST_STEP_PC);
     ds = min(ds, span.y - s);
     float t = s + ds * (i == 0 ? reference.jitter : 0.5);
     vec3 offset = direction * t - centre;
@@ -543,7 +561,6 @@ vec3 galaxyGlow(int g, vec3 direction, GalaxyLight reference) {
     vec3 inPlane = offset - normal * height;
     float radius = length(inPlane);
     float pixelPc = 0.5 * uPixelAngle * t;
-    float coreSigma = sqrt(core.y * core.y + pixelPc * pixelPc);
     float clumpCell = GALAXY_CLUMP_CELL_SHARE * scaleLength;
     float octaves = clamp(log2(clumpCell / max(max(t * uPixelAngle, 0.25 * ds), 1.0)), 0.0, 5.0);
     vec3 clumpPoint = inPlane / clumpCell + vec3(float(g) * 37.0);
@@ -553,7 +570,7 @@ vec3 galaxyGlow(int g, vec3 direction, GalaxyLight reference) {
     float gasHere = gasAt(g, inPlane, radius, scaleLength);
     float oldDisk = (1.0 - youngShare) * disk.x * exponentialDisk(radius, height, scaleLength, oldHeight) * oldClumping;
     float youngDisk = youngShare * disk.x * gasHere * youngPerGas * exp(-abs(height) / youngHeight) / (2.0 * youngHeight) * youngClumping;
-    float bulge = core.x * gaussianBall(length(offset), coreSigma);
+    float bulge = centreLightAt(g, offset, normal, height, radius, pixelPc);
     vec3 emission = (oldDisk + bulge) * oldUnresolvedAt(t) / reference.farOld + youngDisk * youngUnresolvedAt(t) / reference.farYoung;
     vec3 tau = vec3(0.0);
     if (dustPerGas > 0.0) {
