@@ -151,6 +151,10 @@
         <label class="sb-field"><span>Description</span><textarea rows="3" data-system-field="description"></textarea></label>
       </div>
       <div class="sb-group">
+        <h3>Map</h3>
+        <label class="sb-toggle"><input type="checkbox" checked data-show-zones> Habitable zone and snow line</label>
+      </div>
+      <div class="sb-group">
         <h3>Start over</h3>
         <div class="sb-row">
           <select data-preset aria-label="Start from"></select>
@@ -171,6 +175,7 @@
           <li>Everything is in real units and to scale. The map shows the system from above.</li>
           <li>Stability checks run on every edit. Red means the system breaks; amber means it is at risk.</li>
           <li>The dashed circle around the selected body is its Hill sphere, where its own gravity beats its parent's.</li>
+          <li>The green band around each star is its habitable zone, where liquid water can last on a rocky planet's surface. The paler edges are the optimistic zone. The dotted blue ring is the snow line, beyond which water freezes into ice.</li>
           <li>Drag to pan, scroll or pinch to zoom, click a body to open it, double-click to follow it. <kbd>Esc</kbd> closes a menu.</li>
         </ul>
       </details>

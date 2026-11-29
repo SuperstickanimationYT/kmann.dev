@@ -131,6 +131,18 @@ The mutual Hill radius is R_H,mutual = ((m₁ + m₂) / 3M)^⅓ · (a₁ + a₂)
 
 The checks also tag near mean-motion resonances such as 2:1 and 3:2, for information only. Resonances can stabilise or destabilise a system, and only the simulation can tell which.
 
+## Stars and starlight
+
+A star stores only mass and radius, so its light is derived:
+
+- Luminosity comes from mass by the main-sequence mass–luminosity relation, the same as `planet-calculator`.
+- Temperature comes from luminosity and radius by Stefan–Boltzmann: T = 5772 K × (L / R²)^¼.
+- Spectral type is read off temperature against the dwarf temperature table of Pecaut & Mamajek 2013, interpolated in log T to a subtype, O3 to M9. It gets class V when the radius is within a factor of 2 of the main-sequence radius for that mass. Outside that, the facts say the type is approximate, because a giant or white dwarf doesn't follow the main-sequence luminosity.
+- The habitable zone uses Kopparapu et al. 2013: runaway and maximum greenhouse for the conservative zone, recent Venus and early Mars for the optimistic one. The fit covers 2,600–7,200 K; outside that it is clamped and marked rough.
+- The snow line is 2.7 AU × √L (Hayashi 1981).
+
+Each star's zones are drawn around that star alone. A planet's verdict uses the star it orbits and its semi-major axis; a moon uses its planet's. Light from a companion star is ignored.
+
 ## Simulation
 
 - Bodies are placed in 3D from their orbits at the epoch, relative to the system's barycentre.
