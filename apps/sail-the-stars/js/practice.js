@@ -33,6 +33,7 @@ export function describeStar({ kind, name, absolute, distance }) {
   if (kind === KIND.sun) return `The Sun · ${where} · ${brightness}`;
   if (kind === KIND.catalogue) return `${name ?? 'Unnamed real star (Hipparcos)'} · ${where} · ${brightness}`;
   if (kind === KIND.cluster) return `Procedural young star in ${name} · ${where} · ${brightness}`;
+  if (kind === KIND.galaxy) return `Procedural star in ${name} · ${where} · ${brightness}`;
   return `Procedural star, no name · ${where} · ${brightness}`;
 }
 

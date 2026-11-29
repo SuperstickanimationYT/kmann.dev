@@ -167,7 +167,7 @@ try {
   rendererProblem = `Your graphics chip could not run the sky shader: ${String(error.message).split('\n')[0]}`;
 }
 const nebulae = placeNebulae(NEBULAE);
-const starGatherer = createStarGatherer({ armMap, nebulae });
+const starGatherer = createStarGatherer({ armMap, nebulae, galaxies });
 let catalogue = [];
 let nearby = [];
 
@@ -2525,7 +2525,7 @@ function nearestStarPc(stars) {
   return nearest;
 }
 
-const eyeGathering = (camera) => ({ camera, limit: EYE_LIMIT, budget: EYE_BUDGET, armMap, nebulae, nearby });
+const eyeGathering = (camera) => ({ camera, limit: EYE_LIMIT, budget: EYE_BUDGET, armMap, nebulae, galaxies, nearby });
 const gatherEyeStars = (camera) => gatherStars(eyeGathering(camera));
 const regatherDistancePc = () => Math.min(REGATHER_DISTANCE, Math.max(SHORTEST_REGATHER_DISTANCE, REGATHER_SHARE_OF_NEAREST_STAR * eyeNearestStarPc));
 
