@@ -19,6 +19,10 @@ const SNOW_LINE = 'rgba(150, 200, 255, 0.55)';
 const SNOW_LABEL = 'rgba(150, 200, 255, 0.85)';
 const SMALLEST_LABELLED_BAND_PX = 14;
 const SMALLEST_LABELLED_RING_PX = 30;
+const VIEW_MARGIN_PX = 40;
+const WHOLE_CIRCLE_MOST_VIEW_RADII = 8;
+const OFFSCREEN_REACH_VIEW_RADII = 3;
+const ARC_SAMPLES = 128;
 
 export function visibleBodies(system, camera, selectedId) {
   return treeOrder(system)
@@ -81,22 +85,55 @@ function drawOrbit(context, camera, path, origin, colour, width) {
   context.stroke();
 }
 
-function ring(context, point, radius, colour, width, dash = []) {
+function traceOnscreenCircle(context, camera, point, radius, filled) {
+  const view = { x: camera.width / 2, y: camera.height / 2, radius: Math.hypot(camera.width, camera.height) / 2 + VIEW_MARGIN_PX };
+  const gap = Math.hypot(view.x - point.x, view.y - point.y);
+  if (radius <= view.radius * WHOLE_CIRCLE_MOST_VIEW_RADII) {
+    context.moveTo(point.x + radius, point.y);
+    context.arc(point.x, point.y, radius, 0, Math.PI * 2);
+    return;
+  }
+  if (gap >= radius + view.radius) return;
+  if (radius >= gap + view.radius) {
+    if (filled) context.rect(view.x - view.radius, view.y - view.radius, view.radius * 2, view.radius * 2);
+    return;
+  }
+  const reach = view.radius * OFFSCREEN_REACH_VIEW_RADII;
+  const halfSpan = Math.acos(Math.min(1, (gap ** 2 + radius ** 2 - reach ** 2) / (2 * gap * radius)));
+  const towardView = Math.atan2(view.y - point.y, view.x - point.x);
+  const along = (fraction, depth = 0) => {
+    const angle = towardView + halfSpan * (2 * fraction - 1);
+    return { x: point.x + (radius - depth) * Math.cos(angle), y: point.y + (radius - depth) * Math.sin(angle) };
+  };
+  for (let sample = 0; sample <= ARC_SAMPLES; sample += 1) {
+    const { x, y } = along(sample / ARC_SAMPLES);
+    if (sample === 0) context.moveTo(x, y);
+    else context.lineTo(x, y);
+  }
+  if (!filled) return;
+  for (const fraction of [1, 0]) {
+    const { x, y } = along(fraction, reach);
+    context.lineTo(x, y);
+  }
+  context.closePath();
+}
+
+function ring(context, camera, point, radius, colour, width, dash = []) {
   context.strokeStyle = colour;
   context.lineWidth = width;
   context.setLineDash(dash);
   context.beginPath();
-  context.arc(point.x, point.y, radius, 0, Math.PI * 2);
+  traceOnscreenCircle(context, camera, point, radius, false);
   context.stroke();
   context.setLineDash([]);
 }
 
-function band(context, point, inner, outer, colour) {
+function band(context, camera, point, inner, outer, colour) {
   context.fillStyle = colour;
   context.beginPath();
-  context.arc(point.x, point.y, outer, 0, Math.PI * 2);
-  context.arc(point.x, point.y, inner, Math.PI * 2, 0, true);
-  context.fill();
+  traceOnscreenCircle(context, camera, point, outer, true);
+  traceOnscreenCircle(context, camera, point, inner, true);
+  context.fill('evenodd');
 }
 
 function labelAbove(context, point, radius, text, colour) {
@@ -112,10 +149,10 @@ function drawZones(context, camera, star, point) {
   const [optimisticInner, inner, outer, optimisticOuter, snow] = [
     zone.optimisticInner, zone.inner, zone.outer, zone.optimisticOuter, snowLine(properties),
   ].map((metres) => metres * camera.scale);
-  band(context, point, optimisticInner, inner, OPTIMISTIC_HABITABLE_FILL);
-  band(context, point, outer, optimisticOuter, OPTIMISTIC_HABITABLE_FILL);
-  band(context, point, inner, outer, HABITABLE_FILL);
-  ring(context, point, snow, SNOW_LINE, 1, [2, 4]);
+  band(context, camera, point, optimisticInner, inner, OPTIMISTIC_HABITABLE_FILL);
+  band(context, camera, point, outer, optimisticOuter, OPTIMISTIC_HABITABLE_FILL);
+  band(context, camera, point, inner, outer, HABITABLE_FILL);
+  ring(context, camera, point, snow, SNOW_LINE, 1, [2, 4]);
   context.font = '11px system-ui, sans-serif';
   context.textBaseline = 'middle';
   if (outer - inner >= SMALLEST_LABELLED_BAND_PX) labelAbove(context, point, (inner + outer) / 2, 'Habitable zone', HABITABLE_LABEL);
@@ -154,16 +191,16 @@ export function drawSystem(context, { system, placed, seconds, camera, selectedI
     }
     context.fillStyle = body.color;
     context.beginPath();
-    context.arc(point.x, point.y, radius, 0, Math.PI * 2);
+    traceOnscreenCircle(context, camera, point, radius, true);
     context.fill();
     context.shadowBlur = 0;
 
     const status = STATUS_COLOURS[statusByBody.get(body.id)];
-    if (status) ring(context, point, radius + 4, status, 2);
+    if (status) ring(context, camera, point, radius + 4, status, 2);
     if (body.id === selectedId) {
-      ring(context, point, radius + 8, 'rgba(255, 255, 255, 0.9)', 1.5);
+      ring(context, camera, point, radius + 8, 'rgba(255, 255, 255, 0.9)', 1.5);
       const hill = hillRadius(system, body) * camera.scale;
-      if (Number.isFinite(hill) && hill > radius + 12) ring(context, point, hill, 'rgba(159, 214, 200, 0.6)', 1, [5, 5]);
+      if (Number.isFinite(hill) && hill > radius + 12) ring(context, camera, point, hill, 'rgba(159, 214, 200, 0.6)', 1, [5, 5]);
     }
     context.fillStyle = LABEL;
     context.fillText(body.name, point.x + radius + 12, point.y);
