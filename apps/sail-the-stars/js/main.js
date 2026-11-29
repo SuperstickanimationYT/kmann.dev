@@ -51,6 +51,7 @@ import { createSpeedDial, createThumbStick, createTwoFingerGesture, touchScreen 
 import { drainageOf } from './river-ribbons.js';
 import { riversNear } from './rivers.js';
 import { cockpitUniforms, OVERSHOOT_LY, SHIP, throughWindow, viewBasis } from './ship.js';
+import { createStarGatherer } from './star-gatherer.js';
 import { fieldStarSeenAt, gatherStars, KIND, loadNearbyStars, placeNebulae, STAR_DISTANCE, STAR_FLOATS, starOffsetAt, starsOfBoth, starsWithin, SUN_ABSOLUTE } from './stars.js';
 import { add, cross, dot, normalize, orthonormal, rotateAbout, rotateBasis, scale, subtract } from './vectors.js';
 import { otherEnd, spokenHost, throughThroat, travel } from './wormholes.js';
@@ -166,6 +167,7 @@ try {
   rendererProblem = `Your graphics chip could not run the sky shader: ${String(error.message).split('\n')[0]}`;
 }
 const nebulae = placeNebulae(NEBULAE);
+const starGatherer = createStarGatherer({ armMap, nebulae });
 let catalogue = [];
 let nearby = [];
 
@@ -182,6 +184,7 @@ let eyeAnchor = null;
 let eyeNearestStarPc = Infinity;
 let eyeGatheredAt = 0;
 let eyeGatheredIn = null;
+let starsShown = 0;
 let eyeStarsChanged = false;
 let photo = null;
 let statusTimer = 0;
@@ -965,6 +968,7 @@ function starsAlongGlide(from, end) {
 }
 
 function showStars({ stars, anchor }) {
+  starsShown++;
   eyeStars = stars;
   eyeAnchor = anchor;
   eyeStarsChanged = true;
@@ -2521,7 +2525,8 @@ function nearestStarPc(stars) {
   return nearest;
 }
 
-const gatherEyeStars = (camera) => gatherStars({ camera, limit: EYE_LIMIT, budget: EYE_BUDGET, armMap, nebulae, nearby });
+const eyeGathering = (camera) => ({ camera, limit: EYE_LIMIT, budget: EYE_BUDGET, armMap, nebulae, nearby });
+const gatherEyeStars = (camera) => gatherStars(eyeGathering(camera));
 const regatherDistancePc = () => Math.min(REGATHER_DISTANCE, Math.max(SHORTEST_REGATHER_DISTANCE, REGATHER_SHARE_OF_NEAREST_STAR * eyeNearestStarPc));
 
 function starFrom({ kind, key, position, absolute }) {
@@ -2541,18 +2546,33 @@ function meetStarsWithin(reachPc) {
   }
 }
 
-function refreshEyeStars(now) {
-  if (!nearby.length || glide) return;
-  const drift = eyeAnchor ? Math.hypot(...subtract(subtract(game.camera, eyeAnchor), carriedSinceGather())) : Infinity;
-  const aged = eyeStars && Math.abs(starYears() - eyeStars.years) > REGATHER_YEARS;
-  if (eyeStars && (now - eyeGatheredAt < REGATHER_INTERVAL || (!aged && drift < regatherDistancePc()))) return;
-  showStars({ anchor: [...game.camera], stars: gatherEyeStars(game.camera) });
+function showGatheredStars(gathered) {
+  showStars(gathered);
   eyeNearestStarPc = nearestStarPc(eyeStars);
   if (game.mode.solarSystem) {
     meetStarsWithin(SYSTEM_REACH_PC + regatherDistancePc());
     blackHolesWithin(game.camera, SYSTEM_REACH_PC + regatherDistancePc(), armMap).forEach(systemAround);
   }
+}
+
+function refreshEyeStars(now) {
+  if (!nearby.length || glide || starGatherer.busy) return;
+  const drift = eyeAnchor ? Math.hypot(...subtract(subtract(game.camera, eyeAnchor), carriedSinceGather())) : Infinity;
+  const aged = eyeStars && Math.abs(starYears() - eyeStars.years) > REGATHER_YEARS;
+  if (eyeStars && (now - eyeGatheredAt < REGATHER_INTERVAL || (!aged && drift < regatherDistancePc()))) return;
   eyeGatheredAt = now;
+  const anchor = [...game.camera];
+  if (!eyeStars || aged) {
+    showGatheredStars({ anchor, stars: gatherEyeStars(anchor) });
+    return;
+  }
+  const gatheredIn = { system, position: system.position };
+  const shownBefore = starsShown;
+  starGatherer.gather(eyeGathering(anchor), (stars) => {
+    if (glide || starsShown !== shownBefore || system !== gatheredIn.system) return;
+    showGatheredStars({ anchor, stars });
+    eyeGatheredIn = gatheredIn;
+  });
 }
 
 function eyeView() {
