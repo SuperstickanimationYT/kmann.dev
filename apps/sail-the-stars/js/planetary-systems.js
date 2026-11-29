@@ -2,7 +2,7 @@ import { KNOWN_BLACK_HOLES } from './black-holes.js';
 import { blackHoleSystem, EXOPLANET_HOSTS, hasMadeUpCivilization, madeUpSystem, PULSAR_HOSTS } from './exoplanets.js';
 import { DEGREES, frameToEquatorial, SUN_POSITION } from './milky-way.js';
 import { orbitPaths, placeBodies, planetFromSunKm } from './solar-system.js';
-import { hashCell, KIND } from './stars.js';
+import { hashCell, KIND, MILKY_WAY_TAG, simulatedStarName } from './stars.js';
 import { subtract } from './vectors.js';
 import { withWormholes } from './wormholes.js';
 
@@ -63,10 +63,7 @@ function skyName(star) {
   return `Star J${sexagesimal((ra / 15) * 3600)}${dec < 0 ? '−' : '+'}${sexagesimal(Math.abs(dec) * 3600)}`;
 }
 
-function simulatedName(star) {
-  const digits = seedOf(star).toString(16).toUpperCase().padStart(8, '0');
-  return `SIM ${digits.slice(0, 4)}-${digits.slice(4)}`;
-}
+const simulatedName = (star) => simulatedStarName(MILKY_WAY_TAG, seedOf(star));
 
 const nameOf = (star) => star.host ?? star.name ?? (star.kind === KIND.field ? simulatedName(star) : skyName(star));
 const drawnFor = (star) => ({ seed: seedOf(star), companionAu: companionAu(star) });

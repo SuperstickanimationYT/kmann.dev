@@ -10,6 +10,8 @@ export const STAR_FLOATS = 9;
 export const STAR_DISTANCE = 5;
 const STAR_DRIFT = 6;
 export const KIND = { field: 0, cluster: 1, catalogue: 2, sun: 3, galaxy: 4 };
+export const MILKY_WAY_TAG = 'MW';
+const NAME_SALT = 15485863;
 
 const NEARBY_BYTES = 24;
 const NEARBY_REACH = 1000;
@@ -56,6 +58,9 @@ export function hashCell(x, y, z, salt) {
   h = Math.imul(h ^ (z | 0) ^ (h >>> 15), 0x165667b1);
   return (h ^ (h >>> 16)) >>> 0;
 }
+
+export const simulatedCode = (seed) => seed.toString(16).toUpperCase().padStart(8, '0');
+export const simulatedStarName = (galaxyTag, seed) => `SIM ${galaxyTag}-${simulatedCode(seed)}`;
 
 export function poisson(random, mean) {
   if (mean > MAX_POISSON_EXACT) return Math.max(0, Math.round(mean + Math.sqrt(mean) * random.normal()));
@@ -201,15 +206,17 @@ const driftingInPlace = (present, velocity, delayYears, years) => present.map((v
 
 const GALAXY_SALT = 6151;
 
-function addGalaxyStars(collector, galaxy, galaxyIndex, bin, binIndex, density, ix, iy, iz) {
-  const random = createRandom(hashCell(ix, iy, iz, (galaxyIndex + 1) * GALAXY_SALT + binIndex * 7919 + 13));
+function addGalaxyStars(collector, galaxy, galaxyIndex, home, bin, binIndex, density, ix, iy, iz) {
+  const cellSeed = hashCell(ix, iy, iz, (galaxyIndex + 1) * GALAXY_SALT + binIndex * 7919 + 13);
+  const random = createRandom(cellSeed);
   const count = poisson(random, density * bin.density * bin.cell ** 3);
   for (let i = 0; i < count; i++) {
     const present = [(ix + random.next()) * bin.cell, (iy + random.next()) * bin.cell, (iz + random.next()) * bin.cell];
     const absolute = bin.absolute + random.next() - 0.5;
     const colour = colourIndex(absolute, random.next());
     const velocity = [random.normal() * bin.speedSpread, random.normal() * bin.speedSpread, random.normal() * bin.speedSpread];
-    collector.add(present, velocity, absolute, colour, KIND.galaxy, absolute, galaxy.name, driftingInPlace);
+    const name = simulatedStarName(galaxy.shortName, hashCell(cellSeed, i, galaxyIndex, NAME_SALT));
+    collector.add(present, velocity, absolute, colour, KIND.galaxy, home, name, driftingInPlace);
   }
 }
 
@@ -218,10 +225,11 @@ const galaxyDensityFor = (bin) => (bin.population === 'young' ? youngGalaxyDensi
 function addStarsOfGalaxies(collector, galaxies, camera, reach, bin, binIndex) {
   const density = galaxyDensityFor(bin);
   galaxies.forEach((galaxy, galaxyIndex) => {
+    const home = { home: galaxy.name };
     forEachCellInSphere(camera, reach, bin.cell, (ix, iy, iz) => {
       const middle = [(ix + 0.5) * bin.cell, (iy + 0.5) * bin.cell, (iz + 0.5) * bin.cell];
       const here = density(galaxy, middle);
-      if (here >= 1e-6) addGalaxyStars(collector, galaxy, galaxyIndex, bin, binIndex, here, ix, iy, iz);
+      if (here >= 1e-6) addGalaxyStars(collector, galaxy, galaxyIndex, home, bin, binIndex, here, ix, iy, iz);
     }, galaxyBox(galaxy));
   });
 }
@@ -266,12 +274,14 @@ function addClusterStars(collector, nebulae, binIndex, bin) {
     const sigma = nebulaRadius(nebula);
     const random = createRandom(hashCell(nebulaIndex, binIndex, 0, 104729));
     const clusterLight = CLUSTER_LIGHT_PER_IONIZING * nebula.ionizing;
+    const home = { home: nebula.name };
     const count = poisson(random, (clusterLight / YOUNG_LOCAL_LIGHT) * bin.density);
     for (let i = 0; i < count; i++) {
       const present = nebula.present.map((value) => value + sigma * 0.6 * random.normal());
       const absolute = bin.absolute + random.next() - 0.5;
       const velocity = [random.normal() * 3, random.normal() * 3, random.normal() * 2];
-      collector.add(present, velocity, absolute, colourIndex(absolute, random.next()), KIND.cluster, absolute, nebula.name);
+      const name = simulatedStarName(MILKY_WAY_TAG, hashCell(nebulaIndex, binIndex, i, NAME_SALT));
+      collector.add(present, velocity, absolute, colourIndex(absolute, random.next()), KIND.cluster, home, name);
     }
   });
 }
