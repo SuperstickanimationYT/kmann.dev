@@ -6,7 +6,7 @@ import {
   positionSeenAt, starYears, SUN_RADIUS,
 } from './milky-way.js';
 import { ARMED_BINS, BULGE_BINS, luminosityOf, SMOOTH_OLD_BINS, WHITE_BALANCE, YOUNG_BINS } from './population.js';
-import { MAX_RINGS } from './galaxies.js';
+import { MAX_RINGS, MAX_STAR_CLOUDS } from './galaxies.js';
 import { createRandom } from './random.js';
 import { planckNanomaggies } from './warp.js';
 import {
@@ -133,6 +133,10 @@ function galaxyUniforms(galaxies, camera) {
   const axisV = new Float32Array(MAX_GALAXIES * 3);
   const arms = new Float32Array(MAX_GALAXIES * 4);
   const rings = new Float32Array(MAX_GALAXIES * MAX_RINGS * 3);
+  const ringCentres = new Float32Array(MAX_GALAXIES * MAX_RINGS * 3);
+  const ringSplits = new Float32Array(MAX_GALAXIES * MAX_RINGS * 4);
+  const cloudCentres = new Float32Array(MAX_GALAXIES * MAX_STAR_CLOUDS * 3);
+  const clouds = new Float32Array(MAX_GALAXIES * MAX_STAR_CLOUDS * 2);
   const gas = new Float32Array(MAX_GALAXIES * 4);
   const finest = new Float32Array(MAX_GALAXIES);
   const oldClumps = new Float32Array(MAX_GALAXIES);
@@ -152,12 +156,22 @@ function galaxyUniforms(galaxies, camera) {
     axisU.set(layout.axisU, i * 3);
     axisV.set(layout.axisV, i * 3);
     arms.set([layout.armCount, layout.windingPerLog, layout.armContrast, layout.armPhase], i * 4);
-    layout.rings.slice(0, MAX_RINGS).forEach(({ radius, width, strength }, k) => rings.set([radius, width, strength], (i * MAX_RINGS + k) * 3));
+    layout.rings.slice(0, MAX_RINGS).forEach(({ radius, width, strength, centre: ringCentre, splitToward, splitHalfSpan }, k) => {
+      const index = i * MAX_RINGS + k;
+      rings.set([radius, width, strength], index * 3);
+      ringCentres.set(ringCentre, index * 3);
+      ringSplits.set([...splitToward, splitHalfSpan], index * 4);
+    });
+    layout.starClouds.slice(0, MAX_STAR_CLOUDS).forEach(({ centre: cloudCentre, sigma, amplitude }, k) => {
+      const index = i * MAX_STAR_CLOUDS + k;
+      cloudCentres.set(cloudCentre, index * 3);
+      clouds.set([sigma, amplitude], index * 2);
+    });
     gas.set([layout.smooth, layout.youngPerGas, layout.dustPerGas, layout.dustScaleHeight], i * 4);
     finest[i] = Math.min(layout.finestPc, FINEST_UNSTRUCTURED_PC);
     oldClumps[i] = layout.oldClumpContrast;
   });
-  return { centre, normal, disk, core, bulge, sersic, bar, barAlong, tint, axisU, axisV, arms, rings, gas, finest, oldClumps, count: Math.min(galaxies.length, MAX_GALAXIES) };
+  return { centre, normal, disk, core, bulge, sersic, bar, barAlong, tint, axisU, axisV, arms, rings, ringCentres, ringSplits, cloudCentres, clouds, gas, finest, oldClumps, count: Math.min(galaxies.length, MAX_GALAXIES) };
 }
 
 function setArray(gl, program, name, values, size) {
@@ -915,6 +929,10 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     setArray(gl, skyProgram, 'uGalaxyAxisV', galaxyValues.axisV, 3);
     setArray(gl, skyProgram, 'uGalaxyArms', galaxyValues.arms, 4);
     setArray(gl, skyProgram, 'uGalaxyRings', galaxyValues.rings, 3);
+    setArray(gl, skyProgram, 'uGalaxyRingCentres', galaxyValues.ringCentres, 3);
+    setArray(gl, skyProgram, 'uGalaxyRingSplits', galaxyValues.ringSplits, 4);
+    setArray(gl, skyProgram, 'uGalaxyCloudCentres', galaxyValues.cloudCentres, 3);
+    setArray(gl, skyProgram, 'uGalaxyClouds', galaxyValues.clouds, 2);
     setArray(gl, skyProgram, 'uGalaxyGas', galaxyValues.gas, 4);
     setArray(gl, skyProgram, 'uGalaxyFinest', galaxyValues.finest, 1);
     setArray(gl, skyProgram, 'uGalaxyOldClumps', galaxyValues.oldClumps, 1);

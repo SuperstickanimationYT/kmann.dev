@@ -1,4 +1,4 @@
-import { ARM_SHARPNESS, ARM_WAVE_MEAN, BAR_AXIS_RATIOS, BAR_BOXINESS, CLUMP_CONTRAST, MAX_RINGS } from './galaxies.js';
+import { ARM_SHARPNESS, ARM_WAVE_MEAN, BAR_AXIS_RATIOS, BAR_BOXINESS, CLUMP_CONTRAST, MAX_RINGS, MAX_STAR_CLOUDS, SPLIT_EDGE_DEGREES, SPLIT_GAP_WIDTHS } from './galaxies.js';
 import { DEFLECTION_SAMPLES } from './light-bending.js';
 import { GIANT_FACE_OVERSCAN, GIANT_FACE_SIZE } from './giant-shader.js';
 import { SHADOW_MAP_SIZE } from './ground-patches.js';
@@ -417,6 +417,10 @@ uniform vec3 uGalaxyAxisU[${MAX_GALAXIES}];
 uniform vec3 uGalaxyAxisV[${MAX_GALAXIES}];
 uniform vec4 uGalaxyArms[${MAX_GALAXIES}];
 uniform vec3 uGalaxyRings[${MAX_GALAXIES * MAX_RINGS}];
+uniform vec3 uGalaxyRingCentres[${MAX_GALAXIES * MAX_RINGS}];
+uniform vec4 uGalaxyRingSplits[${MAX_GALAXIES * MAX_RINGS}];
+uniform vec3 uGalaxyCloudCentres[${MAX_GALAXIES * MAX_STAR_CLOUDS}];
+uniform vec2 uGalaxyClouds[${MAX_GALAXIES * MAX_STAR_CLOUDS}];
 uniform vec4 uGalaxyGas[${MAX_GALAXIES}];
 uniform float uGalaxyFinest[${MAX_GALAXIES}];
 uniform float uGalaxyOldClumps[${MAX_GALAXIES}];
@@ -495,14 +499,45 @@ float armWave(float phase) {
   return pow(0.5 + 0.5 * cos(phase), ${ARM_SHARPNESS}.0);
 }
 
+const float SPLIT_EDGE = ${(SPLIT_EDGE_DEGREES * Math.PI / 180).toFixed(6)};
+const float SPLIT_GAP_WIDTHS = ${SPLIT_GAP_WIDTHS.toFixed(2)};
+
+float ringBand(float radius, float middle, float width) {
+  float off = (radius - middle) / max(width, 1.0);
+  return exp(-0.5 * off * off);
+}
+
+float splitShare(vec4 split, vec3 fromCentre, float radius) {
+  if (split.w <= 0.0) return 0.0;
+  float angle = acos(clamp(dot(fromCentre, split.xyz) / max(radius, 1.0), -1.0, 1.0));
+  return smoothstep(0.0, 1.0, (split.w + SPLIT_EDGE - angle) / (2.0 * SPLIT_EDGE));
+}
+
+float starCloudSurface(int g, vec3 inPlane) {
+  float surface = 0.0;
+  for (int k = 0; k < ${MAX_STAR_CLOUDS}; k++) {
+    vec2 cloud = uGalaxyClouds[g * ${MAX_STAR_CLOUDS} + k];
+    if (cloud.y <= 0.0) continue;
+    vec3 fromCloud = inPlane - uGalaxyCloudCentres[g * ${MAX_STAR_CLOUDS} + k];
+    surface += cloud.y * exp(-0.5 * dot(fromCloud, fromCloud) / (cloud.x * cloud.x));
+  }
+  return surface;
+}
+
 float gasAt(int g, vec3 inPlane, float radius, float scaleLength) {
   vec4 arms = uGalaxyArms[g];
   vec4 gas = uGalaxyGas[g];
   float profile = gas.x * exp(-radius / scaleLength);
   for (int k = 0; k < ${MAX_RINGS}; k++) {
-    vec3 ring = uGalaxyRings[g * ${MAX_RINGS} + k];
-    float off = (radius - ring.x) / max(ring.y, 1.0);
-    profile += ring.z * exp(-0.5 * off * off);
+    int index = g * ${MAX_RINGS} + k;
+    vec3 ring = uGalaxyRings[index];
+    if (ring.z <= 0.0) continue;
+    vec3 fromCentre = inPlane - uGalaxyRingCentres[index];
+    float ringRadius = length(fromCentre);
+    float splitHere = splitShare(uGalaxyRingSplits[index], fromCentre, ringRadius);
+    float gap = SPLIT_GAP_WIDTHS * ring.y;
+    profile += ring.z * ((1.0 - splitHere) * ringBand(ringRadius, ring.x, ring.y)
+      + splitHere * (ringBand(ringRadius, ring.x - gap, 0.5 * ring.y) + ringBand(ringRadius, ring.x + gap, 0.5 * ring.y)));
   }
   float azimuth = atan(dot(inPlane, uGalaxyAxisV[g]), dot(inPlane, uGalaxyAxisU[g]));
   float phase = arms.x * (azimuth + arms.y * log(max(radius, 1.0) / scaleLength) - arms.w);
@@ -569,7 +604,7 @@ vec3 galaxyGlow(int g, vec3 direction, GalaxyLight reference) {
     float oldClumping = 1.0 + uGalaxyOldClumps[g] * (clumps - 0.5);
     float gasHere = gasAt(g, inPlane, radius, scaleLength);
     float oldDisk = (1.0 - youngShare) * disk.x * exponentialDisk(radius, height, scaleLength, oldHeight) * oldClumping;
-    float youngDisk = youngShare * disk.x * gasHere * youngPerGas * exp(-abs(height) / youngHeight) / (2.0 * youngHeight) * youngClumping;
+    float youngDisk = youngShare * disk.x * (gasHere * youngPerGas + starCloudSurface(g, inPlane)) * exp(-abs(height) / youngHeight) / (2.0 * youngHeight) * youngClumping;
     float bulge = centreLightAt(g, offset, normal, height, radius, pixelPc);
     vec3 emission = (oldDisk + bulge) * oldUnresolvedAt(t) / reference.farOld + youngDisk * youngUnresolvedAt(t) / reference.farYoung;
     vec3 tau = vec3(0.0);
