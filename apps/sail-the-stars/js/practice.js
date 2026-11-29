@@ -26,14 +26,14 @@ function seenFrom(camera, present, velocity) {
   return positionSeenAt(present, velocity, delay);
 }
 
-export function describeStar({ kind, name, absolute, distance }) {
+export function describeStar({ kind, name, key, absolute, distance }) {
   const apparent = absolute + 5 * Math.log10(distance / 10);
   const brightness = `magnitude ${apparent.toFixed(1)} before dust, absolute ${absolute.toFixed(1)}`;
   const where = formatDistance(distance);
   if (kind === KIND.sun) return `The Sun · ${where} · ${brightness}`;
   if (kind === KIND.catalogue) return `${name ?? 'Unnamed real star (Hipparcos)'} · ${where} · ${brightness}`;
-  if (kind === KIND.cluster) return `Procedural young star in ${name} · ${where} · ${brightness}`;
-  if (kind === KIND.galaxy) return `Procedural star in ${name} · ${where} · ${brightness}`;
+  if (kind === KIND.cluster) return `${name}, procedural young star in ${key.home} · ${where} · ${brightness}`;
+  if (kind === KIND.galaxy) return `${name}, procedural star in ${key.home} · ${where} · ${brightness}`;
   return `Procedural star, no name · ${where} · ${brightness}`;
 }
 

@@ -117,13 +117,13 @@ function starKind(pick) {
   const planets = (pick.hostData?.planets ?? []).filter(({ speculative }) => !speculative);
   if (planets.length && !madeUp) return `Star with ${planetCount(planets.length, 'known')} here`;
   if (planets.length) return `${STAR_KINDS[pick.kind]} with ${planetCount(planets.length, GENERATED)}`;
-  return pick.kind === KIND.cluster || pick.kind === KIND.galaxy ? `${STAR_KINDS[pick.kind]} in ${pick.name}` : STAR_KINDS[pick.kind];
+  return pick.key?.home ? `${STAR_KINDS[pick.kind]} in ${pick.key.home}` : STAR_KINDS[pick.kind];
 }
 
 function starFacts(pick) {
   const apparent = pick.absolute + 5 * Math.log10(pick.distance / 10);
   const kelvin = pick.hostData?.kelvin ?? temperatureFromColour(pick.colour);
-  const named = pick.hostData || pick.kind === KIND.sun || pick.kind === KIND.catalogue;
+  const named = pick.hostData || pick.kind === KIND.sun || pick.kind === KIND.catalogue || pick.key?.home;
   return {
     title: pick.kind === KIND.sun ? 'Sun' : (named && (pick.iauName ?? pick.name)) || UNNAMED_STAR,
     kind: alongsideCatalogueName(pick.iauName, pick.name, starKind(pick)),

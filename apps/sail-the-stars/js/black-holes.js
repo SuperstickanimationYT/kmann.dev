@@ -1,6 +1,6 @@
 import { directionFromEquatorial, driftReachPc, fromGalactic, fromHeliocentric, movingWithTime, oldShape, sampleArmMap, SUN_POSITION, SUN_RADIUS } from './milky-way.js';
 import { createRandom } from './random.js';
-import { forEachCellInSphere, hashCell, poisson } from './stars.js';
+import { forEachCellInSphere, hashCell, MILKY_WAY_TAG, poisson, simulatedCode } from './stars.js';
 import { normalize, rotateAbout, scale, subtract } from './vectors.js';
 
 export const HORIZON_KM_PER_SUN = 2.95325;
@@ -84,8 +84,8 @@ const LONE_BLACK_HOLE = movingWithTime({
 export const KNOWN_BLACK_HOLES = [SAGITTARIUS_A, LONE_BLACK_HOLE];
 
 function simulatedHole(position, random) {
-  const digits = hashCell(...position.map((value) => Math.round(value * NAME_STEPS_PER_PC)), CELL_SALT).toString(16).toUpperCase().padStart(8, '0');
-  return movingWithTime({ ...UNSEEN, name: `SIM BH ${digits.slice(0, 4)}-${digits.slice(4)}`, position, hole: drawHole(random) });
+  const code = simulatedCode(hashCell(...position.map((value) => Math.round(value * NAME_STEPS_PER_PC)), CELL_SALT));
+  return movingWithTime({ ...UNSEEN, name: `SIM ${MILKY_WAY_TAG}-BH-${code}`, position, hole: drawHole(random) });
 }
 
 const simulatedCells = new Map();
