@@ -408,6 +408,7 @@ uniform vec3 uGalaxyCentre[${MAX_GALAXIES}];
 uniform vec3 uGalaxyNormal[${MAX_GALAXIES}];
 uniform vec4 uGalaxyShape[${MAX_GALAXIES}];
 uniform vec3 uGalaxyTint[${MAX_GALAXIES}];
+uniform float uGalaxyYoung[${MAX_GALAXIES}];
 uniform int uGalaxyCount;
 uniform float uOutputScale;
 uniform uint uFrameSeed;
@@ -430,6 +431,18 @@ vec4 lookupUnresolved(int row, float distance) {
   int i = int(floor(x));
   int j = min(i + 1, ${UNRESOLVED_STEPS - 1});
   return mix(texelFetch(uTables, ivec2(i, row), 0), texelFetch(uTables, ivec2(j, row), 0), x - float(i));
+}
+
+const float BEYOND_EVERY_REACH_PC = 1e6;
+
+vec3 oldUnresolvedAt(float distance) {
+  return lookupUnresolved(${TABLE_ROWS.oldUnresolved}, distance).rgb + lookupUnresolved(${TABLE_ROWS.armedUnresolved}, distance).rgb;
+}
+
+vec3 galaxyUnresolvedShare(float distance, float youngShare) {
+  vec3 old = oldUnresolvedAt(distance) / max(oldUnresolvedAt(BEYOND_EVERY_REACH_PC), vec3(1e-30));
+  vec3 young = lookupUnresolved(${TABLE_ROWS.youngUnresolved}, distance).rgb / max(lookupUnresolved(${TABLE_ROWS.youngUnresolved}, BEYOND_EVERY_REACH_PC).rgb, vec3(1e-30));
+  return mix(old, young, youngShare);
 }
 
 const float ARCSEC2_PER_STERADIAN = 4.2545e10;
@@ -609,14 +622,14 @@ void main() {
       float octaves = clamp(log2(0.5 * shape.y / max(footprint, 1.0)), 0.0, 5.0);
       float clumps = octaves > 0.0 ? fbm(inPlane / (0.5 * shape.y) + vec3(float(g) * 37.0), uint(g) * 71u + 19u, octaves) : 0.5;
       float column = shape.x / (6.2831853 * shape.y * shape.y) * exp(-radius / shape.y) / max(abs(facing), 0.12);
-      light += column * (0.3 + 1.4 * clumps) * LIGHT_TO_SURFACE_BRIGHTNESS * uGalaxyTint[g] * throughMilkyWay;
+      light += column * (0.3 + 1.4 * clumps) * LIGHT_TO_SURFACE_BRIGHTNESS * uGalaxyTint[g] * galaxyUnresolvedShare(hit, uGalaxyYoung[g]) * throughMilkyWay;
     }
     float distance = length(centre);
     float angle = acos(clamp(dot(direction, centre / distance), -1.0, 1.0));
     float sigma = sqrt(shape.w * shape.w + 0.25 * uPixelAngle * uPixelAngle);
     if (angle < 6.0 * sigma) {
       float core = shape.z * exp(-0.5 * angle * angle / (sigma * sigma)) / (6.2831853 * sigma * sigma) / 4.2545e10;
-      light += core * uGalaxyTint[g] * throughMilkyWay;
+      light += core * uGalaxyTint[g] * galaxyUnresolvedShare(distance, uGalaxyYoung[g]) * throughMilkyWay;
     }
   }
 

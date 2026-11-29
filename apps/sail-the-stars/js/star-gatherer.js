@@ -1,9 +1,9 @@
 import { starYears } from './milky-way.js';
 import { withCatalogueStars } from './stars.js';
 
-export function createStarGatherer({ armMap, nebulae }) {
+export function createStarGatherer({ armMap, nebulae, galaxies }) {
   const worker = new Worker(new URL('./star-worker.js', import.meta.url), { type: 'module' });
-  worker.postMessage({ armMap, nebulae });
+  worker.postMessage({ armMap, nebulae, galaxies });
   let requests = 0;
   let waiting = null;
 

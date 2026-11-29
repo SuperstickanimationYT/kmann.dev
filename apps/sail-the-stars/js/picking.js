@@ -43,6 +43,7 @@ const STAR_KINDS = {
   [KIND.catalogue]: 'Catalogued star (Hipparcos)',
   [KIND.cluster]: 'Simulated young star',
   [KIND.field]: 'Simulated star',
+  [KIND.galaxy]: 'Simulated star',
 };
 
 const spectralClass = (kelvin) => SPECTRAL_CLASSES.find(([floor]) => kelvin >= floor)[1];
@@ -116,7 +117,7 @@ function starKind(pick) {
   const planets = (pick.hostData?.planets ?? []).filter(({ speculative }) => !speculative);
   if (planets.length && !madeUp) return `Star with ${planetCount(planets.length, 'known')} here`;
   if (planets.length) return `${STAR_KINDS[pick.kind]} with ${planetCount(planets.length, GENERATED)}`;
-  return pick.kind === KIND.cluster ? `${STAR_KINDS[KIND.cluster]} in ${pick.name}` : STAR_KINDS[pick.kind];
+  return pick.kind === KIND.cluster || pick.kind === KIND.galaxy ? `${STAR_KINDS[pick.kind]} in ${pick.name}` : STAR_KINDS[pick.kind];
 }
 
 function starFacts(pick) {
