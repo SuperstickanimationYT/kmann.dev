@@ -2,7 +2,7 @@ import { compileVariantForTarget, createByteTarget, createContext, createFullFlo
 import { createInventedGround } from './invented-ground.js';
 import { SIMULATED_CLOUD_MAPS } from './clouds.js';
 import {
-  ARMED_NORMAL, BAR_ANGLE, BAR_ANGULAR_SPEED, DISK, LY_PER_PC, MAP_HALF_WIDTH, MAP_SIZE, PC_PER_YEAR_PER_KM_S,
+  ARMED_NORMAL, BAR_ANGLE, BAR_ANGULAR_SPEED, DISK, DUST_AT_SUN, LY_PER_PC, MAP_HALF_WIDTH, MAP_SIZE, PC_PER_YEAR_PER_KM_S,
   positionSeenAt, starYears, SUN_RADIUS,
 } from './milky-way.js';
 import { ARMED_BINS, BULGE_BINS, luminosityOf, SMOOTH_OLD_BINS, WHITE_BALANCE, YOUNG_BINS } from './population.js';
@@ -14,13 +14,14 @@ import {
   GROUND_DETAIL_PERIOD_CELLS, GROUND_DETAIL_SLOPE_RANGE, GROUND_SKY_FRAGMENT, LATTICE_PERIOD, MAX_BODIES, MAX_HAZY, MAX_GALAXIES, MAX_NEBULAE, NOISE_SIZE,
   PATCH_FRAGMENT, PATCH_VERTEX, RIVER_FRAGMENT, RIVER_VERTEX, SAMPLE_FRAGMENT, SAMPLE_LOG_FLOOR, SAMPLE_LOG_SPAN, ROCK_SHADOW_LAYER, SHADOW_CASCADES, SHADOW_FRAGMENT, SHADOW_VERTEX,
   SKY_FRAGMENT, SKY_FROM_CUBE_FRAGMENT, SURFACES_FRAGMENT, INVENTED_SURFACES_FRAGMENT, TABLE_ROWS, TABLE_WIDTH,
-  FAINTEST_PHOTO_STAR, UNRESOLVED_FARTHEST, UNRESOLVED_NEAREST, UNRESOLVED_STEPS,
+  FAINTEST_PHOTO_STAR, METER_FRAGMENT, UNRESOLVED_FARTHEST, UNRESOLVED_NEAREST, UNRESOLVED_STEPS,
   SIMULATED_CLOUD_SIZE,
 } from './shaders.js';
 import { createSettlementPainter, settlementShown } from './settlements.js';
 import { speculationShown } from './speculation.js';
 import { createCraftView } from './craft-view.js';
 import { createMotionBlur } from './motion-blur.js';
+import { createPhotoMeter } from './photo-meter.js';
 import { createGiantPainter } from './giant-painter.js';
 import { grassMesh, MESH_FLOATS, ROCK_SHAPES, rockMesh } from './detail-meshes.js';
 import { createBlackHoleView } from './black-hole-view.js';
@@ -62,9 +63,14 @@ function modelUniforms() {
     uLongBar: DISK.longBar,
     uYoungPerArm: DISK.youngPerArm,
     uArmedFloor: DISK.armedFloor,
+    uHoleRadius: DISK.holeRadius,
+    uHolePower: DISK.holePower,
     uArmedNormal: ARMED_NORMAL,
     uYoungHeight: DISK.youngScaleHeight,
-    uDustPerPc: DISK.dustPerPc,
+    uDustPerPc: DUST_AT_SUN,
+    uDustArmFloor: DISK.dustArmFloor,
+    uDustArmGain: DISK.dustArmGain,
+    uDustLaneInset: DISK.dustLaneInset,
     uDustLength: DISK.dustScaleLength,
     uDustHeight: DISK.dustScaleHeight,
     uGasColour: GAS_COLOUR,
@@ -468,6 +474,7 @@ const PROGRAM_SOURCES = {
   cameraStarProgram: [CAMERA_STAR_VERTEX, CAMERA_STAR_FRAGMENT],
   developProgram: [FULLSCREEN_VERTEX, DEVELOP_FRAGMENT],
   sampleProgram: [FULLSCREEN_VERTEX, SAMPLE_FRAGMENT],
+  meterProgram: [FULLSCREEN_VERTEX, METER_FRAGMENT],
 };
 
 export async function createRenderer(canvas, armMap, galaxies, showProgress) {
@@ -481,7 +488,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   const inventedGround = createInventedGround(gl, { emptyVao, latticeUnit: LATTICE_UNIT, colourUnit: INVENTED_COLOUR_UNIT, landUnit: INVENTED_LAND_UNIT, heightUnit: BODY_HEIGHT_UNIT, heightLayerOf: (name) => MAPPED_BODIES.findIndex((mapped) => mapped.name === name), heightRangeOf: (layer) => mapRanges[layer] });
   const {
     skyProgram, skyFromCubeProgram, eyeProgram, surfacesProgram, inventedSurfacesProgram, bodiesProgram, groundSkyProgram, cloudProgram, cloudNearbyProgram, cloudBillowsProgram, patchProgram, riverProgram, shadowProgram,
-    eyeStarProgram, cameraStarProgram, developProgram, sampleProgram,
+    eyeStarProgram, cameraStarProgram, developProgram, sampleProgram, meterProgram,
   } = await createPrograms(gl, PROGRAM_SOURCES, showProgress, {
     cloudProgram: (program) => compileVariantForTarget(gl, program, CLOUD_PASS_OUTPUTS, emptyVao),
   });
@@ -515,6 +522,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   let previousCloudView = null;
   let riverSeconds = 0;
   const sampleTarget = createByteTarget(gl, SAMPLE_WIDTH, SAMPLE_HEIGHT);
+  const photoMeter = createPhotoMeter(gl, emptyVao, meterProgram);
 
   const armTexture = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, armTexture);
@@ -1391,12 +1399,13 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     riverSeconds = (riverSeconds + cloudSeconds) % RIVER_CYCLE_SECONDS;
     const groundView = ground && !warp ? drawGround(view, bodies, ground) : null;
     const lens = warp ? null : blackHoleView.lensed(hole && { ...hole, beyond }, { view, sky: shownSky.textures[0], keptSky, farSky, width: canvas.width, height: canvas.height });
+    const photoTone = photoMeter.toneFor(lens?.sky ?? shownSky.textures[0], WHITE_BALANCE, longExposure && !warp);
     const useEyeView = (program) => {
       gl.useProgram(program.program);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, lens?.sky ?? shownSky.textures[0]);
       gl.uniform1i(program.uniforms.uSky, 0);
-      setUniforms(gl, program, { ...viewUniforms(view), uWhiteBalance: WHITE_BALANCE, uFrameSeed: { uint: seed }, uLongExposure: longExposure ? 1 : 0, uFlowOn: lens?.glowing ? 1 : 0, uResolvableInSky: lens?.sky ? 0 : 1, uDazzle: lens?.dazzle ?? 0 });
+      setUniforms(gl, program, { ...viewUniforms(view), uWhiteBalance: WHITE_BALANCE, uFrameSeed: { uint: seed }, uLongExposure: longExposure ? 1 : 0, ...photoTone, uFlowOn: lens?.glowing ? 1 : 0, uResolvableInSky: lens?.sky ? 0 : 1, uDazzle: lens?.dazzle ?? 0 });
       blackHoleView.bindDeflections(program, lens, holeInFront);
       setCockpit(program, cockpit);
       setUniforms(gl, program, planetValues);

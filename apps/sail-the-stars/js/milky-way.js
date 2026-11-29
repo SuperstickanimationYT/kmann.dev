@@ -36,7 +36,12 @@ export const DISK = {
   dustPerPc: 0.0011,
   dustScaleLength: 3500,
   dustScaleHeight: 95,
+  dustArmFloor: 0.3,
+  dustArmGain: 1.7,
+  dustLaneInset: 315,
   armedFloor: 0.15,
+  holeRadius: 2900,
+  holePower: 1.71,
 };
 
 export const fromGalactic = (l, b, distance) => {
@@ -246,14 +251,24 @@ function bulgeShape(x, y, z, [a, b, c]) {
   return Math.hypot(along / a, across / b, z / c);
 }
 
+const BAR_FACE_ON_RATIO = DISK.bulgeScales[1] / DISK.bulgeScales[0];
+const diskKept = (radius) => 1 - Math.exp(-((radius / DISK.holeRadius) ** DISK.holePower));
+const thinColumn = (radius, z) => DISK.midplane * Math.exp(-(radius - SUN_RADIUS) / DISK.scaleLength) * sech2(z / DISK.scaleHeight);
+
+const thickColumn = (radius, z) => DISK.thick * Math.exp(-(radius - SUN_RADIUS) / DISK.thickScaleLength) * Math.exp(-Math.abs(z) / DISK.thickScaleHeight);
+
+function diskInBar(x, y, z) {
+  const barRadius = bulgeShape(x, y, 0, [1, BAR_FACE_ON_RATIO, 1]);
+  return ((thinColumn(barRadius, z) + thickColumn(barRadius, z)) * (1 - diskKept(barRadius))) / BAR_FACE_ON_RATIO;
+}
+
 export function oldShape([x, y, z], arms) {
   const radius = Math.hypot(x, y);
-  const thin = DISK.midplane * Math.exp(-(radius - SUN_RADIUS) / DISK.scaleLength) * sech2(z / DISK.scaleHeight) * (0.85 + 0.3 * arms.old);
-  const thick = DISK.thick * Math.exp(-(radius - SUN_RADIUS) / DISK.thickScaleLength) * Math.exp(-Math.abs(z) / DISK.thickScaleHeight);
+  const disk = (thinColumn(radius, z) * (0.85 + 0.3 * arms.old) + thickColumn(radius, z)) * diskKept(radius);
   const bulge = DISK.bulge * Math.exp(-bulgeShape(x, y, z, DISK.bulgeScales));
   const longBar = DISK.longBar * Math.exp(-(bulgeShape(x, y, z, DISK.longBarScales) ** 4));
   const outerEdge = 1 / (1 + Math.exp((radius - 16000) / 1500));
-  return (thin + thick) * outerEdge + bulge + longBar;
+  return disk * outerEdge + diskInBar(x, y, z) + bulge + longBar;
 }
 
 function armsFromTraces(x, y) {
@@ -268,10 +283,18 @@ function armsFromTraces(x, y) {
 
 export const ARMED_NORMAL = 1 / (DISK.armedFloor + armsFromTraces(SUN_POSITION[0], SUN_POSITION[1]));
 
+const dustArmFactor = (arm) => DISK.dustArmFloor + DISK.dustArmGain * arm;
+const outwardBy = ([x, y], distance) => {
+  const stretch = 1 + distance / Math.max(Math.hypot(x, y), 1);
+  return [x * stretch, y * stretch];
+};
+export const DUST_AT_SUN = (DISK.dustPerPc * dustArmFactor(armsFromTraces(SUN_POSITION[0], SUN_POSITION[1])))
+  / dustArmFactor(armsFromTraces(...outwardBy(SUN_POSITION, DISK.dustLaneInset)));
+
 export function armedShape([x, y, z], arms) {
   const radius = Math.hypot(x, y);
   const outerEdge = 1 / (1 + Math.exp((radius - 16000) / 1500));
-  const thin = DISK.midplane * Math.exp(-(radius - SUN_RADIUS) / DISK.scaleLength) * sech2(z / DISK.scaleHeight);
+  const thin = thinColumn(radius, z) * diskKept(radius);
   return thin * outerEdge * (DISK.armedFloor + arms.young) * ARMED_NORMAL;
 }
 

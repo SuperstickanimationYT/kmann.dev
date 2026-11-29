@@ -28,6 +28,10 @@ export const TABLE_ROWS = { oldUnresolved: 0, youngUnresolved: 1, nebulaPlace: 2
 export const UNRESOLVED_NEAREST = 0.1;
 export const UNRESOLVED_FARTHEST = 1e6;
 export const FAINTEST_PHOTO_STAR = 14;
+export const PHOTO_BLACK = 1.8e-5;
+export const PHOTO_WHITE = 1.4e-3;
+export const PHOTO_STRETCH = 6;
+export const SKY_TO_CANDELAS = 1.08e-4;
 
 export const DEFLECTION = `uniform sampler2D uDeflections;
 uniform float uShadow;
@@ -167,10 +171,15 @@ uniform float uLongBar;
 uniform float uYoungPerArm;
 uniform float uArmedFloor;
 uniform float uArmedNormal;
+uniform float uHoleRadius;
+uniform float uHolePower;
 uniform float uYoungHeight;
 uniform float uDustPerPc;
 uniform float uDustLength;
 uniform float uDustHeight;
+uniform float uDustArmFloor;
+uniform float uDustArmGain;
+uniform float uDustLaneInset;
 
 const vec3 EXTINCTION_BANDS = vec3(0.75, 1.0, 1.32);
 const float MAG_TO_TAU = 0.921;
@@ -269,6 +278,24 @@ float barDistance(vec3 p, vec3 scales) {
   return length(vec3(along / scales.x, across / scales.y, p.z / scales.z));
 }
 
+float diskKept(float radius) {
+  return 1.0 - exp(-pow(radius / uHoleRadius, uHolePower));
+}
+
+float thinColumn(float radius, float z) {
+  return uThin * exp(-(radius - uSunRadius) / uThinLength) * sech2(z / uThinHeight);
+}
+
+float thickColumn(float radius, float z) {
+  return uThick * exp(-(radius - uSunRadius) / uThickLength) * exp(-abs(z) / uThickHeight);
+}
+
+float diskInBar(vec3 barFrame) {
+  float barFaceOnRatio = uBulgeScales.y / uBulgeScales.x;
+  float barRadius = barDistance(vec3(barFrame.xy, 0.0), vec3(1.0, barFaceOnRatio, 1.0));
+  return (thinColumn(barRadius, barFrame.z) + thickColumn(barRadius, barFrame.z)) * (1.0 - diskKept(barRadius)) / barFaceOnRatio;
+}
+
 float youngTaper(float radius) {
   return 1.0 / (1.0 + exp(-(radius - 3000.0) / 400.0)) / (1.0 + exp((radius - 15000.0) / 1200.0));
 }
@@ -291,10 +318,9 @@ Matter matterAt(vec3 seen, float delayYears, float footprint) {
 
   Matter m;
   float outerEdge = 1.0 / (1.0 + exp((radius - 16000.0) / 1500.0));
-  float thin = uThin * exp(-(radius - uSunRadius) / uThinLength) * sech2(p.z / uThinHeight) * (0.85 + 0.3 * arms.y);
-  float thick = uThick * exp(-(radius - uSunRadius) / uThickLength) * exp(-abs(p.z) / uThickHeight);
-  m.disk = (thin + thick) * outerEdge;
-  m.armed = uThin * exp(-(radius - uSunRadius) / uThinLength) * sech2(p.z / uThinHeight) * outerEdge * (uArmedFloor + arm) * uArmedNormal;
+  float kept = diskKept(radius);
+  m.disk = (thinColumn(radius, p.z) * (0.85 + 0.3 * arms.y) + thickColumn(radius, p.z)) * kept * outerEdge + diskInBar(barFrame);
+  m.armed = thinColumn(radius, p.z) * kept * outerEdge * (uArmedFloor + arm) * uArmedNormal;
   m.bar = uBulge * exp(-barDistance(barFrame, uBulgeScales)) + uLongBar * exp(-pow(barDistance(barFrame, uLongBarScales), 4.0));
 
   float octaves = clamp(log2(900.0 / max(footprint, 1.0)), 0.0, 5.0);
@@ -302,9 +328,10 @@ Matter matterAt(vec3 seen, float delayYears, float footprint) {
   m.young = uYoungPerArm * arm * youngTaper(radius) * exp(-abs(p.z) / uYoungHeight) * (0.2 + 5.5 * knots * knots * knots);
 
   float clouds = dustClumping(p / DUST_CLOUD_PC + vec3(5.2, 1.3, 7.7), clamp(log2(2.0 * DUST_CLOUD_PC / max(footprint, 0.1)), 0.0, float(MAX_DUST_OCTAVES)));
+  float laneArm = armsAt(p.xy * (1.0 + uDustLaneInset / max(radius, 1.0))).x;
   float innerHole = 0.3 + 0.7 * smoothstep(2500.0, 4200.0, radius);
   float centralZone = 6.0 * exp(-radius / 250.0);
-  m.dust = uDustPerPc * exp(-(radius - uSunRadius) / uDustLength) * sech2(p.z / uDustHeight) * (0.3 + 1.7 * arm) * innerHole
+  m.dust = uDustPerPc * exp(-(radius - uSunRadius) / uDustLength) * sech2(p.z / uDustHeight) * (uDustArmFloor + uDustArmGain * laneArm) * innerHole
     * clouds * outerEdge + uDustPerPc * centralZone * sech2(p.z / 60.0);
   return m;
 }
@@ -3121,9 +3148,11 @@ float nakedEyeLightness(float logSeen, float colourShare) {
   return lightness + grain() * 0.06 * (1.0 - colourShare) * smoothstep(-6.6, -5.0, logSeen);
 }
 
-const float PHOTO_BLACK = 1.8e-5;
-const float PHOTO_WHITE = 1.4e-3;
-const float PHOTO_STRETCH = 6.0;
+const float PHOTO_BLACK = ${PHOTO_BLACK};
+const float PHOTO_WHITE = ${PHOTO_WHITE};
+uniform float uPhotoRange;
+uniform float uPhotoStretch;
+const float PHOTO_SATURATION = 1.25;
 const float CANDELAS_PER_FLUX_PER_ARCSEC2 = 1.08e5;
 const float ARCSEC2_PER_STERADIAN = 4.2545e10;
 const float LENSED_RESOLVABLE_SHARE = 0.4;
@@ -3139,7 +3168,11 @@ const float STAR_WARMTH_SPREAD = 0.25;
 
 vec3 photoTone(vec3 light) {
   vec3 overBlack = max(light - PHOTO_BLACK, 0.0) / (PHOTO_WHITE - PHOTO_BLACK);
-  return min(asinh(overBlack * PHOTO_STRETCH) / asinh(PHOTO_STRETCH), 1.0);
+  float intensity = dot(overBlack, vec3(1.0 / 3.0));
+  if (intensity <= 0.0) return vec3(0.0);
+  vec3 toned = overBlack * asinh(intensity * uPhotoStretch) / (asinh(uPhotoStretch * uPhotoRange) * intensity);
+  toned = max(mix(vec3(dot(toned, vec3(0.3, 0.5, 0.2))), toned, PHOTO_SATURATION), 0.0);
+  return toned / max(max(toned.r, max(toned.g, toned.b)), 1.0);
 }
 
 float hashUnit(uint h) {
@@ -4134,6 +4167,25 @@ void main() {
 
 export const SAMPLE_LOG_FLOOR = -40;
 export const SAMPLE_LOG_SPAN = 64;
+
+export const METER_SAMPLES = 8;
+
+export const METER_FRAGMENT = `#version 300 es
+precision highp float;
+uniform sampler2D uSky;
+uniform vec3 uWhiteBalance;
+uniform vec2 uCells;
+out vec4 outColour;
+void main() {
+  float brightest = 0.0;
+  for (int i = 0; i < ${METER_SAMPLES}; i++) {
+    for (int j = 0; j < ${METER_SAMPLES}; j++) {
+      vec2 uv = (floor(gl_FragCoord.xy) + (vec2(i, j) + 0.5) / ${METER_SAMPLES}.0) / uCells;
+      brightest = max(brightest, dot(max(texture(uSky, uv).rgb, vec3(0.0)) / uWhiteBalance, vec3(1.0 / 3.0)));
+    }
+  }
+  outColour = vec4(brightest, 0.0, 0.0, 1.0);
+}`;
 
 export const SAMPLE_FRAGMENT = `#version 300 es
 precision highp float;
