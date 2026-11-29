@@ -1,5 +1,6 @@
 import { toScreen } from './camera.js';
 import { apoapsis, eccentricAnomalyAt, orbitPathThrough } from './orbits.js';
+import { habitableZone, snowLine, stellarProperties } from './stars.js';
 import { gravitationalParameter, hillRadius, treeOrder } from './system.js';
 import { AU, KM, distance } from './units.js';
 
@@ -11,6 +12,13 @@ const SMALLEST_VISIBLE_ORBIT_PX = 6;
 const PICK_RADIUS_PX = 14;
 const SCALE_BAR_PX = 120;
 const SCALE_BAR_LIFT_PX = 84;
+const HABITABLE_FILL = 'rgba(127, 214, 143, 0.16)';
+const OPTIMISTIC_HABITABLE_FILL = 'rgba(127, 214, 143, 0.07)';
+const HABITABLE_LABEL = 'rgba(127, 214, 143, 0.85)';
+const SNOW_LINE = 'rgba(150, 200, 255, 0.55)';
+const SNOW_LABEL = 'rgba(150, 200, 255, 0.85)';
+const SMALLEST_LABELLED_BAND_PX = 14;
+const SMALLEST_LABELLED_RING_PX = 30;
 
 export function visibleBodies(system, camera, selectedId) {
   return treeOrder(system)
@@ -83,10 +91,48 @@ function ring(context, point, radius, colour, width, dash = []) {
   context.setLineDash([]);
 }
 
-export function drawSystem(context, { system, placed, seconds, camera, selectedId, statusByBody }) {
+function band(context, point, inner, outer, colour) {
+  context.fillStyle = colour;
+  context.beginPath();
+  context.arc(point.x, point.y, outer, 0, Math.PI * 2);
+  context.arc(point.x, point.y, inner, Math.PI * 2, 0, true);
+  context.fill();
+}
+
+function labelAbove(context, point, radius, text, colour) {
+  context.fillStyle = colour;
+  context.textAlign = 'center';
+  context.fillText(text, point.x, point.y - radius);
+  context.textAlign = 'start';
+}
+
+function drawZones(context, camera, star, point) {
+  const properties = stellarProperties(star);
+  const zone = habitableZone(properties);
+  const [optimisticInner, inner, outer, optimisticOuter, snow] = [
+    zone.optimisticInner, zone.inner, zone.outer, zone.optimisticOuter, snowLine(properties),
+  ].map((metres) => metres * camera.scale);
+  band(context, point, optimisticInner, inner, OPTIMISTIC_HABITABLE_FILL);
+  band(context, point, outer, optimisticOuter, OPTIMISTIC_HABITABLE_FILL);
+  band(context, point, inner, outer, HABITABLE_FILL);
+  ring(context, point, snow, SNOW_LINE, 1, [2, 4]);
+  context.font = '11px system-ui, sans-serif';
+  context.textBaseline = 'middle';
+  if (outer - inner >= SMALLEST_LABELLED_BAND_PX) labelAbove(context, point, (inner + outer) / 2, 'Habitable zone', HABITABLE_LABEL);
+  context.textBaseline = 'bottom';
+  if (snow >= SMALLEST_LABELLED_RING_PX) labelAbove(context, point, snow + 3, 'Snow line', SNOW_LABEL);
+}
+
+export function drawSystem(context, { system, placed, seconds, camera, selectedId, statusByBody, showZones }) {
   context.fillStyle = BACKGROUND;
   context.fillRect(0, 0, camera.width, camera.height);
   const bodies = visibleBodies(system, camera, selectedId);
+
+  if (showZones) {
+    for (const star of system.bodies.filter((body) => body.kind === 'star')) {
+      drawZones(context, camera, star, toScreen(camera, placed.get(star.id)));
+    }
+  }
 
   for (const body of bodies) {
     if (!body.parent) continue;

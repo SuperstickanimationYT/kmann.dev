@@ -1,5 +1,5 @@
 {
-  "bytes": 91693,
+  "bytes": 100688,
   "files": [
     "./",
     "index.html",
@@ -10,6 +10,7 @@
     "js/presets.js",
     "js/render.js",
     "js/sfs.js",
+    "js/stars.js",
     "js/system.js",
     "js/units.js",
     "js/zip.js",

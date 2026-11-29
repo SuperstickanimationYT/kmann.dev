@@ -4,11 +4,12 @@ import { apoapsis, orbitalPeriod, periapsis } from './orbits.js';
 import { PRESETS } from './presets.js';
 import { bodyAt, drawSystem } from './render.js';
 import { exportProblems, sfsPack, STOCK_SCALE } from './sfs.js';
+import { habitableVerdict, habitableZone, snowLine, stellarProperties } from './stars.js';
 import {
   addBody, bodyById, childrenOf, density, descendantsOf, gravitationalParameter, hasSurface,
   hillRadius, parseSystem, placeAt, removeBody, rootOf, scaleHeightForGravity, surfaceGravity, treeOrder,
 } from './system.js';
-import { ATM, DAY, KINDS, KM, UNITS, distance, duration, significant } from './units.js';
+import { ATM, DAY, KINDS, KM, SUN_RADIUS, UNITS, distance, duration, significant } from './units.js';
 import { storedZip } from './zip.js';
 
 const STORAGE_KEY = 'system-builder:system';
@@ -18,6 +19,12 @@ const WHEEL_ZOOM = 1.0015;
 const FOLLOW_ZOOM_RADII = 40;
 const MOST_FRAME_SECONDS = 0.1;
 const CHILD_KIND = { star: 'planet', planet: 'moon', moon: null };
+const HABITABLE_VERDICTS = {
+  inside: 'inside',
+  edge: 'on the optimistic edge',
+  'too-hot': 'no, too close and hot',
+  'too-cold': 'no, too far and cold',
+};
 
 const canvas = document.querySelector('[data-stage]');
 const context = canvas.getContext('2d');
@@ -44,6 +51,7 @@ const speedInput = document.querySelector('[data-speed]');
 const speedLabel = document.querySelector('[data-speed-label]');
 const homePicker = document.querySelector('[data-home]');
 const scaleInput = document.querySelector('[data-scale]');
+const zonesToggle = document.querySelector('[data-show-zones]');
 const problemsList = document.querySelector('[data-problems]');
 const exportButton = document.querySelector('[data-export-sfs]');
 const fileStatus = document.querySelector('[data-file-status]');
@@ -168,8 +176,42 @@ function renderAddMenu() {
   }
 }
 
+function orbiterOfStar(body) {
+  let orbiter = body;
+  while (orbiter.parent && bodyById(system, orbiter.parent).kind !== 'star') orbiter = bodyById(system, orbiter.parent);
+  return orbiter.parent ? orbiter : null;
+}
+
+function starRows(star) {
+  const properties = stellarProperties(star);
+  const zone = habitableZone(properties);
+  const rows = [
+    ['Spectral type', properties.onMainSequence ? `${properties.spectralType}V, main sequence` : properties.spectralType],
+    ['Surface temperature', `${significant(properties.temperatureK)} K`],
+    ['Brightness', `${significant(properties.luminositySun)} × the Sun`],
+    ['Habitable zone', `${distance(zone.inner)} – ${distance(zone.outer)}${zone.extrapolated ? ' (rough, star too hot or cool for the fit)' : ''}`],
+    ['Snow line', distance(snowLine(properties))],
+  ];
+  if (!properties.onMainSequence) {
+    rows.splice(1, 0, ['Main sequence', `no; a main-sequence star this heavy is ${significant(properties.mainSequenceRadiusM / SUN_RADIUS)} × the Sun's radius, so type is approximate`]);
+  }
+  return rows;
+}
+
+function starlightRows(body) {
+  const orbiter = orbiterOfStar(body);
+  if (!orbiter) return [];
+  const properties = stellarProperties(bodyById(system, orbiter.parent));
+  const verdict = habitableVerdict(habitableZone(properties), orbiter.orbit.a);
+  const beyondSnow = orbiter.orbit.a >= snowLine(properties);
+  return [
+    ['Habitable zone', HABITABLE_VERDICTS[verdict]],
+    ['Snow line', beyondSnow ? 'beyond it, ices stay frozen' : 'inside it, too warm for ice'],
+  ];
+}
+
 function renderFacts(body) {
-  const rows = [];
+  const rows = body.kind === 'star' ? starRows(body) : starlightRows(body);
   if (body.parent) {
     const period = orbitalPeriod(body.orbit.a, gravitationalParameter(system, body));
     rows.push(['One orbit', duration(period)], ['Closest – farthest', `${distance(periapsis(body.orbit))} – ${distance(apoapsis(body.orbit))}`]);
@@ -556,7 +598,7 @@ function frame(now) {
   if (playing) seconds += elapsed * 10 ** Number(speedInput.value) * DAY;
   const placed = placeAt(system, seconds);
   followTarget(camera, placed);
-  drawSystem(context, { system, placed, seconds, camera, selectedId, statusByBody });
+  drawSystem(context, { system, placed, seconds, camera, selectedId, statusByBody, showZones: zonesToggle.checked });
   clock.textContent = seconds ? `+${duration(seconds)}` : 'Start';
   requestAnimationFrame(frame);
 }
