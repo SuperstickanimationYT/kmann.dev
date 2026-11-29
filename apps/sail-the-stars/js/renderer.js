@@ -14,7 +14,7 @@ import {
   GROUND_DETAIL_PERIOD_CELLS, GROUND_DETAIL_SLOPE_RANGE, GROUND_SKY_FRAGMENT, LATTICE_PERIOD, MAX_BODIES, MAX_HAZY, MAX_GALAXIES, MAX_NEBULAE, NOISE_SIZE,
   PATCH_FRAGMENT, PATCH_VERTEX, RIVER_FRAGMENT, RIVER_VERTEX, SAMPLE_FRAGMENT, SAMPLE_LOG_FLOOR, SAMPLE_LOG_SPAN, ROCK_SHADOW_LAYER, SHADOW_CASCADES, SHADOW_FRAGMENT, SHADOW_VERTEX,
   SKY_FRAGMENT, SKY_FROM_CUBE_FRAGMENT, SURFACES_FRAGMENT, INVENTED_SURFACES_FRAGMENT, TABLE_ROWS, TABLE_WIDTH,
-  UNRESOLVED_FARTHEST, UNRESOLVED_NEAREST, UNRESOLVED_STEPS,
+  FAINTEST_PHOTO_STAR, UNRESOLVED_FARTHEST, UNRESOLVED_NEAREST, UNRESOLVED_STEPS,
   SIMULATED_CLOUD_SIZE,
 } from './shaders.js';
 import { createSettlementPainter, settlementShown } from './settlements.js';
@@ -75,6 +75,9 @@ function modelUniforms() {
 const UNRESOLVED_LOG_NEAR = Math.log(UNRESOLVED_NEAREST);
 const UNRESOLVED_LOG_STEP = (Math.log(UNRESOLVED_FARTHEST) - UNRESOLVED_LOG_NEAR) / (UNRESOLVED_STEPS - 1);
 
+const fadeIn = (logRatio) => Math.min(1, Math.max(0, 5 * logRatio + 0.5));
+const photoReach = (absolute) => 10 * 10 ** ((FAINTEST_PHOTO_STAR - absolute) / 5);
+
 const tableRow = (tables, row) => tables.subarray(row * TABLE_WIDTH * 4, (row + 1) * TABLE_WIDTH * 4);
 
 function writeUnresolved(row, bins, reaches) {
@@ -83,8 +86,9 @@ function writeUnresolved(row, bins, reaches) {
     const distance = Math.exp(UNRESOLVED_LOG_NEAR + step * UNRESOLVED_LOG_STEP);
     bins.forEach((bin, i) => {
       const reach = reaches[i];
-      const hidden = reach <= 0 ? 1 : Math.min(1, Math.max(0, 5 * Math.log10(distance / reach) + 0.5));
+      const hidden = reach <= 0 ? 1 : fadeIn(Math.log10(distance / reach));
       for (let band = 0; band < 3; band++) row[step * 4 + band] += hidden * bin.light[band];
+      row[step * 4 + 3] += hidden * fadeIn(Math.log10(photoReach(bin.absolute) / distance)) * bin.light[1];
     });
   }
 }
@@ -1388,7 +1392,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, lens?.sky ?? shownSky.textures[0]);
       gl.uniform1i(program.uniforms.uSky, 0);
-      setUniforms(gl, program, { ...viewUniforms(view), uWhiteBalance: WHITE_BALANCE, uFrameSeed: { uint: seed }, uLongExposure: longExposure ? 1 : 0, uFlowOn: lens?.glowing ? 1 : 0, uDazzle: lens?.dazzle ?? 0 });
+      setUniforms(gl, program, { ...viewUniforms(view), uWhiteBalance: WHITE_BALANCE, uFrameSeed: { uint: seed }, uLongExposure: longExposure ? 1 : 0, uFlowOn: lens?.glowing ? 1 : 0, uResolvableInSky: lens?.sky ? 0 : 1, uDazzle: lens?.dazzle ?? 0 });
       blackHoleView.bindDeflections(program, lens, holeInFront);
       setCockpit(program, cockpit);
       setUniforms(gl, program, planetValues);
