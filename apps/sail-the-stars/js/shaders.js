@@ -309,6 +309,27 @@ float diskInBar(vec3 barFrame) {
   return (thinColumn(barRadius, barFrame.z) + thickColumn(barRadius, barFrame.z)) * (1.0 - diskKept(barRadius)) / barFaceOnRatio;
 }
 
+const float BAR_LANE_START_PC = 250.0;
+const float BAR_LANE_END_PC = 3000.0;
+const float BAR_LANE_CORE_OFFSET_PC = 150.0;
+const float BAR_LANE_END_OFFSET_PC = 700.0;
+const float BAR_LANE_WIDTH_PC = 120.0;
+const float BAR_LANE_HEIGHT_PC = 50.0;
+const float BAR_LANE_FACE_ON_MAGNITUDES = 2.0;
+
+float barLaneDust(vec3 barFrame) {
+  float c = cos(uBarAngle);
+  float s = sin(uBarAngle);
+  float along = barFrame.x * s + barFrame.y * c;
+  float across = barFrame.x * c - barFrame.y * s;
+  float reach = abs(along);
+  float leadingSide = sign(along) * mix(BAR_LANE_CORE_OFFSET_PC, BAR_LANE_END_OFFSET_PC, reach / BAR_LANE_END_PC);
+  float extent = smoothstep(0.5 * BAR_LANE_START_PC, BAR_LANE_START_PC, reach) * (1.0 - smoothstep(0.8 * BAR_LANE_END_PC, BAR_LANE_END_PC, reach));
+  float offLane = (across - leadingSide) / BAR_LANE_WIDTH_PC;
+  float peak = BAR_LANE_FACE_ON_MAGNITUDES / (2.0 * BAR_LANE_HEIGHT_PC);
+  return peak * extent * exp(-0.5 * offLane * offLane) * sech2(barFrame.z / BAR_LANE_HEIGHT_PC);
+}
+
 float youngTaper(float radius) {
   return 1.0 / (1.0 + exp(-(radius - 3000.0) / 400.0)) / (1.0 + exp((radius - 15000.0) / 1200.0));
 }
@@ -343,7 +364,7 @@ Matter matterAt(vec3 seen, float delayYears, float footprint) {
   float innerHole = 0.3 + 0.7 * smoothstep(2500.0, 4200.0, radius);
   float centralZone = 6.0 * exp(-radius / 250.0);
   m.dust = uDustPerPc * exp(-(radius - uSunRadius) / uDustLength) * sech2(p.z / uDustHeight) * (uDustArmFloor + uDustArmGain * laneArm) * innerHole
-    * clouds * outerEdge + uDustPerPc * centralZone * sech2(p.z / 60.0);
+    * clouds * outerEdge + uDustPerPc * centralZone * sech2(p.z / 60.0) + barLaneDust(barFrame) * clouds;
   return m;
 }
 
