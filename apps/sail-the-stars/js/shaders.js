@@ -221,7 +221,10 @@ const float DUST_OCTAVE_FALLOFF = ${DUST_OCTAVE_FALLOFF};
 const float DUST_LOG_SPREAD = 1.2;
 const float DUST_MEAN_CLUMPING = 0.75;
 
-const mat3 DUST_OCTAVE_TURN = mat3(0.00, 0.80, 0.60, -0.80, 0.36, -0.48, -0.60, -0.48, 0.64) * 2.07;
+const mat3 DUST_TILT = mat3(0.00, 0.80, 0.60, -0.80, 0.36, -0.48, -0.60, -0.48, 0.64);
+const mat3 DUST_OCTAVE_TURN = DUST_TILT * 2.07;
+const float DUST_WARP_CELLS = 0.7;
+const float DUST_WARP_SCALE = 0.5;
 
 float smoothValueNoise(vec3 p, uint seed) {
   vec3 shift = vec3(float(hashUint(seed) & 1023u), float(hashUint(seed + 1u) & 1023u), float(hashUint(seed + 2u) & 1023u));
@@ -249,8 +252,15 @@ float lognormalClumping(vec3 p, float octaves, uint seed, float logSpread) {
   return exp(logDensity - 0.5 * logVariance);
 }
 
+vec3 dustWarp(vec3 p) {
+  vec3 q = p * DUST_WARP_SCALE;
+  vec3 wander = vec3(smoothValueNoise(q, 51u), smoothValueNoise(q, 52u), smoothValueNoise(q, 53u));
+  return DUST_WARP_CELLS * 2.0 * (wander - 0.5);
+}
+
 float dustClumping(vec3 p, float octaves) {
-  return DUST_MEAN_CLUMPING * lognormalClumping(p, octaves, 29u, DUST_LOG_SPREAD);
+  vec3 tilted = DUST_TILT * p;
+  return DUST_MEAN_CLUMPING * lognormalClumping(tilted + dustWarp(tilted), octaves, 29u, DUST_LOG_SPREAD);
 }
 
 const float STAR_FORMING_COMPLEX_PC = 600.0;
