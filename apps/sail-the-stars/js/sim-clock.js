@@ -32,9 +32,11 @@ let anchorRealMs = Date.now();
 let anchorSimMs = anchorRealMs;
 let step = REAL_TIME_STEP;
 let stepBeforePause = REAL_TIME_STEP;
+let borrowed = null;
 
 const rate = () => LADDER[step][0];
-const unclamped = () => anchorSimMs + (Date.now() - anchorRealMs) * rate();
+const ownMs = () => anchorSimMs + (Date.now() - anchorRealMs) * rate();
+const unclamped = () => (borrowed ? borrowed.simMs + (Date.now() - borrowed.realMs) * borrowed.rate : ownMs());
 
 function reanchor(simMs) {
   anchorSimMs = Math.min(LATEST_MS, Math.max(EARLIEST_MS, simMs));
@@ -42,7 +44,7 @@ function reanchor(simMs) {
 }
 
 function setStep(next) {
-  reanchor(unclamped());
+  reanchor(ownMs());
   step = Math.max(0, Math.min(LADDER.length - 1, next));
 }
 
@@ -79,6 +81,16 @@ export function togglePause() {
   }
   stepBeforePause = step;
   setStep(PAUSED_STEP);
+}
+
+export const ownSimNow = () => Math.min(LATEST_MS, Math.max(EARLIEST_MS, ownMs()));
+
+export function borrowClock(simMs, simPerReal) {
+  borrowed = { simMs, realMs: Date.now(), rate: simPerReal };
+}
+
+export function returnClock() {
+  borrowed = null;
 }
 
 export function jumpTo(simMs) {

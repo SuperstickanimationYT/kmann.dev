@@ -436,7 +436,9 @@ function pointsOf(planets) {
   return { values: Float32Array.from(values), count: values.length / STAR_FLOATS };
 }
 
-const brightnessRank = ({ body, offsetKm }) => (body.kind === 'star' || body.kind === 'mirror' ? -Infinity : apparentMagnitude(body, offsetKm));
+const DRAWN_HOWEVER_DARK_RADIUS = 3e-4;
+const drawnHoweverDark = ({ body, offsetKm }) => body.kind === 'star' || body.kind === 'mirror' || body.radiusKm / Math.hypot(...offsetKm) > DRAWN_HOWEVER_DARK_RADIUS;
+const brightnessRank = (entry) => (drawnHoweverDark(entry) ? -Infinity : apparentMagnitude(entry.body, entry.offsetKm));
 
 function brightestInDistanceOrder(seen) {
   if (seen.length <= MAX_BODIES) return seen;

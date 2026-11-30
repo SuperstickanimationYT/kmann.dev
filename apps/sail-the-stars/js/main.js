@@ -6,7 +6,7 @@ import { bodyDestination, craftDestination, craftNow, galaxyDestination, isSpecu
 import { GALAXIES, placeGalaxies } from './galaxies.js';
 import { AU_PER_LY, buildArmMap, DEGREES, equatorialToFrame, LY_PER_PC, positionSeenAt, setStarYears, starYears, SUN_POSITION } from './milky-way.js';
 import { describePick } from './picking.js';
-import { menuScene, turnedApart } from './menu-scene.js';
+import { pickMenuScene, turnedApart } from './menu-scene.js';
 import { DEFAULT_MODE, MENU_SCENE, MODES, modeFromName } from './modes.js';
 import { KOTO_GARDEN } from './music/koto-garden.js';
 import { createMusicPlayer } from './music/player.js';
@@ -44,7 +44,7 @@ import { drawCraftMarks, drawCraftPath, drawOrbits, drawRocketPath, rocketPathCo
 import { cruiseOf, cruisePoint, flightDates, isOut, loadSpacecraft, placeSpacecraft } from './spacecraft.js';
 import { createPathTracer } from './craft-path-line.js';
 import { offsetInStretch } from './spacecraft-paths.js';
-import { backToNow, capRate, capRateWithin, describeRate, EARLIEST_MS, faster, hitTimeLimit, jumpTo, LATEST_MS, paused, playFrom, realTime, simNow, simYearsSinceJ2000, slower, togglePause } from './sim-clock.js';
+import { backToNow, borrowClock, capRate, capRateWithin, describeRate, EARLIEST_MS, faster, hitTimeLimit, jumpTo, LATEST_MS, ownSimNow, paused, playFrom, realTime, returnClock, simNow, simYearsSinceJ2000, slower, togglePause } from './sim-clock.js';
 import { EYE_HEIGHT_METRES, groundFrame, groundHeightMetres } from './terrain.js';
 import { createGroundPatches } from './ground-patches.js';
 import { createSpeedDial, createThumbStick, createTwoFingerGesture, touchScreen } from './touch-controls.js';
@@ -244,8 +244,19 @@ function newGame(seed = randomSeed(), modeName = modeSelect.value) {
 }
 
 let menu = null;
+let lastMenuScene = null;
 
-const menuView = () => menuScene(placeBodies(simNow()), view.width / view.height);
+const menuView = () => menu.scene.frame(placeBodies(simNow()), view.width / view.height);
+
+function chooseMenuScene() {
+  const scene = pickMenuScene(placeBodies(ownSimNow()), lastMenuScene);
+  lastMenuScene = scene;
+  if (scene.clock) {
+    const { simMs, simPerReal } = scene.clock(ownSimNow(), placeBodies);
+    changeTime(() => borrowClock(simMs, simPerReal));
+  }
+  return scene;
+}
 
 function parkedGame() {
   return { game, system, solarFrame, fieldHeight, following, rotatingWith, modeLabel: menuFrame.querySelector(`[data-menu-mode="${modeSelect.value}"] strong`).textContent };
@@ -267,10 +278,10 @@ function openMenu() {
   letGo();
   clearSelection();
   hideStatus();
-  menu = { parked: game ? parkedGame() : null };
-  const { earth, offsetKm, ship } = menuView();
+  menu = { parked: game ? parkedGame() : null, scene: chooseMenuScene() };
+  const { holder, offsetKm, ship } = menuView();
   const head = { yaw: 0, pitch: 0 };
-  game = { camera: add(SUN_POSITION, scale(add(earth.fromSunKm, offsetKm), 1 / KM_PER_PC)), ship, head, basis: viewBasis(ship, head), speed: 0, energy: 0, clock: 0, over: false, mode: MENU_SCENE };
+  game = { camera: add(SUN_POSITION, scale(add(holder.fromSunKm, offsetKm), 1 / KM_PER_PC)), ship, head, basis: viewBasis(ship, head), speed: 0, energy: 0, clock: 0, over: false, mode: MENU_SCENE };
   following = true;
   rotatingWith = null;
   holdMenuView();
@@ -283,9 +294,9 @@ function openMenu() {
 }
 
 function holdMenuView() {
-  const { earth, offsetKm, ship, fieldHeight: field } = menuView();
+  const { holder, offsetKm, ship, fieldHeight: field } = menuView();
   if (system !== SOLAR_SYSTEM) enterSystem(SOLAR_SYSTEM);
-  solarFrame = { holder: earth.name, offsetKm, coRotating: false, localKm: null, camera: game.camera, landed: false, landingArmed: true, body: earth };
+  solarFrame = { holder: holder.name, offsetKm, coRotating: false, localKm: null, camera: game.camera, landed: false, landingArmed: true, body: holder };
   if (field !== fieldHeight) setField(field);
   if (turnedApart(ship, game.ship) < MENU_STEADY_PIXELS * (fieldHeight / view.height)) return;
   game.ship = ship;
@@ -294,6 +305,7 @@ function holdMenuView() {
 
 function closeMenu() {
   menu = null;
+  changeTime(returnClock);
   menuFrame.hidden = true;
   document.body.classList.remove('fh-menu-open');
   solarFrame = null;
