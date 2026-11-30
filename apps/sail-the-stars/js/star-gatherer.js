@@ -19,9 +19,9 @@ export function createStarGatherer({ armMap, nebulae, galaxies }) {
       return waiting !== null;
     },
     gather(options, finish) {
-      const { camera, limit, budget, nearby } = options;
+      const { camera, limit, deepest, budget, nearby } = options;
       waiting = { request: ++requests, options, finish };
-      worker.postMessage({ request: requests, camera, limit, budget, nearbyActive: nearby.length > 0, years: starYears() });
+      worker.postMessage({ request: requests, camera, limit, deepest, budget, nearbyActive: nearby.length > 0, years: starYears() });
     },
   };
 }

@@ -2,7 +2,7 @@ import {
   armedShape, driftReachPc, fromGalactic, fromHeliocentric, GALAXY_HALF_HEIGHT, GALAXY_RADIUS, LY_PER_PC, movingWithTime, oldShape, PC_PER_YEAR_PER_KM_S,
   positionSeenAt, sampleArmMap, starYears, SUN_POSITION, SUN_VELOCITY, velocityFromHeliocentric, youngShape,
 } from './milky-way.js';
-import { oldGalaxyDensity, youngGalaxyDensity } from './galaxies.js';
+import { oldGalaxyDensity, youngGalaxyDensity, youngSlabHalfHeight } from './galaxies.js';
 import { ALL_BINS, ARMED_BINS, colourIndex, luminosityOf, YOUNG_BINS } from './population.js';
 import { createRandom } from './random.js';
 
@@ -20,6 +20,11 @@ const CLUSTER_LIGHT_PER_IONIZING = 2e5 / 1e50;
 const MAX_POISSON_EXACT = 30;
 const NEAREST_SPRITE_PC = 1e-16;
 const CROWDING_SAMPLES = 160;
+const BUDGET_OVERSHOOT = 1.5;
+const EUCLIDEAN_COUNT_GROWTH_PER_MAGNITUDE = 0.6;
+const DEPTH_STEP = 0.5;
+
+export const PHOTO_DEPTH_MAGNITUDES = 5;
 
 export const SUN_ABSOLUTE = 4.83;
 
@@ -97,6 +102,42 @@ export function forEachCellInSphere(centre, radius, size, visit, box = MILKY_WAY
       }
     }
   }
+}
+
+function forEachCellInSlab(centre, radius, size, visit, { middle, normal, halfThickness, box }) {
+  const range = boxRange(centre, radius, box);
+  if (range.some(([low, high]) => low > high)) return;
+  const main = [0, 1, 2].reduce((best, i) => (Math.abs(normal[i]) > Math.abs(normal[best]) ? i : best), 0);
+  const [side, other] = [0, 1, 2].filter((i) => i !== main);
+  const [[s0, s1], [o0, o1], [m0, m1]] = [side, other, main].map((axis) => range[axis].map((value) => Math.floor(value / size)));
+  const halfAlongMain = halfThickness / Math.abs(normal[main]);
+  const reach = radius + 0.87 * size;
+  const cell = [0, 0, 0];
+  for (let a = s0; a <= s1; a++) {
+    cell[side] = a;
+    const ds = (a + 0.5) * size - middle[side];
+    for (let b = o0; b <= o1; b++) {
+      cell[other] = b;
+      const plane = middle[main] - (normal[side] * ds + normal[other] * ((b + 0.5) * size - middle[other])) / normal[main];
+      const first = Math.max(m0, Math.ceil((plane - halfAlongMain) / size - 0.5));
+      const last = Math.min(m1, Math.floor((plane + halfAlongMain) / size - 0.5));
+      for (let m = first; m <= last; m++) {
+        cell[main] = m;
+        const dx = (cell[0] + 0.5) * size - centre[0];
+        const dy = (cell[1] + 0.5) * size - centre[1];
+        const dz = (cell[2] + 0.5) * size - centre[2];
+        if (dx * dx + dy * dy + dz * dz <= reach * reach) visit(cell[0], cell[1], cell[2]);
+      }
+    }
+  }
+}
+
+function forEachGalaxyCell(galaxy, camera, reach, bin, visit) {
+  if (bin.population !== 'young') {
+    forEachCellInSphere(camera, reach, bin.cell, visit, galaxyBox(galaxy));
+    return;
+  }
+  forEachCellInSlab(camera, reach, bin.cell, visit, { middle: galaxy.centre, normal: galaxy.normal, halfThickness: youngSlabHalfHeight(galaxy), box: galaxyBox(galaxy) });
 }
 
 function axisSpanInGalaxy(apex, axis, reach, margin) {
@@ -226,9 +267,9 @@ function expectedGalaxyStars(galaxies, camera, reach, bin) {
   const density = galaxyDensityFor(bin);
   let expected = 0;
   galaxies.forEach((galaxy) => {
-    forEachCellInSphere(camera, reach, bin.cell, (ix, iy, iz) => {
+    forEachGalaxyCell(galaxy, camera, reach, bin, (ix, iy, iz) => {
       expected += density(galaxy, [(ix + 0.5) * bin.cell, (iy + 0.5) * bin.cell, (iz + 0.5) * bin.cell]);
-    }, galaxyBox(galaxy));
+    });
   });
   return expected * bin.density * bin.cell ** 3;
 }
@@ -237,11 +278,11 @@ function addStarsOfGalaxies(collector, galaxies, camera, reach, bin, binIndex) {
   const density = galaxyDensityFor(bin);
   galaxies.forEach((galaxy, galaxyIndex) => {
     const home = { home: galaxy.name };
-    forEachCellInSphere(camera, reach, bin.cell, (ix, iy, iz) => {
+    forEachGalaxyCell(galaxy, camera, reach, bin, (ix, iy, iz) => {
       const middle = [(ix + 0.5) * bin.cell, (iy + 0.5) * bin.cell, (iz + 0.5) * bin.cell];
       const here = density(galaxy, middle);
       if (here >= 1e-6) addGalaxyStars(collector, galaxy, galaxyIndex, home, bin, binIndex, here, ix, iy, iz);
-    }, galaxyBox(galaxy));
+    });
   });
 }
 
@@ -350,14 +391,27 @@ function binsWithinBudget(expected, budget) {
   });
 }
 
-export function generateStars({ camera, axis = null, tanHalf = 0, limit, budget, armMap, nebulae, galaxies = [], nearbyActive, years }) {
+const firstDepth = (shallowCount, limit, deepest, budget) =>
+  shallowCount ? Math.min(deepest, limit + Math.log10(budget / shallowCount) / EUCLIDEAN_COUNT_GROWTH_PER_MAGNITUDE) : deepest;
+
+export function generateStars(options) {
+  const { limit, deepest = limit, budget } = options;
+  const shallow = { ...generateStarsTo(options, limit), deepest };
+  for (let depth = firstDepth(shallow.count, limit, deepest, budget); depth > limit; depth -= DEPTH_STEP) {
+    const deep = generateStarsTo(options, depth);
+    if (deep.reaches.every((reach) => reach > 0)) return { ...deep, deepest };
+  }
+  return shallow;
+}
+
+function generateStarsTo({ camera, axis = null, tanHalf = 0, budget, armMap, nebulae, galaxies = [], nearbyActive, years }, limit) {
   const collector = createCollector({ camera, axis, tanHalf, limit, nearbyActive, years });
   const affordable = axis ? binsWithinBudget(expectedConeCounts(camera, axis, tanHalf, limit, armMap), budget) : ALL_BINS.map(() => true);
   const reaches = [];
 
   ALL_BINS.forEach((bin, binIndex) => {
     const reach = 10 ** ((limit - bin.absolute) / 5 + 1);
-    if (!affordable[binIndex] || collector.count() > budget * 1.5) {
+    if (!affordable[binIndex] || collector.count() > budget * BUDGET_OVERSHOOT) {
       reaches.push(0);
       return;
     }
@@ -380,7 +434,7 @@ export function generateStars({ camera, axis = null, tanHalf = 0, limit, budget,
     reaches.push(reach);
   });
 
-  return packed(collector, reaches, years);
+  return { ...packed(collector, reaches, years), limit };
 }
 
 function packed(collector, reaches, years) {
@@ -412,11 +466,13 @@ function joined(first, second) {
     keys: first.keys.concat(second.keys),
     reaches: first.reaches,
     years: first.years,
+    limit: first.limit,
+    deepest: first.deepest,
   };
 }
 
-export function withCatalogueStars(generated, { camera, axis = null, tanHalf = 0, limit, nearby }) {
-  const { reaches, years } = generated;
+export function withCatalogueStars(generated, { camera, axis = null, tanHalf = 0, nearby }) {
+  const { reaches, years, limit } = generated;
   const catalogue = createCollector({ camera, axis, tanHalf, limit, nearbyActive: true, years });
   const resolved = (absolute) => reaches[nearestBinIndex(absolute)] > 0;
   nearby.forEach((star) => {

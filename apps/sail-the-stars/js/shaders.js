@@ -2,6 +2,7 @@ import { ARM_SHARPNESS, ARM_WAVE_MEAN, BAR_AXIS_RATIOS, BAR_BOXINESS, CLUMP_CONT
 import { DEFLECTION_SAMPLES } from './light-bending.js';
 import { GIANT_FACE_OVERSCAN, GIANT_FACE_SIZE } from './giant-shader.js';
 import { SHADOW_MAP_SIZE } from './ground-patches.js';
+import { PHOTO_DEPTH_MAGNITUDES } from './stars.js';
 import { SMALLEST_ROCK_PIXELS } from './surface-scatter.js';
 import { ANCHOR_METRES, COAST_ROUGHNESS, GROUND_OCTAVES } from './terrain.js';
 
@@ -4209,7 +4210,7 @@ void hide() {
   gl_PointSize = 0.0;
 }
 
-const float PHOTO_DEPTH_MAGNITUDES = 5.0;
+const float PHOTO_DEPTH_MAGNITUDES = ${PHOTO_DEPTH_MAGNITUDES.toFixed(1)};
 
 void main() {
   vec3 offset = gl_VertexID == uHostStar ? uHostOffset : aOffset + aDrift * uDriftYears - uAnchorShift;
