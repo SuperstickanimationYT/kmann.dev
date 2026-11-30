@@ -1,4 +1,4 @@
-import { ARM_SHARPNESS, ARM_WAVE_MEAN, BAR_AXIS_RATIOS, BAR_BOXINESS, CLUMP_CONTRAST, MAX_RINGS, SPLIT_EDGE_DEGREES, SPLIT_GAP_WIDTHS } from './galaxies.js';
+import { ARM_SHARPNESS, ARM_WAVE_MEAN, BAR_AXIS_RATIOS, BAR_BOXINESS, CLUMP_CONTRAST, DUST_LANE_INSET_SCALE_LENGTHS, MAX_RINGS, SPLIT_EDGE_DEGREES, SPLIT_GAP_WIDTHS } from './galaxies.js';
 import { DEFLECTION_SAMPLES } from './light-bending.js';
 import { GIANT_FACE_OVERSCAN, GIANT_FACE_SIZE } from './giant-shader.js';
 import { SHADOW_MAP_SIZE } from './ground-patches.js';
@@ -29,8 +29,8 @@ export const MAX_GALAXIES = TABLE_WIDTH;
 export const TABLE_ROWS = {
   oldUnresolved: 0, youngUnresolved: 1, nebulaPlace: 2, nebulaGlow: 3, bulgeUnresolved: 4, armedUnresolved: 5, nebulaShape: 6,
   galaxyPlace: 7, galaxyNormal: 8, galaxyDisk: 9, galaxyBulge: 10, galaxySersic: 11, galaxyBar: 12, galaxyBarAlong: 13, galaxyTint: 14,
-  galaxyAxisU: 15, galaxyAxisV: 16, galaxyArms: 17, galaxyGas: 18, galaxyYoungMap: 19,
-  galaxyRings: 20, galaxyRingCentres: 20 + MAX_RINGS, galaxyRingSplits: 20 + 2 * MAX_RINGS,
+  galaxyAxisU: 15, galaxyAxisV: 16, galaxyArms: 17, galaxyGas: 18, galaxyYoungMap: 19, galaxyArmMap: 20,
+  galaxyRings: 21, galaxyRingCentres: 21 + MAX_RINGS, galaxyRingSplits: 21 + 2 * MAX_RINGS,
 };
 export const TABLE_HEIGHT = TABLE_ROWS.galaxyRingSplits + MAX_RINGS;
 export const UNRESOLVED_NEAREST = 0.1;
@@ -413,6 +413,7 @@ uniform float uUnresolvedLogNear;
 uniform float uUnresolvedLogStep;
 uniform int uNebulaCount;
 uniform highp sampler2DArray uGalaxyYoungMaps;
+uniform highp sampler2DArray uGalaxyArmMaps;
 uniform int uGalaxyCount;
 const int ROW_PLACE = ${TABLE_ROWS.galaxyPlace};
 const int ROW_NORMAL = ${TABLE_ROWS.galaxyNormal};
@@ -427,6 +428,7 @@ const int ROW_AXIS_V = ${TABLE_ROWS.galaxyAxisV};
 const int ROW_ARMS = ${TABLE_ROWS.galaxyArms};
 const int ROW_GAS = ${TABLE_ROWS.galaxyGas};
 const int ROW_YOUNG_MAP = ${TABLE_ROWS.galaxyYoungMap};
+const int ROW_ARM_MAP = ${TABLE_ROWS.galaxyArmMap};
 const int ROW_RINGS = ${TABLE_ROWS.galaxyRings};
 const int ROW_RING_CENTRES = ${TABLE_ROWS.galaxyRingCentres};
 const int ROW_RING_SPLITS = ${TABLE_ROWS.galaxyRingSplits};
@@ -535,14 +537,28 @@ float youngMapAt(int g, vec3 inPlane, float footprint) {
   return map.z * textureLod(uGalaxyYoungMaps, vec3(uv, map.x), max(log2(footprint / map.w), 0.0)).r;
 }
 
-float armSwingAt(int g, vec3 inPlane, float radius, float scaleLength) {
+const float DUST_LANE_INSET_SCALE_LENGTHS = ${DUST_LANE_INSET_SCALE_LENGTHS.toFixed(3)};
+
+vec2 armSwingsAt(int g, vec3 inPlane, float radius, float scaleLength, float footprint) {
+  vec2 plane = vec2(dot(inPlane, galaxyRow(g, ROW_AXIS_U).xyz), dot(inPlane, galaxyRow(g, ROW_AXIS_V).xyz));
+  vec4 map = galaxyRow(g, ROW_ARM_MAP);
+  if (map.y > 0.0) {
+    vec2 uv = (plane / map.y + 1.0) * 0.5;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec2(0.0);
+    return textureLod(uGalaxyArmMaps, vec3(uv, map.x), max(log2(footprint / map.z), 0.0)).rg - 1.0;
+  }
   vec4 arms = galaxyRow(g, ROW_ARMS);
-  float azimuth = atan(dot(inPlane, galaxyRow(g, ROW_AXIS_V).xyz), dot(inPlane, galaxyRow(g, ROW_AXIS_U).xyz));
-  float phase = arms.x * (azimuth + arms.y * log(max(radius, 1.0) / scaleLength) - arms.w);
-  return armWave(phase) / ${ARM_WAVE_MEAN.toFixed(6)} - 1.0;
+  float phase = arms.x * (atan(plane.y, plane.x) + arms.y * log(max(radius, 1.0) / scaleLength) - arms.w);
+  return vec2(armWave(phase) / ${ARM_WAVE_MEAN.toFixed(6)} - 1.0);
 }
 
-float gasAt(int g, vec3 inPlane, float radius, float scaleLength, float armSwing) {
+float dustLaneSwingAt(int g, vec3 inPlane, float radius, float scaleLength, float footprint, float gasSwing) {
+  if (galaxyRow(g, ROW_ARM_MAP).y <= 0.0) return gasSwing;
+  vec3 outward = inPlane * (1.0 + DUST_LANE_INSET_SCALE_LENGTHS * scaleLength / max(radius, 1.0));
+  return armSwingsAt(g, outward, length(outward), scaleLength, footprint).x;
+}
+
+float gasProfileAt(int g, vec3 inPlane, float radius, float scaleLength) {
   vec4 gas = galaxyRow(g, ROW_GAS);
   float profile = gas.x * exp(-radius / scaleLength);
   for (int k = 0; k < ${MAX_RINGS}; k++) {
@@ -555,7 +571,7 @@ float gasAt(int g, vec3 inPlane, float radius, float scaleLength, float armSwing
     profile += ring.z * ((1.0 - splitHere) * ringBand(ringRadius, ring.x, ring.y)
       + splitHere * (ringBand(ringRadius, ring.x - gap, 0.5 * ring.y) + ringBand(ringRadius, ring.x + gap, 0.5 * ring.y)));
   }
-  return profile * (1.0 + galaxyRow(g, ROW_ARMS).z * armSwing);
+  return profile;
 }
 
 const float SERSIC_INNERMOST = 1e-3;
@@ -617,9 +633,12 @@ vec3 galaxyGlow(int g, vec3 direction, GalaxyLight reference) {
     float clumps = octaves > 0.0 ? fbm(clumpPoint, uint(g) * 71u + 19u, octaves) : 0.5;
     float youngClumping = 1.0 + ${CLUMP_CONTRAST.toFixed(2)} * (clumps - 0.5);
     float oldClumping = 1.0 + galaxyRow(g, ROW_BAR).z * (clumps - 0.5);
-    float armSwing = armSwingAt(g, inPlane, radius, scaleLength);
-    float gasHere = gasAt(g, inPlane, radius, scaleLength, armSwing);
-    float oldArms = 1.0 + galaxyRow(g, ROW_BAR).w * armSwing;
+    float footprint = max(t * uPixelAngle, 0.25 * ds);
+    vec2 armSwings = armSwingsAt(g, inPlane, radius, scaleLength, footprint);
+    float gasProfile = gasProfileAt(g, inPlane, radius, scaleLength);
+    float armContrast = galaxyRow(g, ROW_ARMS).z;
+    float gasHere = gasProfile * (1.0 + armContrast * armSwings.x);
+    float oldArms = 1.0 + galaxyRow(g, ROW_BAR).w * armSwings.y;
     float oldDisk = (1.0 - youngShare) * disk.x * exponentialDisk(radius, height, scaleLength, oldHeight) * oldClumping * oldArms;
     float youngDisk = youngShare * disk.x * (gasHere * youngPerGas + youngMapAt(g, inPlane, max(t * uPixelAngle, 0.25 * ds))) * exp(-abs(height) / youngHeight) / (2.0 * youngHeight) * youngClumping;
     float bulge = centreLightAt(g, offset, normal, height, radius, pixelPc);
@@ -628,7 +647,8 @@ vec3 galaxyGlow(int g, vec3 direction, GalaxyLight reference) {
     if (dustPerGas > 0.0) {
       float dustOctaves = clamp(log2(2.0 * DUST_CLOUD_PC / max(max(t * uPixelAngle, 0.25 * ds), 0.1)), 0.0, float(MAX_DUST_OCTAVES));
       float filaments = dustClumping(offset / DUST_CLOUD_PC + vec3(float(g) * 13.0), dustOctaves) / DUST_MEAN_CLUMPING;
-      tau = dustPerGas * gasHere * exp(-abs(height) / dustHeight) / (2.0 * dustHeight) * filaments * MAG_TO_TAU * EXTINCTION_BANDS * ds;
+      float dustGas = gasProfile * (1.0 + armContrast * dustLaneSwingAt(g, inPlane, radius, scaleLength, footprint, armSwings.x));
+      tau = dustPerGas * dustGas * exp(-abs(height) / dustHeight) / (2.0 * dustHeight) * filaments * MAG_TO_TAU * EXTINCTION_BANDS * ds;
     }
     vec3 absorbed = absorbedShare(tau);
     light += exp(-depth) * emission * absorbed * ds;

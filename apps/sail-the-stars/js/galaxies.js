@@ -1,6 +1,7 @@
 import { DEGREES, directionFromEquatorial, fromHeliocentric, velocityFromHeliocentric } from './milky-way.js';
 import { bandFluxes, luminosityOf, OLD_BINS, YOUNG_BINS } from './population.js';
 import { CATALOGUE_GALAXIES } from './bright-galaxies.js';
+import { narrowestArmFeature, traceArmMap } from './galaxy-arms.js';
 import { M31_STAR_FORMING_REGIONS } from './m31-star-forming-regions.js';
 
 export const GALAXIES = [
@@ -118,6 +119,7 @@ const ARCSEC = DEGREES / 3600;
 const SPLAT_SIGMAS = 3;
 export const ARM_SHARPNESS = 4;
 export const CLUMP_CONTRAST = 1.4;
+export const DUST_LANE_INSET_SCALE_LENGTHS = 315 / 2600;
 const AVERAGING_SAMPLES = 720;
 const PROFILE_STEPS = 4000;
 const DUST_THICKNESS_SHARE = 95 / 300;
@@ -126,7 +128,6 @@ const SMOOTH_STRUCTURE = { turnsAgainstNormal: false, arms: { count: 0, pitchDeg
 
 const armWave = (phase) => (0.5 + 0.5 * Math.cos(phase)) ** ARM_SHARPNESS;
 export const ARM_WAVE_MEAN = Array.from({ length: AVERAGING_SAMPLES }, (_, i) => armWave((2 * Math.PI * i) / AVERAGING_SAMPLES)).reduce((sum, value) => sum + value, 0) / AVERAGING_SAMPLES;
-const armFactor = (phase, contrast) => 1 + contrast * (armWave(phase) / ARM_WAVE_MEAN - 1);
 
 const ARM_WIDTH_SHARE = 0.25;
 const armWidthAt = ({ count, pitchDegrees }, radius) => (count ? (ARM_WIDTH_SHARE * 2 * Math.PI * radius * Math.tan(pitchDegrees * DEGREES)) / count : Infinity);
@@ -206,6 +207,7 @@ function placeStructure(structure, { normal, scaleLength, scaleHeight, reach, di
   const densest = Math.max(...Array.from({ length: PROFILE_STEPS }, (_, i) => gasProfile((i + 0.5) * step)));
   const rings = structure.rings.map((ring) => placeRing(ring, diskAxes));
   const youngMap = structure.starFormingRegions ? placeYoungMap(structure.starFormingRegions, { axisU, axisV }, regionSetting) : null;
+  const armMap = structure.arms.style ? traceArmMap(structure.arms, { scaleLength, reach, seed: structure.arms.seed }) : null;
   return {
     axisU,
     axisV,
@@ -216,12 +218,13 @@ function placeStructure(structure, { normal, scaleLength, scaleHeight, reach, di
     armPhase: structure.arms.phaseDegrees * DEGREES,
     rings,
     youngMap,
+    armMap,
     smooth,
     youngPerGas: (1 - (youngMap?.share ?? 0)) / areaIntegral(gasProfile, reach),
     dustPerGas: structure.dustFaceOnMagnitudes / densest,
     dustScaleHeight: DUST_THICKNESS_SHARE * scaleHeight,
     oldClumpContrast: structure === SMOOTH_STRUCTURE ? CLUMP_CONTRAST : 0,
-    finestPc: Math.min(armWidthAt(structure.arms, scaleLength), ...rings.map(({ width, splitHalfSpan }) => (splitHalfSpan ? width / 2 : width))),
+    finestPc: Math.min(armMap ? narrowestArmFeature(scaleLength) : armWidthAt(structure.arms, scaleLength), ...rings.map(({ width, splitHalfSpan }) => (splitHalfSpan ? width / 2 : width))),
   };
 }
 
@@ -385,21 +388,40 @@ function youngMapAt({ youngMap, axisU, axisV }, inPlane) {
   return unit * (lower * (1 - fy) + upper * fy);
 }
 
-const armPhaseAt = ({ scaleLength, layout }, radius, azimuth) =>
-  layout.armCount * (azimuth + layout.windingPerLog * Math.log(Math.max(radius, 1) / scaleLength) - layout.armPhase);
+function armMapAt({ reach, size, pixelPc, values }, u, v) {
+  const x = (u + reach) / pixelPc - 0.5;
+  const y = (v + reach) / pixelPc - 0.5;
+  const left = Math.floor(x);
+  const bottom = Math.floor(y);
+  if (left < 0 || bottom < 0 || left + 1 >= size || bottom + 1 >= size) return [1, 1];
+  const [fx, fy] = [x - left, y - bottom];
+  const at = (column, row, channel) => values[2 * (row * size + column) + channel];
+  return [0, 1].map((channel) => {
+    const lower = at(left, bottom, channel) * (1 - fx) + at(left + 1, bottom, channel) * fx;
+    const upper = at(left, bottom + 1, channel) * (1 - fx) + at(left + 1, bottom + 1, channel) * fx;
+    return lower * (1 - fy) + upper * fy;
+  });
+}
 
-const azimuthIn = (layout, offset) => Math.atan2(dot(offset, layout.axisV), dot(offset, layout.axisU));
+function armSwingsAt({ scaleLength, layout }, offset, radius) {
+  const u = dot(offset, layout.axisU);
+  const v = dot(offset, layout.axisV);
+  if (layout.armMap) return armMapAt(layout.armMap, u, v).map((value) => value - 1);
+  const phase = layout.armCount * (Math.atan2(v, u) + layout.windingPerLog * Math.log(Math.max(radius, 1) / scaleLength) - layout.armPhase);
+  const swing = armWave(phase) / ARM_WAVE_MEAN - 1;
+  return [swing, swing];
+}
 
-function gasAt(galaxy, inPlane, radius, azimuth) {
+function gasAt(galaxy, inPlane, radius) {
   const { scaleLength, layout } = galaxy;
   const profile = layout.smooth * Math.exp(-radius / scaleLength) + layout.rings.reduce((sum, ring) => sum + ringGasAt(ring, inPlane), 0);
-  return profile * armFactor(armPhaseAt(galaxy, radius, azimuth), layout.armContrast);
+  return profile * (1 + layout.armContrast * armSwingsAt(galaxy, inPlane, radius)[0]);
 }
 
 export function oldGalaxyDensity(galaxy, point) {
   const { offset, height, radius } = galaxyFrame(galaxy, point);
   const { layout } = galaxy;
-  const armed = layout.oldArmContrast ? armFactor(armPhaseAt(galaxy, radius, azimuthIn(layout, offset)), layout.oldArmContrast) : 1;
+  const armed = layout.oldArmContrast ? 1 + layout.oldArmContrast * armSwingsAt(galaxy, offset, radius)[1] : 1;
   const disk = (1 - galaxy.youngShare) * galaxy.diskLight * exponentialDisk(radius, height, galaxy.scaleLength, galaxy.scaleHeight) * armed;
   return (disk + centreLightAt(galaxy, offset, height, radius)) / OLD_LOCAL_LIGHT;
 }
@@ -415,8 +437,7 @@ export function youngGalaxyDensity(galaxy, point) {
   const { offset, height, radius } = galaxyFrame(galaxy, point);
   const vertical = Math.exp(-Math.abs(height) / galaxy.youngScaleHeight) / (2 * galaxy.youngScaleHeight);
   if (vertical * galaxy.layout.youngPerGas * galaxy.youngShare * galaxy.diskLight < YOUNG_LOCAL_LIGHT * NEGLIGIBLE_DENSITY) return 0;
-  const azimuth = azimuthIn(galaxy.layout, offset);
   const inPlane = offset.map((value, axis) => value - galaxy.normal[axis] * height);
-  const surface = gasAt(galaxy, inPlane, radius, azimuth) * galaxy.layout.youngPerGas + youngMapAt(galaxy.layout, inPlane);
+  const surface = gasAt(galaxy, inPlane, radius) * galaxy.layout.youngPerGas + youngMapAt(galaxy.layout, inPlane);
   return (galaxy.youngShare * galaxy.diskLight * surface * vertical) / YOUNG_LOCAL_LIGHT;
 }

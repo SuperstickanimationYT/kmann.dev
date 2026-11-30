@@ -79,8 +79,8 @@ const BRIGHT_GALAXIES = [
   { leda: 'NGC6744', label: 'Caldwell 101', kind: 'spiral', arms: 2, armStyle: 'M' },
 ];
 
-const ARM_CONTRAST_BY_STYLE = { G: 0.7, M: 0.5, F: 0.25 };
-const OLD_STAR_ARM_CONTRAST_BY_STYLE = { G: 0.4, M: 0.25, F: 0.1 };
+const ARM_CONTRAST_BY_STYLE = { G: 1, M: 0.9, F: 0.8 };
+const OLD_STAR_ARM_CONTRAST_BY_STYLE = { G: 0.7, M: 0.45, F: 0.2 };
 const UNKNOWN_ARM_STYLE = 'M';
 const ISOPHOTAL_RADIUS_IN_SCALE_LENGTHS = 3.1;
 const BULGE_RADIUS_PER_SCALE_LENGTH = 0.22;
@@ -167,7 +167,7 @@ function structureFor(entry, row, scaleLength, random) {
   return {
     turnsAgainstNormal: random.next() < 0.5,
     arms: entry.kind === 'spiral'
-      ? { count: entry.arms, pitchDegrees: armPitchDegrees(hubbleStage), contrast: ARM_CONTRAST_BY_STYLE[style], oldStarContrast: OLD_STAR_ARM_CONTRAST_BY_STYLE[style], phaseDegrees: random.between(0, FULL_TURN_DEGREES) }
+      ? { count: entry.arms, pitchDegrees: armPitchDegrees(hubbleStage), contrast: ARM_CONTRAST_BY_STYLE[style], oldStarContrast: OLD_STAR_ARM_CONTRAST_BY_STYLE[style], phaseDegrees: random.between(0, FULL_TURN_DEGREES), style, seed: seedFrom(`${entry.leda} arms`) }
       : { count: 0, pitchDegrees: 90, contrast: 0, phaseDegrees: 0 },
     rings,
     smoothShareOfMainRing: SMOOTH_SHARE_OF_MAIN_RING,
