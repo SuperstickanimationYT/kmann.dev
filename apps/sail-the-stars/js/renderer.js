@@ -337,6 +337,7 @@ function groundUniforms(ground, shown) {
     uGroundSunset: air.sunset,
     uGroundOvercast: air.overcast ?? 0,
     uGroundRoughness: ground.settings.roughness,
+    uGroundCraters: ground.settings.craters ?? 0,
     uGroundMeridian: ground.body.meridian,
     uGroundCameraUp: ground.frame.up,
     uGroundCameraUv: mapCoordinates(ground.frame.up),
@@ -504,7 +505,7 @@ function bodyArrays(shown, mapRelief, giants) {
       arrays.uBodyEclipser.set([...eclipserKm.map((value) => value / body.radiusKm), ((reddens ? REDDENING_ECLIPSER_SIGN : 1) * radiusKm) / body.radiusKm], (i * ECLIPSERS_PER_BODY + k) * 4));
     arrays.uBodyNorth.set(body.north, i * 3);
     arrays.uBodyFlattening[i] = body.flattening ?? 0;
-    arrays.uBodySurface.set([body.invented?.wet ? 1 : 0, body.invented?.openSea ?? 0, body.thickAir?.dayKelvin ?? 0], i * 3);
+    arrays.uBodySurface.set([body.invented?.wet ? 1 : 0, body.invented?.openSea ?? (mapped ? body.ground?.craters ?? 0 : 0), body.thickAir?.dayKelvin ?? 0], i * 3);
     arrays.uBodyNarrowing.set([...narrowAxis(body).map((value) => value * Math.sqrt(1 / (1 - (body.narrowing ?? 0)) - 1)), longestRadiusKm(body) / body.radiusKm], i * 4);
     arrays.uBodyMeridian.set(body.cloudMeridian || body.meridian, i * 3);
     arrays.uBodyLook.set([...body.tint.map((value) => (star ? value * SUN_DISK_GLOW : value)), body.invented ? INVENTED_ROCKY_CODE : BODY_KIND_CODES[body.kind]], i * 4);

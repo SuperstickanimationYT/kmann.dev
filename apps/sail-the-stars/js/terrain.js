@@ -2,9 +2,13 @@ import { carvedHeight, riverAt, riversNear } from './rivers.js';
 
 export const ANCHOR_METRES = 32768;
 export const GROUND_OCTAVES = 15;
-export const CRATER_FIRST_OCTAVE = 2;
+export const CRATER_FIRST_OCTAVE = 0;
 export const CRATER_LAST_OCTAVE = 10;
 export const CRATER_CHANCE = 0.35;
+export const CRATER_SHAPE = { centreMargin: 0.3, centreSpread: 0.4, smallestRadius: 0.06, radiusSpread: 0.14, rimHeight: 0.35, rimWidth: 0.22, depthPerRadius: 0.2 };
+export const CRATER_SALTS = { chance: 100, x: 200, y: 300, z: 400, radius: 500 };
+export const CRATER_GENERATIONS = { count: 3, salt: 1000, depthKept: 0.55 };
+export const NOISE_TRADED_FOR_CRATERS = 0.6;
 export const COAST_DROP_METRES = 300;
 export const COAST_ROUGHNESS = 1.2;
 export const COAST_OCTAVES = 8;
@@ -29,8 +33,8 @@ export function lattice(x, y, z, seed) {
 
 const smooth = (f) => f * f * (3 - 2 * f);
 const quintic = (f) => f * f * f * (f * (f * 6 - 15) + 10);
-const LATTICE_SHIFT_STEPS = [0.618034, 0.414214, 0.732051];
-const SHIFTS = Array.from({ length: 1024 }, (_, seed) => LATTICE_SHIFT_STEPS.map((step) => ((seed + 1) * step) % 1));
+export const CRATER_CELL_SHIFT_STEPS = [0.618034, 0.414214, 0.732051];
+const SHIFTS = Array.from({ length: 1024 }, (_, seed) => CRATER_CELL_SHIFT_STEPS.map((step) => ((seed + 1) * step) % 1));
 const mix = (a, b, t) => a + (b - a) * t;
 
 function octaveCells(anchor, octave) {
@@ -63,7 +67,7 @@ export function groundNoise(anchor, offset, octave, seed) {
   return octaveNoise(octaveCells(anchor, octave), offset, ANCHOR_METRES / (2 << octave), seed);
 }
 
-function craterDepth(cells, offset, cell, octave) {
+function craterDepth(cells, offset, cell, octave, salt) {
   const shift = SHIFTS[octave];
   const sx = offset[0] / cell + shift[0];
   const sy = offset[1] / cell + shift[1];
@@ -74,28 +78,38 @@ function craterDepth(cells, offset, cell, octave) {
   const x = cells[0] + wx;
   const y = cells[1] + wy;
   const z = cells[2] + wz;
-  if (lattice(x, y, z, 100 + octave) > CRATER_CHANCE) return 0;
-  const cx = wx + 0.3 + 0.4 * lattice(x, y, z, 200 + octave);
-  const cy = wy + 0.3 + 0.4 * lattice(x, y, z, 300 + octave);
-  const cz = wz + 0.3 + 0.4 * lattice(x, y, z, 400 + octave);
-  const radius = 0.06 + 0.14 * lattice(x, y, z, 500 + octave);
+  if (lattice(x, y, z, CRATER_SALTS.chance + salt) > CRATER_CHANCE) return 0;
+  const { centreMargin, centreSpread, smallestRadius, radiusSpread, rimHeight, rimWidth, depthPerRadius } = CRATER_SHAPE;
+  const cx = wx + centreMargin + centreSpread * lattice(x, y, z, CRATER_SALTS.x + salt);
+  const cy = wy + centreMargin + centreSpread * lattice(x, y, z, CRATER_SALTS.y + salt);
+  const cz = wz + centreMargin + centreSpread * lattice(x, y, z, CRATER_SALTS.z + salt);
+  const radius = smallestRadius + radiusSpread * lattice(x, y, z, CRATER_SALTS.radius + salt);
   const distance = Math.sqrt((sx - cx) ** 2 + (sy - cy) ** 2 + (sz - cz) ** 2) / radius;
   const bowl = distance < 1 ? distance * distance - 1 : 0;
-  const rim = 0.35 * Math.exp(-(((distance - 1) / 0.22) ** 2));
-  return 0.2 * radius * cell * (bowl + rim);
+  const rim = rimHeight * Math.exp(-(((distance - 1) / rimWidth) ** 2));
+  return depthPerRadius * radius * cell * (bowl + rim);
+}
+
+function cratersDepth(cells, offset, cell, octave) {
+  let depth = 0;
+  for (let generation = 0; generation < CRATER_GENERATIONS.count; generation++) {
+    depth += CRATER_GENERATIONS.depthKept ** generation * craterDepth(cells, offset, cell, octave, octave + CRATER_GENERATIONS.salt * generation);
+  }
+  return depth;
 }
 
 const octaveFade = (cell, footprint) => Math.min(1, Math.max(0, Math.log2(cell / footprint) - 1));
 
 export function groundDetailMetres(anchor, offset, footprint, roughness, craters) {
+  const noiseRoughness = roughness * (1 - NOISE_TRADED_FOR_CRATERS * craters);
   let height = 0;
   for (let octave = 0; octave < GROUND_OCTAVES; octave++) {
     const cell = ANCHOR_METRES / (2 << octave);
     const fade = octaveFade(cell, footprint);
     if (fade <= 0) break;
     const cells = octaveCells(anchor, octave);
-    height += fade * roughness * cell * (octaveNoise(cells, offset, cell, octave) - 0.5);
-    if (craters > 0 && octave >= CRATER_FIRST_OCTAVE && octave <= CRATER_LAST_OCTAVE) height += fade * craters * craterDepth(cells, offset, cell, octave);
+    height += fade * noiseRoughness * cell * (octaveNoise(cells, offset, cell, octave) - 0.5);
+    if (craters > 0 && octave >= CRATER_FIRST_OCTAVE && octave <= CRATER_LAST_OCTAVE) height += fade * craters * cratersDepth(cells, offset, cell, octave);
   }
   return height;
 }
@@ -130,6 +144,25 @@ export function sampleMap(map, [u, v]) {
   return mix(mix(at(x0, y0), at(x0 + 1, y0), tx), mix(at(x0, y0 + 1), at(x0 + 1, y0 + 1), tx), ty);
 }
 
+const cubicBSplineWeights = (t) => [(1 - t) ** 3 / 6, (3 * t ** 3 - 6 * t * t + 4) / 6, (-3 * t ** 3 + 3 * t * t + 3 * t + 1) / 6, t ** 3 / 6];
+
+export function sampleMapSmoothly(map, [u, v]) {
+  const fx = u * map.width - 0.5;
+  const fy = v * map.height - 0.5;
+  const x0 = Math.floor(fx);
+  const y0 = Math.floor(fy);
+  const across = cubicBSplineWeights(fx - x0);
+  const down = cubicBSplineWeights(fy - y0);
+  const column = (x) => ((x % map.width) + map.width) % map.width;
+  const row = (y) => Math.min(map.height - 1, Math.max(0, y));
+  let total = 0;
+  for (let j = 0; j < 4; j++) {
+    const start = row(y0 + j - 1) * map.width;
+    for (let i = 0; i < 4; i++) total += down[j] * across[i] * map.values[start + column(x0 + i - 1)];
+  }
+  return total / 255;
+}
+
 export function landShare(land, uv, anchor, offset, footprint, edgeWidth = SHARPEST_COAST) {
   const alpha = sampleMap(land, uv);
   const nearCoast = 4 * alpha * (1 - alpha);
@@ -149,7 +182,7 @@ function riversideTexture(anchor, offset, footprint) {
 
 export function groundHeightMetres(ground, up, anchor, offset, footprint, near = null) {
   const uv = mapCoordinates(up);
-  const mapped = (ground.lowKm + sampleMap(ground.heights, uv) * ground.rangeKm) * 1000;
+  const mapped = (ground.lowKm + sampleMapSmoothly(ground.heights, uv) * ground.rangeKm) * 1000;
   const land = ground.land ? landShare(ground.land, uv, anchor, offset, footprint) : 1;
   const detail = groundDetailMetres(anchor, offset, footprint, ground.roughness, ground.craters);
   const coast = ground.land ? (land - 0.5) * COAST_DROP_METRES : 0;
