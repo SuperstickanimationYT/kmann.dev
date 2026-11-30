@@ -20,6 +20,7 @@ const SECONDS_PER_KEYFRAME = 10;
 const GROWTH_PER_KEYFRAME = 0.012;
 const GROWTH_SPAN = 0.4;
 const NOT_PAINTED = -1;
+const CHECKED_LEVELS = [0, 3];
 
 const UNPAINTED_GIANT = { now: NOT_PAINTED, next: NOT_PAINTED };
 
@@ -50,6 +51,8 @@ export function createGiantPainter(gl, emptyVao) {
   let resources = null;
   let job = null;
   let evolving = null;
+  let facesTrusted = false;
+  let facesBroken = false;
 
   function prepare() {
     resources ??= {
@@ -99,6 +102,23 @@ export function createGiantPainter(gl, emptyVao) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
+  function readsBackColour(layer, level) {
+    const size = GIANT_FACE_SIZE >> level;
+    const texel = new Uint8Array(4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, resources.framebuffer);
+    gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, resources.faces, level, layer);
+    const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    if (complete) gl.readPixels(size >> 1, size >> 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, texel);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return complete && texel[0] + texel[1] + texel[2] > 0;
+  }
+
+  function checkFace(layer) {
+    if (facesTrusted) return;
+    if (CHECKED_LEVELS.every((level) => readsBackColour(layer, level))) facesTrusted = true;
+    else facesBroken = true;
+  }
+
   function paintStrip() {
     const face = Math.floor(job.strip / STRIPS_PER_FACE);
     const layer = job.slot * FACES + face;
@@ -112,7 +132,10 @@ export function createGiantPainter(gl, emptyVao) {
     gl.disable(gl.SCISSOR_TEST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     job.strip++;
-    if (job.strip % STRIPS_PER_FACE === 0) shrinkFace(layer);
+    if (job.strip % STRIPS_PER_FACE === 0) {
+      shrinkFace(layer);
+      checkFace(layer);
+    }
     return job.strip === STRIPS;
   }
 
@@ -173,7 +196,7 @@ export function createGiantPainter(gl, emptyVao) {
     const largest = giants.reduce((best, entry) => (!best || pixelsAcross(entry, pixelAngle) > pixelsAcross(best, pixelAngle) ? entry : best), null);
     const pixels = largest ? pixelsAcross(largest, pixelAngle) : 0;
     if (giants.length) meetGiants(giants);
-    if (pixels < SMALLEST_PAINTED_PIXELS || !prepare()) return;
+    if (facesBroken || pixels < SMALLEST_PAINTED_PIXELS || !prepare()) return;
     if (pixels > SMALLEST_EVOLVING_PIXELS) {
       const { name } = largest.body;
       if (evolving && evolving.name !== name) stopEvolving();
@@ -184,14 +207,16 @@ export function createGiantPainter(gl, emptyVao) {
     if (!job) return;
     const strips = job.evolves ? STRIPS_PER_FRAME_EVOLVING : STRIPS_PER_FRAME_UNSEEN;
     for (let k = 0; k < strips; k++) {
-      if (!paintStrip()) continue;
+      const finished = paintStrip();
+      if (facesBroken) return;
+      if (!finished) continue;
       finishJob();
       return;
     }
   }
 
   function facesOf(name) {
-    if (!paintedSlots.has(name)) return UNPAINTED_GIANT;
+    if (facesBroken || !paintedSlots.has(name)) return UNPAINTED_GIANT;
     const next = evolving?.name === name && evolving.next !== null ? evolving.next * FACES : NOT_PAINTED;
     return { now: paintedSlots.get(name) * FACES, next };
   }
