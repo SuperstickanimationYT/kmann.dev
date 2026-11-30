@@ -66,7 +66,8 @@ function skyName(star) {
 const simulatedName = (star) => simulatedStarName(MILKY_WAY_TAG, seedOf(star));
 
 const nameOf = (star) => star.host ?? star.name ?? (star.kind === KIND.field ? simulatedName(star) : skyName(star));
-const drawnFor = (star) => ({ seed: seedOf(star), companionAu: companionAu(star) });
+const SIMULATED_KINDS = [KIND.field, KIND.galaxy];
+const drawnFor = (star) => ({ seed: seedOf(star), companionAu: companionAu(star), simulated: SIMULATED_KINDS.includes(star.kind) });
 
 export const civilizedPlanet = (system) => system.planets.find(({ civilization }) => civilization);
 const hasCivilization = (star) => {

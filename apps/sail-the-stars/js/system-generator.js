@@ -277,9 +277,9 @@ const equilibriumKelvin = (star, a) => (EARTH_KELVIN * star.luminosity ** 0.25) 
 const withGiantBody = (giant, star, random) =>
   ({ ...giant, tilt: rayleigh(random, 3), earthRadii: giantRadius(giant.earthMasses, equilibriumKelvin(star, giant.a), random) });
 
-const survives = (planet, star) => {
-  const nearest = Math.max((CLEAR_OF_STAR_RADII * star.radius) / 215, star.evolved ? EVOLVED_CLEARS_AU : 0);
-  return planet.a * (1 - planet.e) > nearest && planet.a * (1 + planet.e) < star.companionAu * BINARY_STABLE_SHARE;
+const survives = (planet, star, { innermostAu = 0, outermostAu = Infinity }) => {
+  const nearest = Math.max((CLEAR_OF_STAR_RADII * star.radius) / 215, star.evolved ? EVOLVED_CLEARS_AU : 0, innermostAu);
+  return planet.a * (1 - planet.e) > nearest && planet.a * (1 + planet.e) < Math.min(outermostAu, star.companionAu * BINARY_STABLE_SHARE);
 };
 
 function described(planet, k, star, plane, random) {
@@ -304,13 +304,13 @@ function described(planet, k, star, plane, random) {
 }
 
 const FEWEST_SPREADS_BELOW_MEAN = 3.25;
-const drawnMetallicity = (random, mean = METALLICITY.mean) =>
+export const drawnMetallicity = (random, mean = METALLICITY.mean) =>
   clamp(mean + METALLICITY.spread * random.normal(), Math.min(-0.7, mean - FEWEST_SPREADS_BELOW_MEAN * METALLICITY.spread), 0.5);
 
-export function generatePlanets(properties, random, companionAu = Infinity) {
-  const star = { ...properties, companionAu, metallicity: drawnMetallicity(random, properties.meanMetallicity) };
+export function generatePlanets(properties, random, companionAu = Infinity, stableZone = {}) {
+  const star = { ...properties, companionAu, metallicity: properties.metallicity ?? drawnMetallicity(random, properties.meanMetallicity) };
   if (star.mass > MOST_MASSIVE_HOST) return [];
-  return formPlanets(star, random, (planet) => survives(planet, star), (planet) => planet);
+  return formPlanets(star, random, (planet) => survives(planet, star, stableZone), (planet) => planet);
 }
 
 const SOLAR_RADII_PER_AU = 215.03;
