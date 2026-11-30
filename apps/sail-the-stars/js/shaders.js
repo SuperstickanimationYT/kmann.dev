@@ -5,7 +5,7 @@ import { GIANT_FACE_OVERSCAN, GIANT_FACE_SIZE } from './giant-shader.js';
 import { SHADOW_MAP_SIZE } from './ground-patches.js';
 import { PHOTO_DEPTH_MAGNITUDES } from './stars.js';
 import { SMALLEST_ROCK_PIXELS } from './surface-scatter.js';
-import { ANCHOR_METRES, COAST_ROUGHNESS, GROUND_OCTAVES } from './terrain.js';
+import { ANCHOR_METRES, COAST_ROUGHNESS, CRATER_CELL_SHIFT_STEPS, CRATER_CHANCE, CRATER_FIRST_OCTAVE, CRATER_GENERATIONS, CRATER_LAST_OCTAVE, CRATER_SALTS, CRATER_SHAPE, GROUND_OCTAVES, NOISE_TRADED_FOR_CRATERS } from './terrain.js';
 
 export const LAYERS_PER_MAP = 3;
 export const MAX_NEBULAE = 64;
@@ -1137,6 +1137,69 @@ float detailNoise(vec3 p, float octaves) {
     amplitude *= DETAIL_PERSISTENCE;
   }
   return total;
+}
+
+const float CELL_CRATER_CHANCE = ${CRATER_CHANCE};
+const float CELL_CRATER_CENTRE_MARGIN = ${CRATER_SHAPE.centreMargin};
+const float CELL_CRATER_CENTRE_SPREAD = ${CRATER_SHAPE.centreSpread};
+const float CELL_CRATER_SMALLEST_RADIUS = ${CRATER_SHAPE.smallestRadius};
+const float CELL_CRATER_RADIUS_SPREAD = ${CRATER_SHAPE.radiusSpread};
+const float CELL_CRATER_RIM_HEIGHT = ${CRATER_SHAPE.rimHeight};
+const float CELL_CRATER_RIM_WIDTH = ${CRATER_SHAPE.rimWidth};
+const float CELL_CRATER_DEPTH_PER_RADIUS = ${CRATER_SHAPE.depthPerRadius};
+const int CELL_CRATER_GENERATIONS = ${CRATER_GENERATIONS.count};
+const int CELL_CRATER_GENERATION_SALT = ${CRATER_GENERATIONS.salt};
+const float CELL_CRATER_DEPTH_KEPT_PER_GENERATION = ${CRATER_GENERATIONS.depthKept};
+const int GROUND_CRATER_FIRST_OCTAVE = ${CRATER_FIRST_OCTAVE};
+const int GROUND_CRATER_LAST_OCTAVE = ${CRATER_LAST_OCTAVE};
+const float NOISE_TRADED_FOR_CRATERS = ${NOISE_TRADED_FOR_CRATERS};
+const float FAR_CRATER_COARSEST_TEXELS = 4.0;
+const int FAR_CRATER_OCTAVES = 10;
+const float FAR_CRATER_OCTAVES_TOO_SMALL = 3.0;
+const float FRESH_CRATER_SHARE = 0.2;
+const float FRESH_CRATER_LIGHT = 0.15;
+const vec3 CRATER_CELL_SHIFT_STEPS = vec3(${CRATER_CELL_SHIFT_STEPS.join(', ')});
+
+float craterLattice(ivec3 cell, int salt) {
+  uvec3 u = uvec3(cell);
+  return float(hashUint((u.x * 73856093u) ^ (u.y * 19349663u) ^ (u.z * 83492791u) ^ (uint(salt) * 2654435761u))) / 4294967295.0;
+}
+
+float craterProfileSlope(float reach) {
+  float bowl = reach < 1.0 ? 2.0 * reach : 0.0;
+  float fromRim = (reach - 1.0) / CELL_CRATER_RIM_WIDTH;
+  float rim = -2.0 * CELL_CRATER_RIM_HEIGHT * fromRim / CELL_CRATER_RIM_WIDTH * exp(-fromRim * fromRim);
+  return CELL_CRATER_DEPTH_PER_RADIUS * (bowl + rim);
+}
+
+vec4 cellCraters(ivec3 id, vec3 corner, vec3 inCells, int octave) {
+  vec3 slope = vec3(0.0);
+  float light = 0.0;
+  for (int generation = 0; generation < CELL_CRATER_GENERATIONS; generation++) {
+    int salt = octave + CELL_CRATER_GENERATION_SALT * generation;
+    if (craterLattice(id, ${CRATER_SALTS.chance} + salt) > CELL_CRATER_CHANCE) continue;
+    vec3 centre = corner + CELL_CRATER_CENTRE_MARGIN + CELL_CRATER_CENTRE_SPREAD * vec3(craterLattice(id, ${CRATER_SALTS.x} + salt), craterLattice(id, ${CRATER_SALTS.y} + salt), craterLattice(id, ${CRATER_SALTS.z} + salt));
+    float radius = CELL_CRATER_SMALLEST_RADIUS + CELL_CRATER_RADIUS_SPREAD * craterLattice(id, ${CRATER_SALTS.radius} + salt);
+    vec3 off = inCells - centre;
+    float reach = length(off) / radius;
+    slope += pow(CELL_CRATER_DEPTH_KEPT_PER_GENERATION, float(generation)) * craterProfileSlope(reach) * off / max(length(off), 1e-6);
+    if (generation == 0 && craterLattice(id, ${CRATER_SALTS.radius} + 100 + octave) < FRESH_CRATER_SHARE) light += FRESH_CRATER_LIGHT * (1.0 - smoothstep(0.8, 2.5, reach));
+  }
+  return vec4(slope, light);
+}
+
+vec4 farCraters(vec3 inTexels, float footprintTexels) {
+  vec4 cratered = vec4(0.0);
+  float cell = FAR_CRATER_COARSEST_TEXELS;
+  for (int octave = 0; octave < FAR_CRATER_OCTAVES; octave++) {
+    float shown = clamp(log2(cell / footprintTexels) - FAR_CRATER_OCTAVES_TOO_SMALL, 0.0, 1.0);
+    if (shown <= 0.0) break;
+    vec3 inCells = inTexels / cell;
+    vec3 corner = floor(inCells);
+    cratered += shown * cellCraters(ivec3(corner), corner, inCells, octave);
+    cell *= 0.5;
+  }
+  return cratered;
 }
 
 const float EDGE_OCTAVES = 7.0;
@@ -2272,14 +2335,22 @@ vec3 shadeBody(int i, vec3 direction, float hit, float radius) {
     vec3 eastward = normalize(frame.east - normal * dot(frame.east, normal));
     vec3 northward = cross(normal, eastward);
     shaded = normalize(normal - land * map.y * (eastSlope * eastward + northSlope * northward));
-    if (octaves > 0.0 && land > 0.0) {
+    float craterShare = uBodySurface[i].y;
+    float noiseShare = 1.0 - craterShare;
+    if (octaves > 0.0 && land > 0.0 && noiseShare > 0.0) {
       float probe = 0.35;
       float here = detailNoise(detailPoint, octaves);
       float towardEast = detailNoise(detailPoint + probe * bodyLocal(eastward, frame), octaves);
       float towardNorth = detailNoise(detailPoint + probe * bodyLocal(northward, frame), octaves);
-      float roughness = map.z * land;
+      float roughness = map.z * land * noiseShare;
       shaded = normalize(shaded - roughness * ((towardEast - here) * eastward + (towardNorth - here) * northward) / probe);
-      albedo *= 1.0 + land * DETAIL_ALBEDO * here;
+      albedo *= 1.0 + land * noiseShare * DETAIL_ALBEDO * here;
+    }
+    if (craterShare > 0.0 && land > 0.0) {
+      vec4 cratered = farCraters(detailPoint, footprint / mapTexel);
+      vec3 craterSlope = cratered.x * frame.meridian + cratered.y * frame.east + cratered.z * frame.north;
+      shaded = normalize(shaded - land * craterShare * (craterSlope - normal * dot(craterSlope, normal)));
+      albedo *= 1.0 + land * craterShare * cratered.w;
     }
   }
 #endif
@@ -2738,6 +2809,7 @@ uniform vec3 uGroundMeridian;
 uniform vec3 uGroundCameraUp;
 uniform vec2 uGroundCameraUv;
 uniform float uGroundRoughness;
+uniform float uGroundCraters;
 
 const float ANCHOR_METRES = ${ANCHOR_METRES}.0;
 const float WATER_FRESNEL_HEAD_ON = 0.02;
@@ -2831,6 +2903,13 @@ float octaveFade(float cell, float footprint) {
   return clamp(log2(cell / footprint) - 1.0, 0.0, 1.0);
 }
 
+vec3 groundCraterSlope(int octave, vec3 offset, float cell) {
+  if (uGroundCraters <= 0.0 || octave < GROUND_CRATER_FIRST_OCTAVE || octave > GROUND_CRATER_LAST_OCTAVE) return vec3(0.0);
+  vec3 inCells = offset / cell + fract(float(octave + 1) * CRATER_CELL_SHIFT_STEPS);
+  vec3 corner = floor(inCells);
+  return uGroundCraters * cellCraters(octaveCells(octave) + ivec3(corner), corner, inCells, octave).xyz;
+}
+
 vec3 slopeFinerThanMesh(vec3 offset, float footprint, float meshSpacing) {
   vec3 slope = vec3(0.0);
   int coarsestMissing = max(0, int(floor(log2(ANCHOR_METRES / (4.0 * meshSpacing)))));
@@ -2838,7 +2917,8 @@ vec3 slopeFinerThanMesh(vec3 offset, float footprint, float meshSpacing) {
   for (int octave = coarsestMissing; octave <= finestSeen; octave++) {
     float cell = ANCHOR_METRES / float(2 << octave);
     float finer = octaveFade(cell, footprint) - octaveFade(cell, meshSpacing);
-    slope += max(finer, 0.0) * uGroundRoughness * cell * groundDetail(octave, offset, cell, octave).xyz;
+    float noiseRoughness = uGroundRoughness * (1.0 - NOISE_TRADED_FOR_CRATERS * uGroundCraters);
+    slope += max(finer, 0.0) * (noiseRoughness * cell * groundDetail(octave, offset, cell, octave).xyz + groundCraterSlope(octave, offset, cell));
   }
   return slope;
 }
