@@ -1,5 +1,5 @@
 import { DEGREES, directionFromEquatorial, fromHeliocentric, velocityFromHeliocentric } from './milky-way.js';
-import { bandFluxes, luminosityOf, OLD_BINS, YOUNG_BINS } from './population.js';
+import { BULGE_BINS, bandFluxes, GAS_SHARE_OF_YOUNG_LIGHT, IONIZED_GAS_COLOUR, luminosityOf, OLD_BINS, YOUNG_BINS } from './population.js';
 import { CATALOGUE_GALAXIES } from './bright-galaxies.js';
 import { narrowestArmFeature, traceArmMap } from './galaxy-arms.js';
 import { M31_STAR_FORMING_REGIONS } from './m31-star-forming-regions.js';
@@ -305,6 +305,19 @@ function placeCentre(galaxy, sightline, skyNormal, centreLight) {
   };
 }
 
+const colourOf = (bins) => {
+  const total = [0, 1, 2].map((band) => bins.reduce((sum, bin) => sum + bin.light[band], 0));
+  return total.map((value) => value / total[1]);
+};
+const OLD_COLOUR = colourOf(OLD_BINS);
+const YOUNG_WITH_GAS_COLOUR = colourOf(YOUNG_BINS).map((value, band) => value + GAS_SHARE_OF_YOUNG_LIGHT * IONIZED_GAS_COLOUR[band]);
+const BULGE_COLOUR = colourOf(BULGE_BINS);
+
+function colourBalance(measured, { oldLight, youngLight, centreLight }) {
+  const modelled = [0, 1, 2].map((band) => oldLight * OLD_COLOUR[band] + youngLight * YOUNG_WITH_GAS_COLOUR[band] + centreLight * BULGE_COLOUR[band]);
+  return measured.map((value, band) => (value * modelled[1]) / modelled[band]);
+}
+
 export function placeGalaxies(galaxies) {
   return galaxies.map((galaxy) => {
     const sightline = directionFromEquatorial(galaxy.ra, galaxy.dec);
@@ -313,6 +326,8 @@ export function placeGalaxies(galaxies) {
     const reach = Math.max(DISK_EXTENT_SCALE_LENGTHS * galaxy.scaleLength, BULGE_EXTENT_EFFECTIVE_RADII * galaxy.bulge.effectiveRadius);
     const skyNormal = diskNormal(sightline, galaxy.inclination, galaxy.positionAngle);
     const normal = velocityFromHeliocentric(skyNormal);
+    const youngShare = youngShareOfDisk(galaxy.solarMassesPerYear, diskLight);
+    const tint = bandFluxes(galaxy.colour);
     return {
       ...galaxy,
       centre: fromHeliocentric(sightline.map((s) => s * galaxy.kpc * 1000)),
@@ -329,10 +344,11 @@ export function placeGalaxies(galaxies) {
       diskLight,
       centrePlan: placeCentre(galaxy, sightline, skyNormal, luminosity * (1 - galaxy.diskShare)),
       centreExtent: BULGE_EXTENT_EFFECTIVE_RADII * galaxy.bulge.effectiveRadius * (1 - galaxy.bulge.flattening),
-      youngShare: youngShareOfDisk(galaxy.solarMassesPerYear, diskLight),
+      youngShare,
       youngScaleHeight: YOUNG_THICKNESS_SHARE * galaxy.scaleHeight,
       reach,
-      tint: bandFluxes(galaxy.colour),
+      tint,
+      balance: colourBalance(tint, { oldLight: diskLight * (1 - youngShare), youngLight: diskLight * youngShare, centreLight: luminosity - diskLight }),
     };
   });
 }

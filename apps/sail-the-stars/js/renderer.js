@@ -5,7 +5,7 @@ import {
   ARMED_NORMAL, BAR_ANGLE, BAR_ANGULAR_SPEED, DISK, DUST_AT_SUN, LY_PER_PC, MAP_HALF_WIDTH, MAP_SIZE, PC_PER_YEAR_PER_KM_S,
   positionSeenAt, starYears, SUN_RADIUS,
 } from './milky-way.js';
-import { ARMED_BINS, BULGE_BINS, luminosityOf, SMOOTH_OLD_BINS, WHITE_BALANCE, YOUNG_BINS } from './population.js';
+import { ARMED_BINS, BULGE_BINS, GAS_SHARE_OF_YOUNG_LIGHT, IONIZED_GAS_COLOUR, luminosityOf, SMOOTH_OLD_BINS, WHITE_BALANCE, YOUNG_BINS } from './population.js';
 import { MAX_RINGS, YOUNG_MAP_SIZE } from './galaxies.js';
 import { ARM_MAP_SIZE } from './galaxy-arms.js';
 import { createRandom } from './random.js';
@@ -36,8 +36,6 @@ import { lattice, mapCoordinates, PATCH_FLOATS, patchIndices } from './terrain.j
 import { nebulaLight, nebulaRadius, STAR_FLOATS } from './stars.js';
 
 const NANOMAGGIES_PER_LIGHT_AT_PC = 1.169e9;
-const GAS_COLOUR = [2.6, 1, 0.75];
-const GAS_SHARE = 0.15;
 const NOISE_SEED = 1;
 const SAMPLE_WIDTH = 256;
 const SAMPLE_HEIGHT = 192;
@@ -75,8 +73,8 @@ function modelUniforms() {
     uDustLaneInset: DISK.dustLaneInset,
     uDustLength: DISK.dustScaleLength,
     uDustHeight: DISK.dustScaleHeight,
-    uGasColour: GAS_COLOUR,
-    uGasPerYoung: GAS_SHARE * YOUNG_LOCAL_LIGHT,
+    uGasColour: IONIZED_GAS_COLOUR,
+    uGasPerYoung: GAS_SHARE_OF_YOUNG_LIGHT * YOUNG_LOCAL_LIGHT,
   };
 }
 
@@ -136,6 +134,7 @@ function writeGalaxies(tables, galaxies, camera) {
     row('galaxyBar').set([plan.barDensity, plan.barScale, layout.oldClumpContrast, layout.oldArmContrast], at);
     row('galaxyBarAlong').set([...plan.barAlong, 0], at);
     row('galaxyTint').set([...galaxy.tint, galaxy.luminosity], at);
+    row('galaxyBalance').set([...galaxy.balance, 0], at);
     row('galaxyAxisU').set([...layout.axisU, 0], at);
     row('galaxyAxisV').set([...layout.axisV, 0], at);
     row('galaxyArms').set([layout.armCount, layout.windingPerLog, layout.armContrast, layout.armPhase], at);
