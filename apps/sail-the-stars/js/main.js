@@ -52,7 +52,7 @@ import { drainageOf } from './river-ribbons.js';
 import { riversNear } from './rivers.js';
 import { cockpitUniforms, OVERSHOOT_LY, SHIP, throughWindow, viewBasis } from './ship.js';
 import { createStarGatherer } from './star-gatherer.js';
-import { fieldStarSeenAt, gatherStars, KIND, loadNearbyStars, placeNebulae, STAR_DISTANCE, STAR_FLOATS, starOffsetAt, starsOfBoth, starsWithin, SUN_ABSOLUTE } from './stars.js';
+import { fieldStarSeenAt, gatherStars, KIND, loadNearbyStars, PHOTO_DEPTH_MAGNITUDES, placeNebulae, STAR_DISTANCE, STAR_FLOATS, starOffsetAt, starsOfBoth, starsWithin, SUN_ABSOLUTE } from './stars.js';
 import { add, cross, dot, normalize, orthonormal, rotateAbout, rotateBasis, scale, subtract } from './vectors.js';
 import { otherEnd, spokenHost, throughThroat, travel } from './wormholes.js';
 
@@ -2525,7 +2525,8 @@ function nearestStarPc(stars) {
   return nearest;
 }
 
-const eyeGathering = (camera) => ({ camera, limit: EYE_LIMIT, budget: EYE_BUDGET, armMap, nebulae, galaxies, nearby });
+const deepestShown = () => EYE_LIMIT + (longExposureShown() ? PHOTO_DEPTH_MAGNITUDES : 0);
+const eyeGathering = (camera, deepest = EYE_LIMIT) => ({ camera, limit: EYE_LIMIT, deepest, budget: EYE_BUDGET, armMap, nebulae, galaxies, nearby });
 const gatherEyeStars = (camera) => gatherStars(eyeGathering(camera));
 const regatherDistancePc = () => Math.min(REGATHER_DISTANCE, Math.max(SHORTEST_REGATHER_DISTANCE, REGATHER_SHARE_OF_NEAREST_STAR * eyeNearestStarPc));
 
@@ -2559,7 +2560,8 @@ function refreshEyeStars(now) {
   if (!nearby.length || glide || starGatherer.busy) return;
   const drift = eyeAnchor ? Math.hypot(...subtract(subtract(game.camera, eyeAnchor), carriedSinceGather())) : Infinity;
   const aged = eyeStars && Math.abs(starYears() - eyeStars.years) > REGATHER_YEARS;
-  if (eyeStars && (now - eyeGatheredAt < REGATHER_INTERVAL || (!aged && drift < regatherDistancePc()))) return;
+  const redepth = eyeStars && eyeStars.deepest !== deepestShown();
+  if (eyeStars && (now - eyeGatheredAt < REGATHER_INTERVAL || (!aged && !redepth && drift < regatherDistancePc()))) return;
   eyeGatheredAt = now;
   const anchor = [...game.camera];
   if (!eyeStars || aged) {
@@ -2568,7 +2570,7 @@ function refreshEyeStars(now) {
   }
   const gatheredIn = { system, position: system.position };
   const shownBefore = starsShown;
-  starGatherer.gather(eyeGathering(anchor), (stars) => {
+  starGatherer.gather(eyeGathering(anchor, deepestShown()), (stars) => {
     if (glide || starsShown !== shownBefore || system !== gatheredIn.system) return;
     showGatheredStars({ anchor, stars });
     eyeGatheredIn = gatheredIn;
@@ -2817,7 +2819,7 @@ function nearestStarAt([x, y], reachPx) {
     if (!spot) continue;
     const distance = Math.hypot(...offset);
     if (game.mode.cockpit && !throughWindow(game.ship, scale(offset, 1 / distance))) continue;
-    if (eyeStars.precise[i * STAR_FLOATS + 3] + 5 * Math.log10(distance / 10) > EYE_LIMIT) continue;
+    if (eyeStars.precise[i * STAR_FLOATS + 3] + 5 * Math.log10(distance / 10) > deepestShown()) continue;
     const miss = Math.hypot(spot.x - x, spot.y - y);
     if (miss <= reachPx && (!nearest || miss < nearest.miss)) {
       nearest = { kind: eyeStars.kinds[i], key: eyeStars.keys[i], name: eyeStars.names[i], absolute: eyeStars.precise[i * STAR_FLOATS + 3], colour: eyeStars.precise[i * STAR_FLOATS + 4], distance, miss, offset };

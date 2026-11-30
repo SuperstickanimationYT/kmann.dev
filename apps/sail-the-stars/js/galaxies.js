@@ -393,6 +393,13 @@ export function oldGalaxyDensity(galaxy, point) {
   return (disk + centreLightAt(galaxy, offset, height, radius)) / OLD_LOCAL_LIGHT;
 }
 
+const SLAB_SAFETY = 1.01;
+
+export function youngSlabHalfHeight(galaxy) {
+  const thinnest = YOUNG_LOCAL_LIGHT * NEGLIGIBLE_DENSITY * 2 * galaxy.youngScaleHeight;
+  return SLAB_SAFETY * galaxy.youngScaleHeight * Math.max(0, Math.log((galaxy.layout.youngPerGas * galaxy.youngShare * galaxy.diskLight) / thinnest));
+}
+
 export function youngGalaxyDensity(galaxy, point) {
   const { offset, height, radius } = galaxyFrame(galaxy, point);
   const vertical = Math.exp(-Math.abs(height) / galaxy.youngScaleHeight) / (2 * galaxy.youngScaleHeight);
