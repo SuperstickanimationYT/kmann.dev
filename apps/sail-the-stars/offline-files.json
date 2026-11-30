@@ -1,5 +1,5 @@
 {
-  "bytes": 7824758,
+  "bytes": 7837101,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -92,6 +92,7 @@
     "js/model-builder.js",
     "js/modes.js",
     "js/motion-blur.js",
+    "js/multiple-stars.js",
     "js/music/drums.js",
     "js/music/instruments.js",
     "js/music/koto-garden.js",

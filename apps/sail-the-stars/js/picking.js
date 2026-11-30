@@ -77,7 +77,12 @@ function formatKm(km) {
 
 const GENERATED = 'procedurally generated';
 const ONLY_PLAUSIBLE = 'not real, only plausible and consistent with physics.';
-const notRealPlanets = ({ planets, madeUp }) => (madeUp && planets.length ? `The planets are ${ONLY_PLAUSIBLE}` : '');
+function notRealPlanets({ planets, madeUp, companions = [] }) {
+  const madeUpParts = [companions.length && (companions.length === 1 ? 'companion star' : 'companion stars'), planets.length && 'planets'].filter(Boolean);
+  if (!madeUp || !madeUpParts.length) return '';
+  const plural = madeUpParts.length > 1 || companions.length > 1 || (!companions.length && planets.length);
+  return `The ${madeUpParts.join(' and ')} ${plural ? 'are' : 'is'} ${ONLY_PLAUSIBLE}`;
+}
 const notRealPlanet = ({ madeUp, civilization, speculative }) => speculative ?? (madeUp ? `This planet is ${ONLY_PLAUSIBLE}${civilization && speculationShown() ? ' Its civilization is speculation.' : ''}` : '');
 
 const alongsideCatalogueName = (iauName, catalogueName, kind) => (iauName ? `${catalogueName} · ${kind}` : kind);
@@ -120,6 +125,9 @@ function starKind(pick) {
   return pick.key?.home ? `${STAR_KINDS[pick.kind]} in ${pick.key.home}` : STAR_KINDS[pick.kind];
 }
 
+const companionFacts = (companions) =>
+  companions.map(({ label, around, kelvin, orbit }) => [`Star ${label}`, `class ${spectralClass(kelvin)}, ${orbit.a.toPrecision(2)} AU from ${around}`]);
+
 function starFacts(pick) {
   const apparent = pick.absolute + 5 * Math.log10(pick.distance / 10);
   const kelvin = pick.hostData?.kelvin ?? temperatureFromColour(pick.colour);
@@ -133,6 +141,7 @@ function starFacts(pick) {
       ['Absolute magnitude', magnitude(pick.absolute)],
       ['Luminosity', formatLuminosity(pick.hostData ? totalLuminosity(pick.hostData) : visualLuminosity(pick.absolute))],
       ['Surface', `${Math.round(kelvin / 100) * 100} K, class ${spectralClass(kelvin)}`],
+      ...companionFacts(pick.hostData?.companions ?? []),
       ['Light left it', formatLightTravel(pick.distance)],
     ],
     note: pick.hostData && notRealPlanets(pick.hostData),
@@ -166,7 +175,7 @@ function exoplanetFacts(body, facts) {
       facts[0],
       ['Radius', `${radiusMeasured ? '' : 'about '}${earthRadii.toPrecision(3)} × Earth`],
       ['Mass', `${ESTIMATED_MASS[massKnown]}${Number(earthMasses.toPrecision(3)).toLocaleString('en')} × Earth`],
-      ['Orbits', body.hostIauName ?? body.host],
+      ['Orbits', body.hostStarName ?? body.hostIauName ?? body.host],
       [body.litFrom ? 'From the black hole' : 'From its star', `${body.sunDistanceAu.toPrecision(3)} AU`],
       ['Year', formatPeriod(periodDays)],
       ['Temperature', `about ${Math.round(kelvin)} K`],

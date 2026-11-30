@@ -48,6 +48,11 @@ export const temperatureFromColour = (colour) => 4600 * (1 / (0.92 * colour + 1.
 
 const radiusOf = (luminosity, kelvin) => Math.sqrt(luminosity) * (SUN_KELVIN / kelvin) ** 2;
 
+export function dwarfOfMass(mass) {
+  const absolute = between(DWARFS, -Math.log10(mass), (row) => -Math.log10(row.mass), (row) => row.absolute);
+  return { absolute, colour: colourIndex(absolute, NO_GIANT_ROLL) };
+}
+
 export function stellarProperties({ absolute, colour }) {
   const colourKelvin = temperatureFromColour(clamp(colour, -0.3, 2));
   const evolved = absolute < EVOLVED_BELOW_ABSOLUTE && colour > colourIndex(absolute, NO_GIANT_ROLL) + EVOLVED_REDDER_BY;

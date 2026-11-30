@@ -419,6 +419,14 @@ const nearest = (entries) => entries.reduce((best, entry) => (!best || Math.hypo
 const shownAsPoint = (body) => body.kind !== 'star' || body.pulsar;
 const pointMagnitude = (body, offsetKm) => (body.pulsar ? body.magnitude + 5 * Math.log10(Math.hypot(...offsetKm) / KM_PER_PC / ABSOLUTE_MAGNITUDE_PC) : apparentMagnitude(body, offsetKm));
 
+function companionStarPoints(entries) {
+  const values = (entries ?? []).filter(({ body }) => body.companion).flatMap(({ body, offsetKm }) => {
+    const offset = offsetKm.map((value) => value / KM_PER_PC);
+    return [...offset, body.magnitude, body.colour, Math.hypot(...offset), 0, 0, 0];
+  });
+  return { values: Float32Array.from(values), count: values.length / STAR_FLOATS };
+}
+
 function pointsOf(planets) {
   const values = planets.flatMap(({ body, offsetKm }) => {
     const apparent = apparentMagnitude(body, offsetKm);
@@ -796,6 +804,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     return { buffer, vao, count: 0, years: 0 };
   }
   const eyeStars = makeStarBuffer();
+  const companionStars = makeStarBuffer();
   const cameraStars = makeStarBuffer();
   const farStars = makeStarBuffer();
   const farPlanets = makeStarBuffer();
@@ -1532,8 +1541,11 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     setBodies(eyeStarProgram, bodies, null, 0, ground?.body);
     bindWarp(eyeStarProgram, warp, adaptation);
     blackHoleView.bindStarImages(eyeStarProgram);
+    uploadStars(companionStars, companionStarPoints(bodies));
     for (const image of lens?.starImages ?? ONE_STAR_IMAGE) {
-      drawStars(eyeStarProgram, eyeStars, view, { uWhiteBalance: WHITE_BALANCE, uAnchorShift: view.anchorShift, uStarShift: motion?.starShiftPc ?? NO_STAR_SHIFT, uHole: NO_HOLE, ...lens?.starUniforms, uHoleImage: { int: image }, ...flashUniforms(flash), ...hostUniforms(host) }, HIDDEN_BEHIND_FOREGROUND);
+      const shared = { uWhiteBalance: WHITE_BALANCE, uStarShift: motion?.starShiftPc ?? NO_STAR_SHIFT, uHole: NO_HOLE, ...lens?.starUniforms, uHoleImage: { int: image } };
+      drawStars(eyeStarProgram, eyeStars, view, { ...shared, uAnchorShift: view.anchorShift, ...flashUniforms(flash), ...hostUniforms(host) }, HIDDEN_BEHIND_FOREGROUND);
+      if (companionStars.count) drawStars(eyeStarProgram, companionStars, view, { ...shared, uAnchorShift: NO_STAR_SHIFT, ...NO_FLASH, ...NO_HOST }, HIDDEN_BEHIND_FOREGROUND);
     }
     if (lens?.farStarImages) drawFarStars(view, beyond, lens);
     if (craft.length && !warp) craftView.draw({ craft, bodies, ground, groundDepth: groundView?.depth ?? null, view, width: canvas.width, height: canvas.height, light: systemLight, drawInto: null });

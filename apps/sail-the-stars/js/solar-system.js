@@ -561,7 +561,7 @@ function sunlitShare(body, eclipsers) {
 
 function eclipsersOf(body, bodies) {
   if (body.kind === 'star') return [];
-  const sunDistance = Math.hypot(...body.fromSunKm);
+  const sunDistance = body.sunDistanceAu * KM_PER_AU;
   const sunRadius = Math.sin(body.sunAngularRadius);
   return bodies
     .filter((other) => other !== body && other.kind !== 'star' && other.kind !== 'mirror')
@@ -618,15 +618,17 @@ export function placeBodies(ms) {
 
 export function inStarlight(bodies, starPosition, starRadiusKm) {
   const placed = bodies.map((body) => {
-    const sunDistanceKm = Math.hypot(...body.fromSunKm);
+    const fromLightKm = body.litByKm ? subtract(body.fromSunKm, body.litByKm) : body.fromSunKm;
+    const sunDistanceKm = Math.hypot(...fromLightKm);
+    const lightRadiusKm = body.litByRadiusKm ?? starRadiusKm;
     return {
       mapLayer: -1,
       ...body,
       centre: add(starPosition, scale(body.fromSunKm, 1 / KM_PER_PC)),
       radius: body.radiusKm / KM_PER_PC,
-      sunward: body.litFrom ?? (sunDistanceKm > 0 ? scale(body.fromSunKm, -1 / sunDistanceKm) : [0, 0, 1]),
+      sunward: body.litFrom ?? (sunDistanceKm > 0 ? scale(fromLightKm, -1 / sunDistanceKm) : [0, 0, 1]),
       sunDistanceAu: sunDistanceKm / KM_PER_AU,
-      sunAngularRadius: body.sunAngularRadius ?? (sunDistanceKm > 0 ? Math.asin(Math.min(1, starRadiusKm / sunDistanceKm)) : 0),
+      sunAngularRadius: body.sunAngularRadius ?? (sunDistanceKm > 0 ? Math.asin(Math.min(1, lightRadiusKm / sunDistanceKm)) : 0),
     };
   });
   return placed.map((body) => {
