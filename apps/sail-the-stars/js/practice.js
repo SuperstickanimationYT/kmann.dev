@@ -110,10 +110,11 @@ export function drawGuides(context, { camera, basis, tanHalf, width, height, bot
   if (onScreen(sun) && sun.y <= bottom) drawMarker(context, label, SUN_COLOUR, sun, sunText, SUN_RING);
   else drawEdgeArrow(context, sun, width, height, sunText, bottom);
 
-  galaxies.forEach((galaxy) => {
-    const spot = project(galaxy.centre);
-    if (onScreen(spot)) drawMarker(context, label, GALAXY_COLOUR, spot, `${galaxy.name} · ${formatDistance(spot.distance)}`, 6);
-  });
+  galaxies
+    .map((galaxy) => ({ galaxy, spot: project(galaxy.centre) }))
+    .filter(({ spot }) => onScreen(spot))
+    .sort((a, b) => b.galaxy.luminosity / b.spot.distance ** 2 - a.galaxy.luminosity / a.spot.distance ** 2)
+    .forEach(({ galaxy, spot }) => drawMarker(context, label, GALAXY_COLOUR, spot, `${galaxy.name} · ${formatDistance(spot.distance)}`, 6));
 
   [...nebulae]
     .map((nebula) => ({ nebula, spot: project(seenFrom(camera, nebula.present, [0, 0, 0])) }))

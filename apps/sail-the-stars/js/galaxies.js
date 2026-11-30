@@ -1,5 +1,6 @@
 import { DEGREES, directionFromEquatorial, fromHeliocentric, velocityFromHeliocentric } from './milky-way.js';
 import { bandFluxes, luminosityOf, OLD_BINS, YOUNG_BINS } from './population.js';
+import { CATALOGUE_GALAXIES } from './bright-galaxies.js';
 import { M31_STAR_FORMING_REGIONS } from './m31-star-forming-regions.js';
 
 export const GALAXIES = [
@@ -43,6 +44,7 @@ export const GALAXIES = [
     bulge: { sersicIndex: 0.5, effectiveRadius: 824, flattening: 0 },
     inclination: 65, positionAngle: 45,
   },
+  ...CATALOGUE_GALAXIES,
 ];
 
 const CELESTIAL_POLE = directionFromEquatorial(0, 90);
@@ -210,6 +212,7 @@ function placeStructure(structure, { normal, scaleLength, scaleHeight, reach, di
     armCount: structure.arms.count,
     windingPerLog: 1 / Math.tan(structure.arms.pitchDegrees * DEGREES),
     armContrast: structure.arms.contrast,
+    oldArmContrast: structure.arms.oldStarContrast ?? 0,
     armPhase: structure.arms.phaseDegrees * DEGREES,
     rings,
     youngMap,
@@ -319,6 +322,7 @@ export function placeGalaxies(galaxies) {
         diskAxes: inDiskAxes(sightline, skyNormal, galaxy.positionAngle),
         regionSetting: { sightline, skyNormal, distancePc: galaxy.kpc * 1000, inclination: galaxy.inclination },
       }),
+      luminosity,
       diskLight,
       centrePlan: placeCentre(galaxy, sightline, skyNormal, luminosity * (1 - galaxy.diskShare)),
       centreExtent: BULGE_EXTENT_EFFECTIVE_RADII * galaxy.bulge.effectiveRadius * (1 - galaxy.bulge.flattening),
@@ -381,15 +385,22 @@ function youngMapAt({ youngMap, axisU, axisV }, inPlane) {
   return unit * (lower * (1 - fy) + upper * fy);
 }
 
-function gasAt({ scaleLength, layout }, inPlane, radius, azimuth) {
+const armPhaseAt = ({ scaleLength, layout }, radius, azimuth) =>
+  layout.armCount * (azimuth + layout.windingPerLog * Math.log(Math.max(radius, 1) / scaleLength) - layout.armPhase);
+
+const azimuthIn = (layout, offset) => Math.atan2(dot(offset, layout.axisV), dot(offset, layout.axisU));
+
+function gasAt(galaxy, inPlane, radius, azimuth) {
+  const { scaleLength, layout } = galaxy;
   const profile = layout.smooth * Math.exp(-radius / scaleLength) + layout.rings.reduce((sum, ring) => sum + ringGasAt(ring, inPlane), 0);
-  const phase = layout.armCount * (azimuth + layout.windingPerLog * Math.log(Math.max(radius, 1) / scaleLength) - layout.armPhase);
-  return profile * armFactor(phase, layout.armContrast);
+  return profile * armFactor(armPhaseAt(galaxy, radius, azimuth), layout.armContrast);
 }
 
 export function oldGalaxyDensity(galaxy, point) {
   const { offset, height, radius } = galaxyFrame(galaxy, point);
-  const disk = (1 - galaxy.youngShare) * galaxy.diskLight * exponentialDisk(radius, height, galaxy.scaleLength, galaxy.scaleHeight);
+  const { layout } = galaxy;
+  const armed = layout.oldArmContrast ? armFactor(armPhaseAt(galaxy, radius, azimuthIn(layout, offset)), layout.oldArmContrast) : 1;
+  const disk = (1 - galaxy.youngShare) * galaxy.diskLight * exponentialDisk(radius, height, galaxy.scaleLength, galaxy.scaleHeight) * armed;
   return (disk + centreLightAt(galaxy, offset, height, radius)) / OLD_LOCAL_LIGHT;
 }
 
@@ -404,7 +415,7 @@ export function youngGalaxyDensity(galaxy, point) {
   const { offset, height, radius } = galaxyFrame(galaxy, point);
   const vertical = Math.exp(-Math.abs(height) / galaxy.youngScaleHeight) / (2 * galaxy.youngScaleHeight);
   if (vertical * galaxy.layout.youngPerGas * galaxy.youngShare * galaxy.diskLight < YOUNG_LOCAL_LIGHT * NEGLIGIBLE_DENSITY) return 0;
-  const azimuth = Math.atan2(dot(offset, galaxy.layout.axisV), dot(offset, galaxy.layout.axisU));
+  const azimuth = azimuthIn(galaxy.layout, offset);
   const inPlane = offset.map((value, axis) => value - galaxy.normal[axis] * height);
   const surface = gasAt(galaxy, inPlane, radius, azimuth) * galaxy.layout.youngPerGas + youngMapAt(galaxy.layout, inPlane);
   return (galaxy.youngShare * galaxy.diskLight * surface * vertical) / YOUNG_LOCAL_LIGHT;
