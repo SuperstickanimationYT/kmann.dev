@@ -1,4 +1,4 @@
-import { ARM_SHARPNESS, ARM_WAVE_MEAN, BAR_AXIS_RATIOS, BAR_BOXINESS, CLUMP_CONTRAST, MAX_RINGS, MAX_STAR_CLOUDS, SPLIT_EDGE_DEGREES, SPLIT_GAP_WIDTHS } from './galaxies.js';
+import { ARM_SHARPNESS, ARM_WAVE_MEAN, BAR_AXIS_RATIOS, BAR_BOXINESS, CLUMP_CONTRAST, MAX_RINGS, SPLIT_EDGE_DEGREES, SPLIT_GAP_WIDTHS } from './galaxies.js';
 import { DEFLECTION_SAMPLES } from './light-bending.js';
 import { GIANT_FACE_OVERSCAN, GIANT_FACE_SIZE } from './giant-shader.js';
 import { SHADOW_MAP_SIZE } from './ground-patches.js';
@@ -419,8 +419,8 @@ uniform vec4 uGalaxyArms[${MAX_GALAXIES}];
 uniform vec3 uGalaxyRings[${MAX_GALAXIES * MAX_RINGS}];
 uniform vec3 uGalaxyRingCentres[${MAX_GALAXIES * MAX_RINGS}];
 uniform vec4 uGalaxyRingSplits[${MAX_GALAXIES * MAX_RINGS}];
-uniform vec3 uGalaxyCloudCentres[${MAX_GALAXIES * MAX_STAR_CLOUDS}];
-uniform vec2 uGalaxyClouds[${MAX_GALAXIES * MAX_STAR_CLOUDS}];
+uniform highp sampler2DArray uGalaxyYoungMaps;
+uniform vec4 uGalaxyYoungMap[${MAX_GALAXIES}];
 uniform vec4 uGalaxyGas[${MAX_GALAXIES}];
 uniform float uGalaxyFinest[${MAX_GALAXIES}];
 uniform float uGalaxyOldClumps[${MAX_GALAXIES}];
@@ -513,15 +513,12 @@ float splitShare(vec4 split, vec3 fromCentre, float radius) {
   return smoothstep(0.0, 1.0, (split.w + SPLIT_EDGE - angle) / (2.0 * SPLIT_EDGE));
 }
 
-float starCloudSurface(int g, vec3 inPlane) {
-  float surface = 0.0;
-  for (int k = 0; k < ${MAX_STAR_CLOUDS}; k++) {
-    vec2 cloud = uGalaxyClouds[g * ${MAX_STAR_CLOUDS} + k];
-    if (cloud.y <= 0.0) continue;
-    vec3 fromCloud = inPlane - uGalaxyCloudCentres[g * ${MAX_STAR_CLOUDS} + k];
-    surface += cloud.y * exp(-0.5 * dot(fromCloud, fromCloud) / (cloud.x * cloud.x));
-  }
-  return surface;
+float youngMapAt(int g, vec3 inPlane, float footprint) {
+  vec4 map = uGalaxyYoungMap[g];
+  if (map.y <= 0.0) return 0.0;
+  vec2 uv = (vec2(dot(inPlane, uGalaxyAxisU[g]), dot(inPlane, uGalaxyAxisV[g])) / map.y + 1.0) * 0.5;
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 0.0;
+  return map.z * textureLod(uGalaxyYoungMaps, vec3(uv, map.x), max(log2(footprint / map.w), 0.0)).r;
 }
 
 float gasAt(int g, vec3 inPlane, float radius, float scaleLength) {
@@ -604,7 +601,7 @@ vec3 galaxyGlow(int g, vec3 direction, GalaxyLight reference) {
     float oldClumping = 1.0 + uGalaxyOldClumps[g] * (clumps - 0.5);
     float gasHere = gasAt(g, inPlane, radius, scaleLength);
     float oldDisk = (1.0 - youngShare) * disk.x * exponentialDisk(radius, height, scaleLength, oldHeight) * oldClumping;
-    float youngDisk = youngShare * disk.x * (gasHere * youngPerGas + starCloudSurface(g, inPlane)) * exp(-abs(height) / youngHeight) / (2.0 * youngHeight) * youngClumping;
+    float youngDisk = youngShare * disk.x * (gasHere * youngPerGas + youngMapAt(g, inPlane, max(t * uPixelAngle, 0.25 * ds))) * exp(-abs(height) / youngHeight) / (2.0 * youngHeight) * youngClumping;
     float bulge = centreLightAt(g, offset, normal, height, radius, pixelPc);
     vec3 emission = (oldDisk + bulge) * oldUnresolvedAt(t) / reference.farOld + youngDisk * youngUnresolvedAt(t) / reference.farYoung;
     vec3 tau = vec3(0.0);
