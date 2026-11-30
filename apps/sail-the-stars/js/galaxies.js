@@ -1,5 +1,6 @@
 import { DEGREES, directionFromEquatorial, fromHeliocentric, velocityFromHeliocentric } from './milky-way.js';
 import { bandFluxes, luminosityOf, OLD_BINS, YOUNG_BINS } from './population.js';
+import { M31_STAR_FORMING_REGIONS } from './m31-star-forming-regions.js';
 
 export const GALAXIES = [
   {
@@ -21,7 +22,7 @@ export const GALAXIES = [
       ],
       smoothShareOfMainRing: 0.6,
       dustFaceOnMagnitudes: 0.2,
-      starClouds: [{ ra: 10.1304, dec: 40.7392, diameterPc: 1230, starsBrighterThan: { count: 300, absolute: -3.6 } }],
+      starFormingRegions: { catalogue: M31_STAR_FORMING_REGIONS, shareOfYoung: 0.35 },
     },
   },
   {
@@ -106,17 +107,20 @@ const BULGE_EXTENT_EFFECTIVE_RADII = 8;
 const youngShareOfDisk = (solarMassesPerYear, diskLight) => Math.min(1, (solarMassesPerYear * YOUNG_LIGHT_PER_SOLAR_MASS_PER_YEAR) / diskLight);
 
 export const MAX_RINGS = 3;
-export const MAX_STAR_CLOUDS = 2;
 export const SPLIT_EDGE_DEGREES = 15;
 export const SPLIT_GAP_WIDTHS = 1;
-const FWHM_PER_SIGMA = 2 * Math.sqrt(2 * Math.log(2));
+export const YOUNG_MAP_SIZE = 1024;
+const YOUNG_MAP_REACH_PC = 26000;
+const NUV_EXTINCTION_PER_REDDENING = 8.2;
+const ARCSEC = DEGREES / 3600;
+const SPLAT_SIGMAS = 3;
 export const ARM_SHARPNESS = 4;
 export const CLUMP_CONTRAST = 1.4;
 const AVERAGING_SAMPLES = 720;
 const PROFILE_STEPS = 4000;
 const DUST_THICKNESS_SHARE = 95 / 300;
 const NEGLIGIBLE_DENSITY = 1e-7;
-const SMOOTH_STRUCTURE = { turnsAgainstNormal: false, arms: { count: 0, pitchDegrees: 90, contrast: 0, phaseDegrees: 0 }, rings: [], dustFaceOnMagnitudes: 0, starClouds: [] };
+const SMOOTH_STRUCTURE = { turnsAgainstNormal: false, arms: { count: 0, pitchDegrees: 90, contrast: 0, phaseDegrees: 0 }, rings: [], dustFaceOnMagnitudes: 0 };
 
 const armWave = (phase) => (0.5 + 0.5 * Math.cos(phase)) ** ARM_SHARPNESS;
 export const ARM_WAVE_MEAN = Array.from({ length: AVERAGING_SAMPLES }, (_, i) => armWave((2 * Math.PI * i) / AVERAGING_SAMPLES)).reduce((sum, value) => sum + value, 0) / AVERAGING_SAMPLES;
@@ -156,22 +160,40 @@ function placeRing(ring, diskAxes) {
   return { ...placed, splitToward: velocityFromHeliocentric(alongDisk(diskAxes, [Math.cos(turn), Math.sin(turn)])), splitHalfSpan: (ring.split.spanDegrees / 2) * DEGREES };
 }
 
-const YOUNG_BIN_WIDTH = 1;
-const youngDensityBrighterThan = (absolute) =>
-  YOUNG_BINS.reduce((sum, bin) => sum + bin.density * Math.min(1, Math.max(0, (absolute - bin.absolute) / YOUNG_BIN_WIDTH + 0.5)), 0);
-
-function placeStarCloud({ ra, dec, diameterPc, starsBrighterThan }, { sightline, skyNormal, distancePc, youngLight }) {
-  const sigma = diameterPc / FWHM_PER_SIGMA;
-  const share = starsBrighterThan.count / ((youngLight / YOUNG_LOCAL_LIGHT) * youngDensityBrighterThan(starsBrighterThan.absolute));
-  return {
-    centre: velocityFromHeliocentric(diskPointToward(directionFromEquatorial(ra, dec), sightline.map((s) => s * distancePc), skyNormal)),
-    sigma,
-    share,
-    amplitude: share / (2 * Math.PI * sigma * sigma),
-  };
+function splat(surface, size, column, row, sigma, weight) {
+  const reach = Math.ceil(SPLAT_SIGMAS * sigma);
+  const cells = [];
+  let total = 0;
+  for (let y = Math.max(0, Math.floor(row) - reach); y <= Math.min(size - 1, Math.ceil(row) + reach); y++) {
+    for (let x = Math.max(0, Math.floor(column) - reach); x <= Math.min(size - 1, Math.ceil(column) + reach); x++) {
+      const share = Math.exp(-0.5 * ((x - column) ** 2 + (y - row) ** 2) / (sigma * sigma));
+      cells.push(y * size + x, share);
+      total += share;
+    }
+  }
+  for (let i = 0; i < cells.length; i += 2) surface[cells[i]] += (weight * cells[i + 1]) / total;
 }
 
-function placeStructure(structure, { normal, scaleLength, scaleHeight, reach, diskAxes, cloudSetting }) {
+function placeYoungMap({ catalogue, shareOfYoung }, { axisU, axisV }, { sightline, skyNormal, distancePc, inclination }) {
+  const size = YOUNG_MAP_SIZE;
+  const pixelPc = (2 * YOUNG_MAP_REACH_PC) / size;
+  const surface = new Float32Array(size * size);
+  const centre = sightline.map((s) => s * distancePc);
+  let totalWeight = 0;
+  catalogue.forEach(([ra, dec, nuvMagnitude, reddening, areaArcsec2]) => {
+    const offset = velocityFromHeliocentric(diskPointToward(directionFromEquatorial(ra, dec), centre, skyNormal));
+    const diskAreaPc2 = (areaArcsec2 * (distancePc * ARCSEC) ** 2) / Math.cos(inclination * DEGREES);
+    const sigmaPixels = Math.hypot(Math.sqrt(diskAreaPc2 / (2 * Math.PI)), 0.5 * pixelPc) / pixelPc;
+    const weight = 10 ** (-0.4 * (nuvMagnitude - NUV_EXTINCTION_PER_REDDENING * reddening));
+    splat(surface, size, (dot(offset, axisU) + YOUNG_MAP_REACH_PC) / pixelPc - 0.5, (dot(offset, axisV) + YOUNG_MAP_REACH_PC) / pixelPc - 0.5, sigmaPixels, weight);
+    totalWeight += weight;
+  });
+  const peak = surface.reduce((most, value) => Math.max(most, value), 0);
+  for (let i = 0; i < surface.length; i++) surface[i] /= peak;
+  return { reach: YOUNG_MAP_REACH_PC, size, pixelPc, values: surface, share: shareOfYoung, unit: (shareOfYoung * peak) / (totalWeight * pixelPc * pixelPc) };
+}
+
+function placeStructure(structure, { normal, scaleLength, scaleHeight, reach, diskAxes, regionSetting }) {
   const spin = normal.map((value) => (structure.turnsAgainstNormal ? -value : value));
   const across = Math.abs(spin[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
   const axisU = normalize(cross(spin, across));
@@ -181,7 +203,7 @@ function placeStructure(structure, { normal, scaleLength, scaleHeight, reach, di
   const step = reach / PROFILE_STEPS;
   const densest = Math.max(...Array.from({ length: PROFILE_STEPS }, (_, i) => gasProfile((i + 0.5) * step)));
   const rings = structure.rings.map((ring) => placeRing(ring, diskAxes));
-  const starClouds = structure.starClouds.map((cloud) => placeStarCloud(cloud, cloudSetting));
+  const youngMap = structure.starFormingRegions ? placeYoungMap(structure.starFormingRegions, { axisU, axisV }, regionSetting) : null;
   return {
     axisU,
     axisV,
@@ -190,17 +212,13 @@ function placeStructure(structure, { normal, scaleLength, scaleHeight, reach, di
     armContrast: structure.arms.contrast,
     armPhase: structure.arms.phaseDegrees * DEGREES,
     rings,
-    starClouds,
+    youngMap,
     smooth,
-    youngPerGas: (1 - starClouds.reduce((sum, { share }) => sum + share, 0)) / areaIntegral(gasProfile, reach),
+    youngPerGas: (1 - (youngMap?.share ?? 0)) / areaIntegral(gasProfile, reach),
     dustPerGas: structure.dustFaceOnMagnitudes / densest,
     dustScaleHeight: DUST_THICKNESS_SHARE * scaleHeight,
     oldClumpContrast: structure === SMOOTH_STRUCTURE ? CLUMP_CONTRAST : 0,
-    finestPc: Math.min(
-      armWidthAt(structure.arms, scaleLength),
-      ...rings.map(({ width, splitHalfSpan }) => (splitHalfSpan ? width / 2 : width)),
-      ...starClouds.map(({ sigma }) => sigma),
-    ),
+    finestPc: Math.min(armWidthAt(structure.arms, scaleLength), ...rings.map(({ width, splitHalfSpan }) => (splitHalfSpan ? width / 2 : width))),
   };
 }
 
@@ -299,7 +317,7 @@ export function placeGalaxies(galaxies) {
         scaleHeight: galaxy.scaleHeight,
         reach,
         diskAxes: inDiskAxes(sightline, skyNormal, galaxy.positionAngle),
-        cloudSetting: { sightline, skyNormal, distancePc: galaxy.kpc * 1000, youngLight: youngShareOfDisk(galaxy.solarMassesPerYear, diskLight) * diskLight },
+        regionSetting: { sightline, skyNormal, distancePc: galaxy.kpc * 1000, inclination: galaxy.inclination },
       }),
       diskLight,
       centrePlan: placeCentre(galaxy, sightline, skyNormal, luminosity * (1 - galaxy.diskShare)),
@@ -348,8 +366,20 @@ function ringGasAt(ring, inPlane) {
   return ring.strength * ((1 - split) * ringBand(ring.radius, ring.width) + split * (ringBand(ring.radius - gap, ring.width / 2) + ringBand(ring.radius + gap, ring.width / 2)));
 }
 
-const starCloudSurface = ({ layout }, inPlane) =>
-  layout.starClouds.reduce((sum, { centre, sigma, amplitude }) => sum + amplitude * Math.exp(-0.5 * inPlane.reduce((total, value, axis) => total + (value - centre[axis]) ** 2, 0) / (sigma * sigma)), 0);
+function youngMapAt({ youngMap, axisU, axisV }, inPlane) {
+  if (!youngMap) return 0;
+  const { reach, size, pixelPc, values, unit } = youngMap;
+  const x = (dot(inPlane, axisU) + reach) / pixelPc - 0.5;
+  const y = (dot(inPlane, axisV) + reach) / pixelPc - 0.5;
+  const left = Math.floor(x);
+  const bottom = Math.floor(y);
+  if (left < 0 || bottom < 0 || left + 1 >= size || bottom + 1 >= size) return 0;
+  const [fx, fy] = [x - left, y - bottom];
+  const at = (column, row) => values[row * size + column];
+  const lower = at(left, bottom) * (1 - fx) + at(left + 1, bottom) * fx;
+  const upper = at(left, bottom + 1) * (1 - fx) + at(left + 1, bottom + 1) * fx;
+  return unit * (lower * (1 - fy) + upper * fy);
+}
 
 function gasAt({ scaleLength, layout }, inPlane, radius, azimuth) {
   const profile = layout.smooth * Math.exp(-radius / scaleLength) + layout.rings.reduce((sum, ring) => sum + ringGasAt(ring, inPlane), 0);
@@ -369,6 +399,6 @@ export function youngGalaxyDensity(galaxy, point) {
   if (vertical * galaxy.layout.youngPerGas * galaxy.youngShare * galaxy.diskLight < YOUNG_LOCAL_LIGHT * NEGLIGIBLE_DENSITY) return 0;
   const azimuth = Math.atan2(dot(offset, galaxy.layout.axisV), dot(offset, galaxy.layout.axisU));
   const inPlane = offset.map((value, axis) => value - galaxy.normal[axis] * height);
-  const surface = gasAt(galaxy, inPlane, radius, azimuth) * galaxy.layout.youngPerGas + starCloudSurface(galaxy, inPlane);
+  const surface = gasAt(galaxy, inPlane, radius, azimuth) * galaxy.layout.youngPerGas + youngMapAt(galaxy.layout, inPlane);
   return (galaxy.youngShare * galaxy.diskLight * surface * vertical) / YOUNG_LOCAL_LIGHT;
 }
