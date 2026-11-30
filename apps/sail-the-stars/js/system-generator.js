@@ -303,10 +303,12 @@ function described(planet, k, star, plane, random) {
   };
 }
 
-const drawnMetallicity = (random) => clamp(METALLICITY.mean + METALLICITY.spread * random.normal(), -0.7, 0.5);
+const FEWEST_SPREADS_BELOW_MEAN = 3.25;
+const drawnMetallicity = (random, mean = METALLICITY.mean) =>
+  clamp(mean + METALLICITY.spread * random.normal(), Math.min(-0.7, mean - FEWEST_SPREADS_BELOW_MEAN * METALLICITY.spread), 0.5);
 
 export function generatePlanets(properties, random, companionAu = Infinity) {
-  const star = { ...properties, companionAu, metallicity: drawnMetallicity(random) };
+  const star = { ...properties, companionAu, metallicity: drawnMetallicity(random, properties.meanMetallicity) };
   if (star.mass > MOST_MASSIVE_HOST) return [];
   return formPlanets(star, random, (planet) => survives(planet, star), (planet) => planet);
 }

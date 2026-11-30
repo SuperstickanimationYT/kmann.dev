@@ -126,7 +126,7 @@ export function movingWithTime(star) {
     position: {
       get() {
         if (placedFor !== yearsSinceEpoch) {
-          placed = placeNow(present, star.velocity);
+          placed = (star.placeAt ?? placeNow)(present, star.velocity);
           placedFor = yearsSinceEpoch;
         }
         return placed;

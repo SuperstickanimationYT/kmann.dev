@@ -52,7 +52,7 @@ import { drainageOf } from './river-ribbons.js';
 import { riversNear } from './rivers.js';
 import { cockpitUniforms, OVERSHOOT_LY, SHIP, throughWindow, viewBasis } from './ship.js';
 import { createStarGatherer } from './star-gatherer.js';
-import { fieldStarSeenAt, gatherStars, KIND, loadNearbyStars, PHOTO_DEPTH_MAGNITUDES, placeNebulae, STAR_DISTANCE, STAR_FLOATS, starOffsetAt, starsOfBoth, starsWithin, SUN_ABSOLUTE } from './stars.js';
+import { fieldStarSeenAt, galaxyStarSeenAt, gatherStars, KIND, loadNearbyStars, PHOTO_DEPTH_MAGNITUDES, placeNebulae, STAR_DISTANCE, STAR_FLOATS, starOffsetAt, starsOfBoth, starsWithin, SUN_ABSOLUTE } from './stars.js';
 import { add, cross, dot, normalize, orthonormal, rotateAbout, rotateBasis, scale, subtract } from './vectors.js';
 import { otherEnd, spokenHost, throughThroat, travel } from './wormholes.js';
 
@@ -2532,7 +2532,7 @@ const regatherDistancePc = () => Math.min(REGATHER_DISTANCE, Math.max(SHORTEST_R
 
 function starFrom({ kind, key, position, absolute }) {
   if (kind === KIND.catalogue) return { ...key, kind };
-  const star = kind === KIND.field && fieldStarSeenAt(position, absolute, armMap);
+  const star = (kind === KIND.field && fieldStarSeenAt(position, absolute, armMap)) || (kind === KIND.galaxy && galaxyStarSeenAt(position, absolute, galaxies));
   return star ? { ...star, kind } : null;
 }
 
