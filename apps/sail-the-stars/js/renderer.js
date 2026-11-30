@@ -5,8 +5,9 @@ import {
   ARMED_NORMAL, BAR_ANGLE, BAR_ANGULAR_SPEED, DISK, DUST_AT_SUN, LY_PER_PC, MAP_HALF_WIDTH, MAP_SIZE, PC_PER_YEAR_PER_KM_S,
   positionSeenAt, starYears, SUN_RADIUS,
 } from './milky-way.js';
-import { ARMED_BINS, BULGE_BINS, luminosityOf, SMOOTH_OLD_BINS, WHITE_BALANCE, YOUNG_BINS } from './population.js';
+import { ARMED_BINS, BULGE_BINS, GAS_SHARE_OF_YOUNG_LIGHT, IONIZED_GAS_COLOUR, luminosityOf, SMOOTH_OLD_BINS, WHITE_BALANCE, YOUNG_BINS } from './population.js';
 import { MAX_RINGS, YOUNG_MAP_SIZE } from './galaxies.js';
+import { ARM_MAP_SIZE } from './galaxy-arms.js';
 import { createRandom } from './random.js';
 import { planckNanomaggies } from './warp.js';
 import {
@@ -14,7 +15,7 @@ import {
   EYE_FRAGMENT, EYE_STAR_FRAGMENT, EYE_STAR_VERTEX, FULLSCREEN_VERTEX,
   GROUND_DETAIL_PERIOD_CELLS, GROUND_DETAIL_SLOPE_RANGE, GROUND_SKY_FRAGMENT, LATTICE_PERIOD, MAX_BODIES, MAX_HAZY, MAX_GALAXIES, MAX_NEBULAE, NOISE_SIZE,
   PATCH_FRAGMENT, PATCH_VERTEX, RIVER_FRAGMENT, RIVER_VERTEX, SAMPLE_FRAGMENT, SAMPLE_LOG_FLOOR, SAMPLE_LOG_SPAN, ROCK_SHADOW_LAYER, SHADOW_CASCADES, SHADOW_FRAGMENT, SHADOW_VERTEX,
-  SKY_FRAGMENT, SKY_FROM_CUBE_FRAGMENT, SURFACES_FRAGMENT, INVENTED_SURFACES_FRAGMENT, TABLE_ROWS, TABLE_WIDTH,
+  SKY_FRAGMENT, SKY_FROM_CUBE_FRAGMENT, SURFACES_FRAGMENT, INVENTED_SURFACES_FRAGMENT, TABLE_HEIGHT, TABLE_ROWS, TABLE_WIDTH,
   FAINTEST_PHOTO_STAR, METER_FRAGMENT, UNRESOLVED_FARTHEST, UNRESOLVED_NEAREST, UNRESOLVED_STEPS,
   SIMULATED_CLOUD_SIZE,
 } from './shaders.js';
@@ -35,8 +36,6 @@ import { lattice, mapCoordinates, PATCH_FLOATS, patchIndices } from './terrain.j
 import { nebulaLight, nebulaRadius, STAR_FLOATS } from './stars.js';
 
 const NANOMAGGIES_PER_LIGHT_AT_PC = 1.169e9;
-const GAS_COLOUR = [2.6, 1, 0.75];
-const GAS_SHARE = 0.15;
 const NOISE_SEED = 1;
 const SAMPLE_WIDTH = 256;
 const SAMPLE_HEIGHT = 192;
@@ -74,8 +73,8 @@ function modelUniforms() {
     uDustLaneInset: DISK.dustLaneInset,
     uDustLength: DISK.dustScaleLength,
     uDustHeight: DISK.dustScaleHeight,
-    uGasColour: GAS_COLOUR,
-    uGasPerYoung: GAS_SHARE * YOUNG_LOCAL_LIGHT,
+    uGasColour: IONIZED_GAS_COLOUR,
+    uGasPerYoung: GAS_SHARE_OF_YOUNG_LIGHT * YOUNG_LOCAL_LIGHT,
   };
 }
 
@@ -119,84 +118,71 @@ function writeNebulae(place, glow, shape, nebulae, camera) {
 
 const FINEST_UNSTRUCTURED_PC = 1e6;
 
-function galaxyUniforms(galaxies, camera) {
-  const centre = new Float32Array(MAX_GALAXIES * 3);
-  const normal = new Float32Array(MAX_GALAXIES * 3);
-  const disk = new Float32Array(MAX_GALAXIES * 4);
-  const core = new Float32Array(MAX_GALAXIES * 4);
-  const bulge = new Float32Array(MAX_GALAXIES * 4);
-  const sersic = new Float32Array(MAX_GALAXIES * 3);
-  const bar = new Float32Array(MAX_GALAXIES * 2);
-  const barAlong = new Float32Array(MAX_GALAXIES * 3);
-  const tint = new Float32Array(MAX_GALAXIES * 3);
-  const axisU = new Float32Array(MAX_GALAXIES * 3);
-  const axisV = new Float32Array(MAX_GALAXIES * 3);
-  const arms = new Float32Array(MAX_GALAXIES * 4);
-  const rings = new Float32Array(MAX_GALAXIES * MAX_RINGS * 3);
-  const ringCentres = new Float32Array(MAX_GALAXIES * MAX_RINGS * 3);
-  const ringSplits = new Float32Array(MAX_GALAXIES * MAX_RINGS * 4);
-  const youngMap = new Float32Array(MAX_GALAXIES * 4);
+function writeGalaxies(tables, galaxies, camera) {
+  const row = (name, k = 0) => tableRow(tables, TABLE_ROWS[name] + k);
   let youngMapLayer = 0;
-  const gas = new Float32Array(MAX_GALAXIES * 4);
-  const finest = new Float32Array(MAX_GALAXIES);
-  const oldClumps = new Float32Array(MAX_GALAXIES);
+  let armMapLayer = 0;
   galaxies.slice(0, MAX_GALAXIES).forEach((galaxy, i) => {
-    const offset = galaxy.centre.map((value, axis) => value - camera[axis]);
-    centre.set(offset, i * 3);
-    normal.set(galaxy.normal, i * 3);
-    disk.set([galaxy.diskLight, galaxy.scaleLength, galaxy.scaleHeight, galaxy.youngScaleHeight], i * 4);
-    core.set([galaxy.reach, galaxy.youngShare, galaxy.centreExtent, 0], i * 4);
+    const at = i * 4;
     const plan = galaxy.centrePlan;
-    bulge.set([plan.bulgeDensity, plan.effectiveRadius, plan.thickness, 0], i * 4);
-    sersic.set([plan.inverseIndex, plan.falloff, plan.cusp], i * 3);
-    bar.set([plan.barDensity, plan.barScale], i * 2);
-    barAlong.set(plan.barAlong, i * 3);
-    tint.set(galaxy.tint, i * 3);
     const { layout } = galaxy;
-    axisU.set(layout.axisU, i * 3);
-    axisV.set(layout.axisV, i * 3);
-    arms.set([layout.armCount, layout.windingPerLog, layout.armContrast, layout.armPhase], i * 4);
-    layout.rings.slice(0, MAX_RINGS).forEach(({ radius, width, strength, centre: ringCentre, splitToward, splitHalfSpan }, k) => {
-      const index = i * MAX_RINGS + k;
-      rings.set([radius, width, strength], index * 3);
-      ringCentres.set(ringCentre, index * 3);
-      ringSplits.set([...splitToward, splitHalfSpan], index * 4);
-    });
-    if (layout.youngMap) youngMap.set([youngMapLayer++, layout.youngMap.reach, layout.youngMap.unit, layout.youngMap.pixelPc], i * 4);
-    gas.set([layout.smooth, layout.youngPerGas, layout.dustPerGas, layout.dustScaleHeight], i * 4);
-    finest[i] = Math.min(layout.finestPc, FINEST_UNSTRUCTURED_PC);
-    oldClumps[i] = layout.oldClumpContrast;
+    row('galaxyPlace').set([...galaxy.centre.map((value, axis) => value - camera[axis]), galaxy.reach], at);
+    row('galaxyNormal').set([...galaxy.normal, galaxy.youngShare], at);
+    row('galaxyDisk').set([galaxy.diskLight, galaxy.scaleLength, galaxy.scaleHeight, galaxy.youngScaleHeight], at);
+    row('galaxyBulge').set([plan.bulgeDensity, plan.effectiveRadius, plan.thickness, galaxy.centreExtent], at);
+    row('galaxySersic').set([plan.inverseIndex, plan.falloff, plan.cusp, Math.min(layout.finestPc, FINEST_UNSTRUCTURED_PC)], at);
+    row('galaxyBar').set([plan.barDensity, plan.barScale, layout.oldClumpContrast, layout.oldArmContrast], at);
+    row('galaxyBarAlong').set([...plan.barAlong, 0], at);
+    row('galaxyTint').set([...galaxy.tint, galaxy.luminosity], at);
+    row('galaxyBalance').set([...galaxy.balance, 0], at);
+    row('galaxyAxisU').set([...layout.axisU, 0], at);
+    row('galaxyAxisV').set([...layout.axisV, 0], at);
+    row('galaxyArms').set([layout.armCount, layout.windingPerLog, layout.armContrast, layout.armPhase], at);
+    row('galaxyGas').set([layout.smooth, layout.youngPerGas, layout.dustPerGas, layout.dustScaleHeight], at);
+    row('galaxyYoungMap').set(layout.youngMap ? [youngMapLayer++, layout.youngMap.reach, layout.youngMap.unit, layout.youngMap.pixelPc] : [0, 0, 0, 0], at);
+    row('galaxyArmMap').set(layout.armMap ? [armMapLayer++, layout.armMap.reach, layout.armMap.pixelPc, 0] : [0, 0, 0, 0], at);
+    for (let k = 0; k < MAX_RINGS; k++) {
+      const ring = layout.rings[k];
+      row('galaxyRings', k).set(ring ? [ring.radius, ring.width, ring.strength, 0] : [0, 0, 0, 0], at);
+      row('galaxyRingCentres', k).set(ring ? [...ring.centre, 0] : [0, 0, 0, 0], at);
+      row('galaxyRingSplits', k).set(ring ? [...ring.splitToward, ring.splitHalfSpan] : [0, 0, 0, 0], at);
+    }
   });
-  return { centre, normal, disk, core, bulge, sersic, bar, barAlong, tint, axisU, axisV, arms, rings, ringCentres, ringSplits, youngMap, gas, finest, oldClumps, count: Math.min(galaxies.length, MAX_GALAXIES) };
+  return Math.min(galaxies.length, MAX_GALAXIES);
 }
 
 const GALAXY_YOUNG_MAP_UNIT = 21;
+const GALAXY_ARM_MAP_UNIT = 20;
 
-function halvedMap(values, size) {
+function halvedMap(values, size, channels) {
   const half = size / 2;
-  const halved = new Float32Array(half * half);
+  const halved = new Float32Array(half * half * channels);
   for (let y = 0; y < half; y++) {
     for (let x = 0; x < half; x++) {
-      const at = (column, row) => values[row * size + column];
-      halved[y * half + x] = 0.25 * (at(2 * x, 2 * y) + at(2 * x + 1, 2 * y) + at(2 * x, 2 * y + 1) + at(2 * x + 1, 2 * y + 1));
+      for (let channel = 0; channel < channels; channel++) {
+        const at = (column, row) => values[(row * size + column) * channels + channel];
+        halved[(y * half + x) * channels + channel] = 0.25 * (at(2 * x, 2 * y) + at(2 * x + 1, 2 * y) + at(2 * x, 2 * y + 1) + at(2 * x + 1, 2 * y + 1));
+      }
     }
   }
   return halved;
 }
 
-function createYoungMapTexture(gl, galaxies) {
-  const maps = galaxies.slice(0, MAX_GALAXIES).map(({ layout }) => layout.youngMap?.values).filter(Boolean);
-  let layers = maps.length ? maps : [new Float32Array(1)];
-  let size = maps.length ? YOUNG_MAP_SIZE : 1;
+const MAP_FORMATS = { 1: ['R16F', 'RED'], 2: ['RG16F', 'RG'] };
+
+function createMapArrayTexture(gl, unit, maps, mapSize, channels) {
+  let layers = maps.length ? maps : [new Float32Array(channels)];
+  let size = maps.length ? mapSize : 1;
+  const [internalFormat, format] = MAP_FORMATS[channels];
   const texture = gl.createTexture();
-  gl.activeTexture(gl.TEXTURE0 + GALAXY_YOUNG_MAP_UNIT);
+  gl.activeTexture(gl.TEXTURE0 + unit);
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
   for (let level = 0; size >= 1; level++) {
-    const stacked = new Float32Array(size * size * layers.length);
-    layers.forEach((values, layer) => stacked.set(values, layer * size * size));
-    gl.texImage3D(gl.TEXTURE_2D_ARRAY, level, gl.R16F, size, size, layers.length, 0, gl.RED, gl.FLOAT, stacked);
+    const stacked = new Float32Array(size * size * channels * layers.length);
+    layers.forEach((values, layer) => stacked.set(values, layer * size * size * channels));
+    gl.texImage3D(gl.TEXTURE_2D_ARRAY, level, gl[internalFormat], size, size, layers.length, 0, gl[format], gl.FLOAT, stacked);
     if (size === 1) break;
-    layers = layers.map((values) => halvedMap(values, size));
+    layers = layers.map((values) => halvedMap(values, size, channels));
     size /= 2;
   }
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
@@ -206,6 +192,12 @@ function createYoungMapTexture(gl, galaxies) {
   gl.activeTexture(gl.TEXTURE0);
   return texture;
 }
+
+const createYoungMapTexture = (gl, galaxies) =>
+  createMapArrayTexture(gl, GALAXY_YOUNG_MAP_UNIT, galaxies.slice(0, MAX_GALAXIES).map(({ layout }) => layout.youngMap?.values).filter(Boolean), YOUNG_MAP_SIZE, 1);
+
+const createArmMapTexture = (gl, galaxies) =>
+  createMapArrayTexture(gl, GALAXY_ARM_MAP_UNIT, galaxies.slice(0, MAX_GALAXIES).map(({ layout }) => layout.armMap?.values).filter(Boolean), ARM_MAP_SIZE, 2);
 
 function setArray(gl, program, name, values, size) {
   const location = program.uniforms[name];
@@ -622,6 +614,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   const noiseTexture = createNoiseTexture(0, NOISE_SIZE, new Uint8Array(NOISE_SIZE ** 3).map(() => Math.floor(random.next() * 256)));
   createNoiseTexture(LATTICE_UNIT, LATTICE_PERIOD, new Uint8Array(LATTICE_PERIOD ** 3).map(latticeByte));
   const youngMapTexture = createYoungMapTexture(gl, galaxies);
+  const armMapTexture = createArmMapTexture(gl, galaxies);
 
   const createBodyMaps = (unit, format, layersPerMap = 1) => {
     const texture = gl.createTexture();
@@ -815,7 +808,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     target.years = stars.years ?? starYears();
   }
 
-  const tables = new Float32Array(TABLE_WIDTH * Object.keys(TABLE_ROWS).length * 4);
+  const tables = new Float32Array(TABLE_WIDTH * TABLE_HEIGHT * 4);
   const tableTexture = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, tableTexture);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
@@ -942,38 +935,22 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     writeUnresolved(tableRow(tables, TABLE_ROWS.youngUnresolved), YOUNG_BINS, reaches.slice(0, YOUNG_BINS.length));
     writeUnresolved(tableRow(tables, TABLE_ROWS.bulgeUnresolved), BULGE_BINS, reaches.slice(YOUNG_BINS.length));
     const nebulaCount = writeNebulae(tableRow(tables, TABLE_ROWS.nebulaPlace), tableRow(tables, TABLE_ROWS.nebulaGlow), tableRow(tables, TABLE_ROWS.nebulaShape), nebulae, view.camera);
+    const galaxyCount = writeGalaxies(tables, galaxies, view.camera);
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, tableTexture);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, TABLE_WIDTH, Object.keys(TABLE_ROWS).length, 0, gl.RGBA, gl.FLOAT, tables);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, TABLE_WIDTH, TABLE_HEIGHT, 0, gl.RGBA, gl.FLOAT, tables);
     gl.uniform1i(skyProgram.uniforms.uTables, 2);
     gl.activeTexture(gl.TEXTURE0);
     setUniforms(gl, skyProgram, { uUnresolvedLogNear: UNRESOLVED_LOG_NEAR, uUnresolvedLogStep: UNRESOLVED_LOG_STEP });
     gl.uniform1i(skyProgram.uniforms.uNebulaCount, nebulaCount);
-    const galaxyValues = galaxyUniforms(galaxies, view.camera);
-    setArray(gl, skyProgram, 'uGalaxyCentre', galaxyValues.centre, 3);
-    setArray(gl, skyProgram, 'uGalaxyNormal', galaxyValues.normal, 3);
-    setArray(gl, skyProgram, 'uGalaxyDisk', galaxyValues.disk, 4);
-    setArray(gl, skyProgram, 'uGalaxyCore', galaxyValues.core, 4);
-    setArray(gl, skyProgram, 'uGalaxyBulge', galaxyValues.bulge, 4);
-    setArray(gl, skyProgram, 'uGalaxySersic', galaxyValues.sersic, 3);
-    setArray(gl, skyProgram, 'uGalaxyBar', galaxyValues.bar, 2);
-    setArray(gl, skyProgram, 'uGalaxyBarAlong', galaxyValues.barAlong, 3);
-    setArray(gl, skyProgram, 'uGalaxyTint', galaxyValues.tint, 3);
-    setArray(gl, skyProgram, 'uGalaxyAxisU', galaxyValues.axisU, 3);
-    setArray(gl, skyProgram, 'uGalaxyAxisV', galaxyValues.axisV, 3);
-    setArray(gl, skyProgram, 'uGalaxyArms', galaxyValues.arms, 4);
-    setArray(gl, skyProgram, 'uGalaxyRings', galaxyValues.rings, 3);
-    setArray(gl, skyProgram, 'uGalaxyRingCentres', galaxyValues.ringCentres, 3);
-    setArray(gl, skyProgram, 'uGalaxyRingSplits', galaxyValues.ringSplits, 4);
-    setArray(gl, skyProgram, 'uGalaxyYoungMap', galaxyValues.youngMap, 4);
     gl.activeTexture(gl.TEXTURE0 + GALAXY_YOUNG_MAP_UNIT);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, youngMapTexture);
     gl.uniform1i(skyProgram.uniforms.uGalaxyYoungMaps, GALAXY_YOUNG_MAP_UNIT);
+    gl.activeTexture(gl.TEXTURE0 + GALAXY_ARM_MAP_UNIT);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, armMapTexture);
+    gl.uniform1i(skyProgram.uniforms.uGalaxyArmMaps, GALAXY_ARM_MAP_UNIT);
     gl.activeTexture(gl.TEXTURE0);
-    setArray(gl, skyProgram, 'uGalaxyGas', galaxyValues.gas, 4);
-    setArray(gl, skyProgram, 'uGalaxyFinest', galaxyValues.finest, 1);
-    setArray(gl, skyProgram, 'uGalaxyOldClumps', galaxyValues.oldClumps, 1);
-    gl.uniform1i(skyProgram.uniforms.uGalaxyCount, galaxyValues.count);
+    gl.uniform1i(skyProgram.uniforms.uGalaxyCount, galaxyCount);
     gl.bindVertexArray(emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }

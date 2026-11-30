@@ -96,3 +96,6 @@ export const BULGE_BINS = OLD_BINS.map((bin) => {
   return { ...bin, light: giantFlux.map((flux) => light * flux) };
 });
 export const ALL_BINS = [...YOUNG_BINS, ...OLD_BINS];
+
+export const IONIZED_GAS_COLOUR = [2.6, 1, 0.75];
+export const GAS_SHARE_OF_YOUNG_LIGHT = 0.15;

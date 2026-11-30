@@ -174,11 +174,16 @@ function describeDistance(lightYears) {
   return lightYears >= 1e6 ? `${(lightYears / 1e6).toFixed(1)} million ly` : `${Math.round(lightYears / 1000).toLocaleString('en')},000 ly`;
 }
 
+const POINTED_BRIGHTER_THAN = 5.5;
+
+const offsetFromSun = (galaxy) => galaxy.centre.map((value, axis) => value - SUN_POSITION[axis]);
+const apparentMagnitude = (galaxy) => galaxy.absolute + 5 * Math.log10(Math.hypot(...offsetFromSun(galaxy)) / 10);
+
 function drawGalaxyPointers(context, galaxies) {
   const reach = SIZE / 2 - 34;
   context.font = '13px "Trebuchet MS", sans-serif';
-  galaxies.forEach((galaxy) => {
-    const offset = galaxy.centre.map((value, axis) => value - SUN_POSITION[axis]);
+  galaxies.filter((galaxy) => apparentMagnitude(galaxy) < POINTED_BRIGHTER_THAN).forEach((galaxy) => {
+    const offset = offsetFromSun(galaxy);
     const inPlane = Math.hypot(offset[0], offset[1]);
     const [dx, dy] = [offset[0] / inPlane, -offset[1] / inPlane];
     const tip = [SIZE / 2 + dx * reach, SIZE / 2 + dy * reach];
@@ -228,7 +233,7 @@ export function drawAtlas(canvas, nebulae, nearby, galaxies) {
 
   context.fillStyle = COLOURS.dim;
   context.fillText('Rotation: clockwise', 16, 24);
-  context.fillText('Solid arms: measured. Dashed: extrapolated. Arrows: direction from the Sun.', 16, 42);
+  context.fillText(`Solid arms: measured. Dashed: extrapolated. Arrows: galaxies brighter than magnitude ${POINTED_BRIGHTER_THAN}.`, 16, 42);
   drawScale(context, scale, 16, SIZE - 24, 10000);
   drawGalaxyPointers(context, galaxies);
 
