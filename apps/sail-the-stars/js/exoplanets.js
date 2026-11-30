@@ -235,11 +235,13 @@ function madeUpPlanets(properties, random, { seed, companionAu }) {
   });
 }
 
-export const hasMadeUpCivilization = (star, drawn) => madeUpPlanets(stellarProperties(star), createRandom(drawn.seed), drawn).some(({ inhabited }) => inhabited);
+const hostProperties = (star) => ({ ...stellarProperties(star), meanMetallicity: star.meanMetallicity });
+
+export const hasMadeUpCivilization = (star, drawn) => madeUpPlanets(hostProperties(star), createRandom(drawn.seed), drawn).some(({ inhabited }) => inhabited);
 
 export function madeUpSystem(star, drawn) {
   const random = createRandom(drawn.seed);
-  const properties = stellarProperties(star);
+  const properties = hostProperties(star);
   const data = { name: star.name, kelvin: properties.kelvin, radius: properties.radius, madeUp: true, planets: madeUpPlanets(properties, random, drawn) };
   return buildSystem(data, { random, toFrame: (vector) => vector, catalogueStar: { ...star, host: star.name } });
 }

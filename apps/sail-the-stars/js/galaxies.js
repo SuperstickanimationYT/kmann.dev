@@ -313,6 +313,16 @@ const OLD_COLOUR = colourOf(OLD_BINS);
 const YOUNG_WITH_GAS_COLOUR = colourOf(YOUNG_BINS).map((value, band) => value + GAS_SHARE_OF_YOUNG_LIGHT * IONIZED_GAS_COLOUR[band]);
 const BULGE_COLOUR = colourOf(BULGE_BINS);
 
+const STELLAR_MASS_PER_LIGHT_V = { logIntercept: -0.628, logPerColour: 1.305 };
+const MILKY_WAY_LOG_STELLAR_MASS = 10.7;
+const LOCAL_METALLICITY = -0.05;
+const METALLICITY_PER_DEX_OF_MASS = 0.3;
+
+function meanMetallicity(luminosity, colour) {
+  const logMass = Math.log10(luminosity) + STELLAR_MASS_PER_LIGHT_V.logIntercept + STELLAR_MASS_PER_LIGHT_V.logPerColour * colour;
+  return LOCAL_METALLICITY + METALLICITY_PER_DEX_OF_MASS * (logMass - MILKY_WAY_LOG_STELLAR_MASS);
+}
+
 function colourBalance(measured, { oldLight, youngLight, centreLight }) {
   const modelled = [0, 1, 2].map((band) => oldLight * OLD_COLOUR[band] + youngLight * YOUNG_WITH_GAS_COLOUR[band] + centreLight * BULGE_COLOUR[band]);
   return measured.map((value, band) => (value * modelled[1]) / modelled[band]);
@@ -348,6 +358,7 @@ export function placeGalaxies(galaxies) {
       youngScaleHeight: YOUNG_THICKNESS_SHARE * galaxy.scaleHeight,
       reach,
       tint,
+      metallicity: meanMetallicity(luminosity, galaxy.colour),
       balance: colourBalance(tint, { oldLight: diskLight * (1 - youngShare), youngLight: diskLight * youngShare, centreLight: luminosity - diskLight }),
     };
   });

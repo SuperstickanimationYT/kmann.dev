@@ -274,16 +274,33 @@ function expectedGalaxyStars(galaxies, camera, reach, bin) {
   return expected * bin.density * bin.cell ** 3;
 }
 
-function addStarsOfGalaxies(collector, galaxies, camera, reach, bin, binIndex) {
+function addStarsOfGalaxy(collector, galaxy, galaxyIndex, camera, reach, bin, binIndex) {
   const density = galaxyDensityFor(bin);
-  galaxies.forEach((galaxy, galaxyIndex) => {
-    const home = { home: galaxy.name };
-    forEachGalaxyCell(galaxy, camera, reach, bin, (ix, iy, iz) => {
-      const middle = [(ix + 0.5) * bin.cell, (iy + 0.5) * bin.cell, (iz + 0.5) * bin.cell];
-      const here = density(galaxy, middle);
-      if (here >= 1e-6) addGalaxyStars(collector, galaxy, galaxyIndex, home, bin, binIndex, here, ix, iy, iz);
-    });
+  const home = { home: galaxy.name };
+  forEachGalaxyCell(galaxy, camera, reach, bin, (ix, iy, iz) => {
+    const middle = [(ix + 0.5) * bin.cell, (iy + 0.5) * bin.cell, (iz + 0.5) * bin.cell];
+    const here = density(galaxy, middle);
+    if (here >= 1e-6) addGalaxyStars(collector, galaxy, galaxyIndex, home, bin, binIndex, here, ix, iy, iz);
   });
+}
+
+function addStarsOfGalaxies(collector, galaxies, camera, reach, bin, binIndex) {
+  galaxies.forEach((galaxy, galaxyIndex) => addStarsOfGalaxy(collector, galaxy, galaxyIndex, camera, reach, bin, binIndex));
+}
+
+const driftingNow = (present, velocity) => driftingInPlace(present, velocity, 0, starYears());
+
+export function galaxyStarSeenAt(seen, absolute, galaxies) {
+  const binIndex = nearestBinIndex(absolute);
+  const reach = FARTHEST_LIGHT_DELAY_DRIFT_PC + driftReachPc();
+  const found = [];
+  galaxies.forEach((galaxy, galaxyIndex) => {
+    const add = (present, velocity, shone, colour, kind, key, name) => {
+      if (shone === absolute) found.push({ present, velocity, absolute, colour, name, home: galaxy.name, meanMetallicity: galaxy.metallicity, placeAt: driftingNow });
+    };
+    addStarsOfGalaxy({ add }, galaxy, galaxyIndex, seen, reach, ALL_BINS[binIndex], binIndex);
+  });
+  return found[0] ?? null;
 }
 
 function forEachFieldStarNear(centre, reachPc, binIndex, armMap, collector) {
