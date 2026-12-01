@@ -3,7 +3,7 @@ import { DEGREES } from './milky-way.js';
 const ECLIPTIC_POLE = [270, 66.56072];
 const OBLIQUITY = 23.43928 * DEGREES;
 const turnsEvery = (hours) => [0, (360 * 24) / hours];
-const ICE_BLOCKS = { cover: [0.015, 0.01, 0.004, 0.0015], sharpness: 12, flatness: 0.75, tint: [1.12, 1.12, 1.14] };
+export const ICE_BLOCKS = { cover: [0.015, 0.01, 0.004, 0.0015], sharpness: 12, flatness: 0.75, tint: [1.12, 1.12, 1.14] };
 const coldIce = (seed) => ({ seed, kelvin: 40 });
 
 function poleOfOrbit(inclinationDegrees, nodeDegrees) {

@@ -38,5 +38,65 @@
     "lowKm": -12.7,
     "highKm": 6.125,
     "datumKm": -0.277
+  },
+  "Mercury": {
+    "lowKm": -5.38,
+    "highKm": 4.48,
+    "datumKm": 0.025
+  },
+  "Io": {
+    "lowKm": 0.0,
+    "highKm": 0.0,
+    "datumKm": 0.0
+  },
+  "Europa": {
+    "lowKm": 0.0,
+    "highKm": 0.0,
+    "datumKm": 0.0
+  },
+  "Ganymede": {
+    "lowKm": 0.0,
+    "highKm": 0.0,
+    "datumKm": 0.0
+  },
+  "Callisto": {
+    "lowKm": 0.0,
+    "highKm": 0.0,
+    "datumKm": 0.0
+  },
+  "Mimas": {
+    "lowKm": 0.0,
+    "highKm": 0.0,
+    "datumKm": 0.0
+  },
+  "Enceladus": {
+    "lowKm": 0.0,
+    "highKm": 0.0,
+    "datumKm": 0.0
+  },
+  "Tethys": {
+    "lowKm": 0.0,
+    "highKm": 0.0,
+    "datumKm": 0.0
+  },
+  "Dione": {
+    "lowKm": 0.0,
+    "highKm": 0.0,
+    "datumKm": 0.0
+  },
+  "Rhea": {
+    "lowKm": 0.0,
+    "highKm": 0.0,
+    "datumKm": 0.0
+  },
+  "Iapetus": {
+    "lowKm": 0.0,
+    "highKm": 0.0,
+    "datumKm": 0.0
+  },
+  "Triton": {
+    "lowKm": 0.0,
+    "highKm": 0.0,
+    "datumKm": 0.0
   }
 }
