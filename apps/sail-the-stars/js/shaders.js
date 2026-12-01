@@ -12,7 +12,7 @@ export const LAYERS_PER_MAP = 3;
 export const MAX_NEBULAE = 64;
 export const MAX_BODIES = 12;
 export const OTHER_SUNS_PER_BODY = 2;
-export const FILL_STAR_TRAIL = { points: 16, nearestPc: 0.25, wrapPc: 65536 };
+export const FILL_STAR_TRAIL = { points: 20, nearestPc: 0.25, coarseStepPc: 4096 };
 export const GROUND_HIT = 2;
 export const SHUTTER_SHARE = 0.5;
 export const LONGEST_BLUR_PIXELS = 40;
@@ -3601,17 +3601,18 @@ const float MEAN_RESOLVED_FLUX = STAR_COUNT_SLOPE / (1.0 - STAR_COUNT_SLOPE)
   * (pow(BRIGHTEST_RESOLVED_FLUX, 1.0 - STAR_COUNT_SLOPE) - pow(FAINTEST_RESOLVED_FLUX, 1.0 - STAR_COUNT_SLOPE))
   / (pow(FAINTEST_RESOLVED_FLUX, -STAR_COUNT_SLOPE) - pow(BRIGHTEST_RESOLVED_FLUX, -STAR_COUNT_SLOPE));
 const float STAR_BLUR_PIXELS = 0.6;
-const int STAR_CELL_REACH = 2;
+const int STAR_CELL_REACH = 1;
 const float STAR_WARMTH_SPREAD = 0.25;
 const int FILL_STAR_PHASES = 2;
 const float FILL_STAR_RESET_SHARE = 0.25;
 const float FILL_STAR_FADE = 0.15;
+const float FILL_STAR_LEVELS_PER_OCTAVE = 8.0;
 const int TRAIL_POINTS = ${FILL_STAR_TRAIL.points};
 const float TRAIL_NEAREST_PC = ${FILL_STAR_TRAIL.nearestPc};
 const float UNKNOWN_LIGHT_DISTANCE_PC = 1e12;
 uniform sampler2D uSkyDistance;
 uniform vec4 uTrail[TRAIL_POINTS];
-uniform float uTravelledPc;
+uniform vec2 uTravelledCoarseAndFinePc;
 
 vec3 trailAt(float backPc) {
   float level = log2(max(backPc, 1e-9) / TRAIL_NEAREST_PC);
@@ -3649,40 +3650,47 @@ vec3 resolvedIntoStars(vec3 light, float resolvableShare, vec3 direction, float 
   float pixelArcsec2 = uPixelAngle * uPixelAngle * ARCSEC2_PER_STERADIAN;
   float stars = 0.0;
   vec3 warmth = vec3(0.0);
-  float period = FILL_STAR_RESET_SHARE * lightDistancePc;
-  for (int phase = 0; phase < FILL_STAR_PHASES; phase++) {
-    float progress = uTravelledPc / period + float(phase) / float(FILL_STAR_PHASES);
-    float along = fract(progress);
-    float weight = 1.0 - abs(2.0 * along - 1.0);
-    vec3 anchor = trailAt(along * period);
-    vec3 fromAnchor = direction * lightDistancePc - anchor;
-    float reach = length(fromAnchor);
-    vec3 seen = fromAnchor / reach;
-    vec3 across = abs(seen);
-    int axis = across.x > across.y ? (across.x > across.z ? 0 : 2) : (across.y > across.z ? 1 : 2);
-    float major = seen[axis];
-    vec2 onFace = vec2(seen[(axis + 1) % 3], seen[(axis + 2) % 3]) / abs(major);
-    ivec2 home = ivec2(floor(onFace / cell));
-    uint faceSeed = uint(axis * 2 + (major > 0.0 ? 1 : 0)) * 0x9e3779b9u + uint(log2(cell) + 64.0) * 0x85ebca6bu
-      ^ hashUint(uint(floor(progress)) * 0x2545f491u + uint(phase) * 0x68e31da4u);
-    for (int dy = -STAR_CELL_REACH; dy <= STAR_CELL_REACH; dy++) {
-      for (int dx = -STAR_CELL_REACH; dx <= STAR_CELL_REACH; dx++) {
-        ivec2 at = home + ivec2(dx, dy);
-        uint h = hashUint(uint(at.x) * 0x27d4eb2fu ^ hashUint(uint(at.y) * 0x165667b1u ^ faceSeed));
-        if (hashUnit(h) >= starChance) continue;
-        float shown = clamp((weight * (1.0 + FILL_STAR_FADE) - hashUnit(hashUint(h + 5u))) / FILL_STAR_FADE, 0.0, 1.0);
-        if (shown <= 0.0) continue;
-        vec2 spot = (vec2(at) + vec2(hashUnit(hashUint(h + 1u)), hashUnit(hashUint(h + 2u)))) * cell;
-        vec3 star = vec3(0.0);
-        star[axis] = sign(major);
-        star[(axis + 1) % 3] = spot.x;
-        star[(axis + 2) % 3] = spot.y;
-        vec3 apparent = normalize(anchor + normalize(star) * reach);
-        float pixels = length(apparent - direction) / uPixelAngle;
-        float spread = exp(-pixels * pixels / (2.0 * STAR_BLUR_PIXELS * STAR_BLUR_PIXELS)) / (6.2831853 * STAR_BLUR_PIXELS * STAR_BLUR_PIXELS);
-        float flux = sampledStarFlux(hashUnit(hashUint(h + 3u))) * spread * shown;
-        stars += flux;
-        warmth += flux * (hashUnit(hashUint(h + 4u)) - 0.5) * vec3(STAR_WARMTH_SPREAD, 0.0, -STAR_WARMTH_SPREAD);
+  float levelAt = log2(lightDistancePc) * FILL_STAR_LEVELS_PER_OCTAVE;
+  for (int level = 0; level < 2; level++) {
+    float levelIndex = floor(levelAt) + float(level);
+    float levelWeight = level == 0 ? 1.0 - fract(levelAt) : fract(levelAt);
+    float reach = exp2(levelIndex / FILL_STAR_LEVELS_PER_OCTAVE);
+    float period = FILL_STAR_RESET_SHARE * exp2(floor(levelIndex / FILL_STAR_LEVELS_PER_OCTAVE));
+    for (int phase = 0; phase < FILL_STAR_PHASES; phase++) {
+      float progress = fract(uTravelledCoarseAndFinePc.x / period) + uTravelledCoarseAndFinePc.y / period + float(phase) / float(FILL_STAR_PHASES);
+      float along = fract(progress);
+      float weight = levelWeight * (1.0 - abs(2.0 * along - 1.0));
+      if (weight <= 0.0) continue;
+      vec3 anchor = trailAt(along * period);
+      float towardAnchor = dot(direction, anchor);
+      float alongSight = towardAnchor + sqrt(towardAnchor * towardAnchor - dot(anchor, anchor) + reach * reach);
+      vec3 seen = normalize(direction * alongSight - anchor);
+      vec3 across = abs(seen);
+      int axis = across.x > across.y ? (across.x > across.z ? 0 : 2) : (across.y > across.z ? 1 : 2);
+      float major = seen[axis];
+      vec2 onFace = vec2(seen[(axis + 1) % 3], seen[(axis + 2) % 3]) / abs(major);
+      ivec2 home = ivec2(floor(onFace / cell));
+      uint faceSeed = uint(axis * 2 + (major > 0.0 ? 1 : 0)) * 0x9e3779b9u + uint(log2(cell) + 64.0) * 0x85ebca6bu
+        ^ hashUint(uint(floor(progress)) * 0x2545f491u + uint(phase) * 0x68e31da4u + uint(levelIndex + 512.0) * 0x5bd1e995u);
+      for (int dy = -STAR_CELL_REACH; dy <= STAR_CELL_REACH; dy++) {
+        for (int dx = -STAR_CELL_REACH; dx <= STAR_CELL_REACH; dx++) {
+          ivec2 at = home + ivec2(dx, dy);
+          uint h = hashUint(uint(at.x) * 0x27d4eb2fu ^ hashUint(uint(at.y) * 0x165667b1u ^ faceSeed));
+          if (hashUnit(h) >= starChance) continue;
+          float shown = clamp((weight * (1.0 + FILL_STAR_FADE) - hashUnit(hashUint(h + 5u))) / FILL_STAR_FADE, 0.0, 1.0);
+          if (shown <= 0.0) continue;
+          vec2 spot = (vec2(at) + vec2(hashUnit(hashUint(h + 1u)), hashUnit(hashUint(h + 2u)))) * cell;
+          vec3 star = vec3(0.0);
+          star[axis] = sign(major);
+          star[(axis + 1) % 3] = spot.x;
+          star[(axis + 2) % 3] = spot.y;
+          vec3 apparent = normalize(anchor + normalize(star) * reach);
+          float pixels = length(apparent - direction) / uPixelAngle;
+          float spread = exp(-pixels * pixels / (2.0 * STAR_BLUR_PIXELS * STAR_BLUR_PIXELS)) / (6.2831853 * STAR_BLUR_PIXELS * STAR_BLUR_PIXELS);
+          float flux = sampledStarFlux(hashUnit(hashUint(h + 3u))) * spread * shown;
+          stars += flux;
+          warmth += flux * (hashUnit(hashUint(h + 4u)) - 0.5) * vec3(STAR_WARMTH_SPREAD, 0.0, -STAR_WARMTH_SPREAD);
+        }
       }
     }
   }

@@ -2,7 +2,9 @@ const KEPT_SPACING_SHARE = 0.1;
 
 const distanceBetween = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
-export function createFillStarTrail({ points, nearestPc, wrapPc }) {
+const FLOAT_EXACT_STEPS = 2 ** 24;
+
+export function createFillStarTrail({ points, nearestPc, coarseStepPc }) {
   const farthestBackPc = nearestPc * 2 ** (points - 1);
   let travelledPc = 0;
   let lastCamera = null;
@@ -49,5 +51,10 @@ export function createFillStarTrail({ points, nearestPc, wrapPc }) {
     return values;
   }
 
-  return { follow, offsets, travelledPc: () => travelledPc % wrapPc };
+  function travelledCoarseAndFinePc() {
+    const coarseSteps = Math.floor(travelledPc / coarseStepPc);
+    return [(coarseSteps % FLOAT_EXACT_STEPS) * coarseStepPc, travelledPc - coarseSteps * coarseStepPc];
+  }
+
+  return { follow, offsets, travelledCoarseAndFinePc };
 }

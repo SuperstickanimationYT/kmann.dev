@@ -1511,7 +1511,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
         gl.activeTexture(gl.TEXTURE0);
         gl.uniform1i(program.uniforms.uSkyDistance, SKY_DISTANCE_UNIT);
         setArray(gl, program, 'uTrail', fillStarTrail.offsets(view.camera), 4);
-        setUniforms(gl, program, { uTravelledPc: fillStarTrail.travelledPc() });
+        setUniforms(gl, program, { uTravelledCoarseAndFinePc: fillStarTrail.travelledCoarseAndFinePc() });
       }
       setUniforms(gl, program, { ...viewUniforms(view), uWhiteBalance: WHITE_BALANCE, uFrameSeed: { uint: seed }, uLongExposure: longExposure ? 1 : 0, ...photoTone, uFlowOn: lens?.glowing ? 1 : 0, uResolvableInSky: lens?.sky ? 0 : 1, uDazzle: lens?.dazzle ?? 0 });
       blackHoleView.bindDeflections(program, lens, holeInFront);
