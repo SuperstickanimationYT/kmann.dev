@@ -208,8 +208,10 @@ function createCollector({ camera, axis, tanHalf, limit, nearbyActive, years }) 
   const keys = [];
   const cosHalf = axis ? 1 / Math.sqrt(1 + tanHalf * tanHalf) : -2;
 
+  const lightYearsFromCamera = ([x, y, z]) => Math.hypot(x - camera[0], y - camera[1], z - camera[2]) * LY_PER_PC;
+
   const add = (present, velocity, absolute, colour, kind, key, name = null, seenAt = positionSeenAt) => {
-    const delay = Math.hypot(present[0] - camera[0], present[1] - camera[1], present[2] - camera[2]) * LY_PER_PC;
+    const delay = lightYearsFromCamera(seenAt(present, velocity, 0, years));
     const seen = seenAt(present, velocity, delay, years);
     const rx = seen[0] - camera[0];
     const ry = seen[1] - camera[1];
