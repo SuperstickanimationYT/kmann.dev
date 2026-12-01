@@ -375,6 +375,12 @@ export function youngRadialTaper(radius) {
   return inner * outer;
 }
 
+export const STAR_FORMATION_GAS_POWER = 1.4;
+const starFormationPerYoungFalloff = (radius) => Math.exp(-STAR_FORMATION_GAS_POWER * (radius - SUN_RADIUS) / DISK.dustScaleLength);
+const RADIAL_SAMPLES = Array.from({ length: 600 }, (_, i) => (i + 0.5) * 50);
+const youngWeighted = (value) => RADIAL_SAMPLES.reduce((sum, radius) => sum + youngRadialTaper(radius) * radius * value(radius), 0);
+export const STAR_FORMATION_PER_YOUNG_AT_SUN = youngWeighted(() => 1) / youngWeighted(starFormationPerYoungFalloff);
+
 function bulgeShape(x, y, z, [a, b, c]) {
   const cos = Math.cos(BAR_ANGLE);
   const sin = Math.sin(BAR_ANGLE);

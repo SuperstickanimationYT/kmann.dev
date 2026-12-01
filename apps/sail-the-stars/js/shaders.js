@@ -2,6 +2,7 @@ import { ARM_SHARPNESS, ARM_WAVE_MEAN, BAR_AXIS_RATIOS, BAR_BOXINESS, CLUMP_CONT
 import { DISPLAY_GAMMA, EYE_ADAPTS_TO_STARLIGHT, SUN_KELVIN } from './exoplanets.js';
 import { DEFLECTION_SAMPLES } from './light-bending.js';
 import { IONIZED_GAS_COLOUR } from './population.js';
+import { STAR_FORMATION_GAS_POWER, STAR_FORMATION_PER_YOUNG_AT_SUN } from './milky-way.js';
 import { GIANT_FACE_OVERSCAN, GIANT_FACE_SIZE } from './giant-shader.js';
 import { SHADOW_MAP_SIZE } from './ground-patches.js';
 import { PHOTO_DEPTH_MAGNITUDES } from './stars.js';
@@ -286,8 +287,7 @@ float starFormingClumping(vec3 p, float footprint) {
 
 const float DIFFUSE_IONIZED_SHARE = 0.59;
 const float HII_CELL_PC = 300.0;
-const float HII_BRIGHTEST_PER_FAINTEST = 1000.0;
-const float HII_MEAN_PER_FAINTEST = log(HII_BRIGHTEST_PER_FAINTEST) / (1.0 - 1.0 / HII_BRIGHTEST_PER_FAINTEST);
+const float HII_BRIGHTEST_PER_FAINTEST_AT_TYPICAL = 1000.0;
 const float HII_FAINTEST_SIGMA_PC = 10.0;
 
 float unitHash(uint h) {
@@ -305,9 +305,11 @@ float shareOfLayerNearMidplane(float sigma, float layerHeight) {
   return exp(0.5 * ratio * ratio) * erfcFit(ratio * 0.70710678);
 }
 
-float hiiRegions(vec2 plane, float height, float layerHeight, float footprint, uint seed) {
+float hiiRegions(vec2 plane, float height, float layerHeight, float footprint, uint seed, float starFormationPerTypical) {
   float blended = smoothstep(0.25 * HII_CELL_PC, 0.5 * HII_CELL_PC, footprint);
   if (blended >= 1.0) return 1.0;
+  float brightestPerFaintest = max(HII_BRIGHTEST_PER_FAINTEST_AT_TYPICAL * starFormationPerTypical, 1.001);
+  float meanPerFaintest = log(brightestPerFaintest) / (1.0 - 1.0 / brightestPerFaintest);
   ivec2 home = ivec2(floor(plane / HII_CELL_PC));
   float total = 0.0;
   for (int dy = -1; dy <= 1; dy++) {
@@ -315,7 +317,7 @@ float hiiRegions(vec2 plane, float height, float layerHeight, float footprint, u
       ivec2 at = home + ivec2(dx, dy);
       uint h = hashUint(uint(at.x) * 0x27d4eb2fu ^ hashUint(uint(at.y) * 0x165667b1u ^ seed));
       vec2 centre = (vec2(at) + vec2(unitHash(h + 1u), unitHash(h + 2u))) * HII_CELL_PC;
-      float brightness = 1.0 / (1.0 - unitHash(h) * (1.0 - 1.0 / HII_BRIGHTEST_PER_FAINTEST));
+      float brightness = 1.0 / (1.0 - unitHash(h) * (1.0 - 1.0 / brightestPerFaintest));
       float sigma = HII_FAINTEST_SIGMA_PC * pow(brightness, 1.0 / 3.0);
       float variance = sigma * sigma + footprint * footprint;
       vec2 off = plane - centre;
@@ -324,11 +326,15 @@ float hiiRegions(vec2 plane, float height, float layerHeight, float footprint, u
       total += brightness * exp(-0.5 * dot(off, off) / variance) / (6.2831853 * variance) * acrossLayer;
     }
   }
-  return mix(total * HII_CELL_PC * HII_CELL_PC / HII_MEAN_PER_FAINTEST, 1.0, blended);
+  return mix(total * HII_CELL_PC * HII_CELL_PC / meanPerFaintest, 1.0, blended);
 }
 
-float ionizedGasClumping(vec2 plane, float height, float layerHeight, float footprint, uint seed) {
-  return DIFFUSE_IONIZED_SHARE + (1.0 - DIFFUSE_IONIZED_SHARE) * hiiRegions(plane, height, layerHeight, footprint, seed);
+const float STAR_FORMATION_GAS_POWER = ${STAR_FORMATION_GAS_POWER.toFixed(2)};
+const float STAR_FORMATION_PER_YOUNG_AT_SUN = ${STAR_FORMATION_PER_YOUNG_AT_SUN.toFixed(6)};
+const float GAS_AT_MEAN_STAR_FORMATION_PER_CENTRE = ${(STAR_FORMATION_GAS_POWER ** -(2 / (STAR_FORMATION_GAS_POWER - 1))).toFixed(6)};
+
+float ionizedGasClumping(vec2 plane, float height, float layerHeight, float footprint, uint seed, float starFormationPerTypical) {
+  return DIFFUSE_IONIZED_SHARE + (1.0 - DIFFUSE_IONIZED_SHARE) * hiiRegions(plane, height, layerHeight, footprint, seed, starFormationPerTypical);
 }
 
 float angularSpeed(float radius) {
@@ -432,7 +438,9 @@ Matter matterAt(vec3 seen, float delayYears, float footprint) {
 
   m.young = uYoungPerArm * arm * youngTaper(radius) * exp(-abs(p.z) / uYoungHeight) * starFormingClumping(p, footprint);
   float awayFromCataloguedNebulae = smoothstep(MADE_UP_HII_NEAREST_SUN_PC, MADE_UP_HII_FULL_SUN_PC, distance(seen.xy, vec2(0.0, uSunRadius)));
-  m.ionized = m.young * mix(1.0, ionizedGasClumping(p.xy, p.z, uYoungHeight, footprint, 41u), awayFromCataloguedNebulae);
+  float starFormationPerYoung = STAR_FORMATION_PER_YOUNG_AT_SUN * exp(-STAR_FORMATION_GAS_POWER * (radius - uSunRadius) / uDustLength);
+  float starFormationPerTypical = arm * youngTaper(radius) * starFormationPerYoung;
+  m.ionized = m.young * starFormationPerYoung * mix(1.0, ionizedGasClumping(p.xy, p.z, uYoungHeight, footprint, 41u, starFormationPerTypical), awayFromCataloguedNebulae);
 
   float clouds = dustClumping(p / DUST_CLOUD_PC + vec3(5.2, 1.3, 7.7), clamp(log2(2.0 * DUST_CLOUD_PC / max(footprint, 0.1)), 0.0, float(MAX_DUST_OCTAVES)));
   float laneArm = armsAt(p.xy * (1.0 + uDustLaneInset / max(radius, 1.0))).x;
@@ -715,7 +723,10 @@ vec3 galaxyGlow(int g, vec3 direction, GalaxyLight reference, out vec3 gasGlow) 
     float oldDisk = (1.0 - youngShare) * disk.x * exponentialDisk(radius, height, scaleLength, oldHeight) * oldClumping;
     float youngDisk = youngShare * disk.x * (gasHere * youngPerGas + youngMapAt(g, inPlane, max(t * uPixelAngle, 0.25 * ds))) * exp(-abs(height) / youngHeight) / (2.0 * youngHeight) * youngClumping;
     float bulge = centreLightAt(g, offset, normal, height, radius, pixelPc);
-    vec3 gasEmission = youngDisk * ionizedGasClumping(vec2(dot(inPlane, galaxyRow(g, ROW_AXIS_U).xyz), dot(inPlane, galaxyRow(g, ROW_AXIS_V).xyz)), height, youngHeight, footprint, uint(g) * 53u + 7u) * uGasPerYoung * uGasColour / reference.farYoung;
+    float gasPerMeanStarForming = max(gasHere, 0.0) / (GAS_AT_MEAN_STAR_FORMATION_PER_CENTRE * gas.x);
+    float gasOnArmCrestAtScaleLength = gas.x * exp(-1.0) * (1.0 + armContrast * (1.0 / ${ARM_WAVE_MEAN.toFixed(6)} - 1.0));
+    float starFormationPerYoung = pow(gasPerMeanStarForming, STAR_FORMATION_GAS_POWER - 1.0);
+    vec3 gasEmission = youngDisk * starFormationPerYoung * ionizedGasClumping(vec2(dot(inPlane, galaxyRow(g, ROW_AXIS_U).xyz), dot(inPlane, galaxyRow(g, ROW_AXIS_V).xyz)), height, youngHeight, footprint, uint(g) * 53u + 7u, pow(gasHere / gasOnArmCrestAtScaleLength, STAR_FORMATION_GAS_POWER)) * uGasPerYoung * uGasColour / reference.farYoung;
     vec3 emission = oldDisk * (oldArms * smoothOldUnresolvedAt(t) + armFollowing * armedUnresolvedAt(t)) / reference.farOld
       + bulge * bulgeUnresolvedAt(t) / reference.farBulge
       + youngDisk * youngUnresolvedAt(t) / reference.farYoung + gasEmission;
