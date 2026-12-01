@@ -2,6 +2,7 @@ import { ARM_SHARPNESS, ARM_WAVE_MEAN, BAR_AXIS_RATIOS, BAR_BOXINESS, CLUMP_CONT
 import { DISPLAY_GAMMA, EYE_ADAPTS_TO_STARLIGHT, SUN_KELVIN } from './exoplanets.js';
 import { DEFLECTION_SAMPLES } from './light-bending.js';
 import { IONIZED_GAS_COLOUR } from './population.js';
+import { STAR_FORMATION_GAS_POWER, STAR_FORMATION_PER_YOUNG_AT_SUN } from './milky-way.js';
 import { GIANT_FACE_OVERSCAN, GIANT_FACE_SIZE } from './giant-shader.js';
 import { SHADOW_MAP_SIZE } from './ground-patches.js';
 import { PHOTO_DEPTH_MAGNITUDES } from './stars.js';
@@ -284,6 +285,58 @@ float starFormingClumping(vec3 p, float footprint) {
   return lognormalClumping(p / STAR_FORMING_COMPLEX_PC + vec3(1.7, 8.1, 3.9), octaves, 11u, STAR_FORMING_LOG_SPREAD);
 }
 
+const float DIFFUSE_IONIZED_SHARE = 0.59;
+const float HII_CELL_PC = 300.0;
+const float HII_BRIGHTEST_PER_FAINTEST_AT_TYPICAL = 1000.0;
+const float HII_FAINTEST_SIGMA_PC = 10.0;
+
+float unitHash(uint h) {
+  return float(hashUint(h)) / 4294967295.0;
+}
+
+float erfcFit(float x) {
+  float t = 1.0 + x * (0.278393 + x * (0.230389 + x * (0.000972 + x * 0.078108)));
+  float t2 = t * t;
+  return 1.0 / (t2 * t2);
+}
+
+float shareOfLayerNearMidplane(float sigma, float layerHeight) {
+  float ratio = sigma / layerHeight;
+  return exp(0.5 * ratio * ratio) * erfcFit(ratio * 0.70710678);
+}
+
+float hiiRegions(vec2 plane, float height, float layerHeight, float footprint, uint seed, float starFormationPerTypical) {
+  float blended = smoothstep(0.25 * HII_CELL_PC, 0.5 * HII_CELL_PC, footprint);
+  if (blended >= 1.0) return 1.0;
+  float brightestPerFaintest = max(HII_BRIGHTEST_PER_FAINTEST_AT_TYPICAL * starFormationPerTypical, 1.001);
+  float meanPerFaintest = log(brightestPerFaintest) / (1.0 - 1.0 / brightestPerFaintest);
+  ivec2 home = ivec2(floor(plane / HII_CELL_PC));
+  float total = 0.0;
+  for (int dy = -1; dy <= 1; dy++) {
+    for (int dx = -1; dx <= 1; dx++) {
+      ivec2 at = home + ivec2(dx, dy);
+      uint h = hashUint(uint(at.x) * 0x27d4eb2fu ^ hashUint(uint(at.y) * 0x165667b1u ^ seed));
+      vec2 centre = (vec2(at) + vec2(unitHash(h + 1u), unitHash(h + 2u))) * HII_CELL_PC;
+      float brightness = 1.0 / (1.0 - unitHash(h) * (1.0 - 1.0 / brightestPerFaintest));
+      float sigma = HII_FAINTEST_SIGMA_PC * pow(brightness, 1.0 / 3.0);
+      float variance = sigma * sigma + footprint * footprint;
+      vec2 off = plane - centre;
+      float acrossLayer = exp(-0.5 * height * height / variance) / (2.5066283 * sqrt(variance))
+        * 2.0 * layerHeight / shareOfLayerNearMidplane(sqrt(variance), layerHeight);
+      total += brightness * exp(-0.5 * dot(off, off) / variance) / (6.2831853 * variance) * acrossLayer;
+    }
+  }
+  return mix(total * HII_CELL_PC * HII_CELL_PC / meanPerFaintest, 1.0, blended);
+}
+
+const float STAR_FORMATION_GAS_POWER = ${STAR_FORMATION_GAS_POWER.toFixed(2)};
+const float STAR_FORMATION_PER_YOUNG_AT_SUN = ${STAR_FORMATION_PER_YOUNG_AT_SUN.toFixed(6)};
+const float GAS_AT_MEAN_STAR_FORMATION_PER_CENTRE = ${(STAR_FORMATION_GAS_POWER ** -(2 / (STAR_FORMATION_GAS_POWER - 1))).toFixed(6)};
+
+float ionizedGasClumping(vec2 plane, float height, float layerHeight, float footprint, uint seed, float starFormationPerTypical) {
+  return DIFFUSE_IONIZED_SHARE + (1.0 - DIFFUSE_IONIZED_SHARE) * hiiRegions(plane, height, layerHeight, footprint, seed, starFormationPerTypical);
+}
+
 float angularSpeed(float radius) {
   return uFlatSpeed * (1.0 - exp(-radius / uRiseScale)) * uSpeedToPcPerYear / max(radius, 50.0);
 }
@@ -361,8 +414,12 @@ struct Matter {
   float armed;
   float bar;
   float young;
+  float ionized;
   float dust;
 };
+
+const float MADE_UP_HII_NEAREST_SUN_PC = 2500.0;
+const float MADE_UP_HII_FULL_SUN_PC = 3500.0;
 
 Matter matterAt(vec3 seen, float delayYears, float footprint) {
   float seenRadius = length(seen.xy);
@@ -380,6 +437,10 @@ Matter matterAt(vec3 seen, float delayYears, float footprint) {
   m.bar = uBulge * exp(-barDistance(barFrame, uBulgeScales)) + uLongBar * exp(-pow(barDistance(barFrame, uLongBarScales), 4.0));
 
   m.young = uYoungPerArm * arm * youngTaper(radius) * exp(-abs(p.z) / uYoungHeight) * starFormingClumping(p, footprint);
+  float awayFromCataloguedNebulae = smoothstep(MADE_UP_HII_NEAREST_SUN_PC, MADE_UP_HII_FULL_SUN_PC, distance(seen.xy, vec2(0.0, uSunRadius)));
+  float starFormationPerYoung = STAR_FORMATION_PER_YOUNG_AT_SUN * exp(-STAR_FORMATION_GAS_POWER * (radius - uSunRadius) / uDustLength);
+  float starFormationPerTypical = arm * youngTaper(radius) * starFormationPerYoung;
+  m.ionized = m.young * starFormationPerYoung * mix(1.0, ionizedGasClumping(p.xy, p.z, uYoungHeight, footprint, 41u, starFormationPerTypical), awayFromCataloguedNebulae);
 
   float clouds = dustClumping(p / DUST_CLOUD_PC + vec3(5.2, 1.3, 7.7), clamp(log2(2.0 * DUST_CLOUD_PC / max(footprint, 0.1)), 0.0, float(MAX_DUST_OCTAVES)));
   float laneArm = armsAt(p.xy * (1.0 + uDustLaneInset / max(radius, 1.0))).x;
@@ -448,7 +509,7 @@ uniform float uGasPerYoung;
 
 in vec2 vUv;
 layout(location = 0) out vec4 outColour;
-layout(location = 1) out vec4 outLightDistance;
+layout(location = 1) out vec4 outLightDistanceAndGas;
 
 const float NEAR_STEP_SHARE = 0.04;
 const float UNKNOWN_LIGHT_LOG2_PC = 12.0;
@@ -608,7 +669,8 @@ float centreLightAt(int g, vec3 offset, vec3 normal, float height, float radius,
   return light + bar.x * exp(-pow(powered.x + powered.y + powered.z, 1.0 / BAR_BOXINESS));
 }
 
-vec3 galaxyGlow(int g, vec3 direction, GalaxyLight reference) {
+vec3 galaxyGlow(int g, vec3 direction, GalaxyLight reference, out vec3 gasGlow) {
+  gasGlow = vec3(0.0);
   vec3 centre = galaxyRow(g, ROW_PLACE).xyz;
   vec3 normal = galaxyRow(g, ROW_NORMAL).xyz;
   float reach = galaxyRow(g, ROW_PLACE).w;
@@ -630,6 +692,7 @@ vec3 galaxyGlow(int g, vec3 direction, GalaxyLight reference) {
   float dustHeight = gas.w;
   float radialStep = min(GALAXY_RADIAL_STEP_SHARE * scaleLength, GALAXY_STRUCTURE_STEP_SHARE * galaxyRow(g, ROW_SERSIC).w);
   vec3 light = vec3(0.0);
+  vec3 gasLight = vec3(0.0);
   vec3 depth = vec3(0.0);
   float s = span.x;
   for (int i = 0; i < GALAXY_STEPS; i++) {
@@ -660,9 +723,13 @@ vec3 galaxyGlow(int g, vec3 direction, GalaxyLight reference) {
     float oldDisk = (1.0 - youngShare) * disk.x * exponentialDisk(radius, height, scaleLength, oldHeight) * oldClumping;
     float youngDisk = youngShare * disk.x * (gasHere * youngPerGas + youngMapAt(g, inPlane, max(t * uPixelAngle, 0.25 * ds))) * exp(-abs(height) / youngHeight) / (2.0 * youngHeight) * youngClumping;
     float bulge = centreLightAt(g, offset, normal, height, radius, pixelPc);
+    float gasPerMeanStarForming = max(gasHere, 0.0) / (GAS_AT_MEAN_STAR_FORMATION_PER_CENTRE * gas.x);
+    float gasOnArmCrestAtScaleLength = gas.x * exp(-1.0) * (1.0 + armContrast * (1.0 / ${ARM_WAVE_MEAN.toFixed(6)} - 1.0));
+    float starFormationPerYoung = pow(gasPerMeanStarForming, STAR_FORMATION_GAS_POWER - 1.0);
+    vec3 gasEmission = youngDisk * starFormationPerYoung * ionizedGasClumping(vec2(dot(inPlane, galaxyRow(g, ROW_AXIS_U).xyz), dot(inPlane, galaxyRow(g, ROW_AXIS_V).xyz)), height, youngHeight, footprint, uint(g) * 53u + 7u, pow(gasHere / gasOnArmCrestAtScaleLength, STAR_FORMATION_GAS_POWER)) * uGasPerYoung * uGasColour / reference.farYoung;
     vec3 emission = oldDisk * (oldArms * smoothOldUnresolvedAt(t) + armFollowing * armedUnresolvedAt(t)) / reference.farOld
       + bulge * bulgeUnresolvedAt(t) / reference.farBulge
-      + youngDisk * (youngUnresolvedAt(t) + uGasPerYoung * uGasColour) / reference.farYoung;
+      + youngDisk * youngUnresolvedAt(t) / reference.farYoung + gasEmission;
     vec3 tau = vec3(0.0);
     if (dustPerGas > 0.0) {
       float dustOctaves = clamp(log2(2.0 * DUST_CLOUD_PC / max(max(t * uPixelAngle, 0.25 * ds), 0.1)), 0.0, float(MAX_DUST_OCTAVES));
@@ -672,11 +739,14 @@ vec3 galaxyGlow(int g, vec3 direction, GalaxyLight reference) {
     }
     vec3 absorbed = absorbedShare(tau);
     light += exp(-depth) * emission * absorbed * ds;
+    gasLight += exp(-depth) * gasEmission * absorbed * ds;
     depth += tau;
     s += ds;
     if (s >= span.y || depth.b > 18.0) break;
   }
-  return light * LIGHT_TO_SURFACE_BRIGHTNESS * galaxyRow(g, ROW_BALANCE).rgb;
+  vec3 toSurface = LIGHT_TO_SURFACE_BRIGHTNESS * galaxyRow(g, ROW_BALANCE).rgb;
+  gasGlow = gasLight * toSurface;
+  return light * toSurface;
 }
 
 const float GALAXY_RESOLVED_FROM_PIXELS = 0.5;
@@ -779,6 +849,7 @@ void main() {
   vec2 span = slabSpan(uCamera, safeDirection, vec3(28000.0, 28000.0, 6000.0));
 
   vec3 light = vec3(0.0);
+  vec3 gasLight = vec3(0.0);
   float resolvable = 0.0;
   float resolvableLog2Distance = 0.0;
   vec3 depth = vec3(0.0);
@@ -802,11 +873,13 @@ void main() {
       Matter m = matterAt(p, t * uYearsPerPc, footprint);
       vec4 stars = m.disk * lookupUnresolved(${TABLE_ROWS.oldUnresolved}, t) + m.bar * lookupUnresolved(${TABLE_ROWS.bulgeUnresolved}, t)
         + m.armed * lookupUnresolved(${TABLE_ROWS.armedUnresolved}, t) + m.young * lookupUnresolved(${TABLE_ROWS.youngUnresolved}, t);
-      vec3 emission = stars.rgb + m.young * uGasPerYoung * uGasColour;
+      vec3 gasEmission = m.ionized * uGasPerYoung * uGasColour;
+      vec3 emission = stars.rgb + gasEmission;
       vec3 tau = m.dust * MAG_TO_TAU * EXTINCTION_BANDS * ds;
       vec3 transmit = exp(-depth);
       vec3 absorbed = absorbedShare(tau);
       light += transmit * emission * ds * absorbed;
+      gasLight += transmit * gasEmission * ds * absorbed;
       float resolvableHere = transmit.g * stars.a * ds * absorbed.g;
       resolvable += resolvableHere;
       resolvableLog2Distance += resolvableHere * log2(t);
@@ -821,8 +894,9 @@ void main() {
       if (s > span.y || depth.b > 18.0) break;
     }
   }
-  outLightDistance = vec4(resolvable > 0.0 ? resolvableLog2Distance / resolvable : UNKNOWN_LIGHT_LOG2_PC, 0.0, 0.0, 1.0);
+  float lightLog2Distance = resolvable > 0.0 ? resolvableLog2Distance / resolvable : UNKNOWN_LIGHT_LOG2_PC;
   light *= LIGHT_TO_SURFACE_BRIGHTNESS;
+  gasLight *= LIGHT_TO_SURFACE_BRIGHTNESS;
   resolvable *= LIGHT_TO_SURFACE_BRIGHTNESS;
 
   for (int n = 0; n < ${MAX_NEBULAE}; n++) {
@@ -874,12 +948,16 @@ void main() {
     float distance = length(centre);
     float sizeAngle = galaxyRow(g, ROW_DISK).y / distance;
     float resolvedShare = smoothstep(GALAXY_RESOLVED_FROM_PIXELS, GALAXY_RESOLVED_BY_PIXELS, sizeAngle / uPixelAngle);
-    vec3 glow = resolvedShare > 0.0 ? resolvedShare * galaxyGlow(g, direction, reference) : vec3(0.0);
+    vec3 gasGlow = vec3(0.0);
+    vec3 glow = resolvedShare > 0.0 ? resolvedShare * galaxyGlow(g, direction, reference, gasGlow) : vec3(0.0);
+    gasLight += resolvedShare * gasGlow * throughMilkyWay;
     if (resolvedShare < 1.0) glow += (1.0 - resolvedShare) * unresolvedGalaxy(g, direction, centre, distance, sizeAngle);
     light += glow * throughMilkyWay;
   }
 
   outColour = vec4(light * uOutputScale, clamp(resolvable / max(light.g, 1e-30), 0.0, 1.0));
+  float gasShare = clamp(dot(gasLight, vec3(1.0)) / max(dot(light, vec3(1.0)), 1e-30), 0.0, 1.0);
+  outLightDistanceAndGas = vec4(lightLog2Distance, gasShare, 0.0, 1.0);
 }`;
 
 export const COCKPIT = `
@@ -3610,7 +3688,7 @@ const float FILL_STAR_LEVELS_PER_OCTAVE = 8.0;
 const int TRAIL_POINTS = ${FILL_STAR_TRAIL.points};
 const float TRAIL_NEAREST_PC = ${FILL_STAR_TRAIL.nearestPc};
 const float UNKNOWN_LIGHT_DISTANCE_PC = 1e12;
-uniform sampler2D uSkyDistance;
+uniform sampler2D uSkyDistanceAndGas;
 uniform vec4 uTrail[TRAIL_POINTS];
 uniform vec2 uTravelledCoarseAndFinePc;
 
@@ -3699,8 +3777,13 @@ vec3 resolvedIntoStars(vec3 light, float resolvableShare, vec3 direction, float 
   return light * (1.0 - starChance * MEAN_RESOLVED_FLUX / max(cellFlux, 1e-30)) + starLight;
 }
 
-vec3 photoColour(vec4 sky, vec3 direction, float dimming, float lightDistancePc) {
-  return photoTone(resolvedIntoStars(1.08e-4 * sky.rgb / uWhiteBalance * pow(10.0, -dimming), sky.a, direction, lightDistancePc));
+const float PHOTO_IONIZED_GAS_BOOST = 50.0;
+const vec3 IONIZED_GAS_COLOUR_PER_BRIGHTNESS = vec3(${IONIZED_GAS_COLOUR.map((band) => (band / (IONIZED_GAS_COLOUR.reduce((sum, value) => sum + value, 0) / 3)).toFixed(6)).join(', ')});
+
+vec3 photoColour(vec4 sky, vec3 direction, float dimming, float lightDistancePc, float gasShare) {
+  float exposure = 1.08e-4 * pow(10.0, -dimming);
+  vec3 extraGas = (PHOTO_IONIZED_GAS_BOOST - 1.0) * gasShare * dot(sky.rgb, vec3(1.0 / 3.0)) * IONIZED_GAS_COLOUR_PER_BRIGHTNESS;
+  return photoTone(resolvedIntoStars(exposure * sky.rgb / uWhiteBalance, sky.a, direction, lightDistancePc) + exposure * extraGas / uWhiteBalance);
 }
 
 vec3 directionBeforeWarp(vec3 direction) {
@@ -4283,8 +4366,8 @@ vec4 sceneSeen(vec3 direction) {
   tint /= max(max(tint.r, tint.g), max(tint.b, 1e-9));
   tint = boostSaturation(tint, mix(1.0, LONG_EXPOSURE_SATURATION, uLongExposure));
   bool photo = uLongExposure > 0.5 && uWarpAxis.w < 0.5;
-  float lightDistancePc = uResolvableInSky > 0.5 ? exp2(texture(uSkyDistance, vUv).r) : UNKNOWN_LIGHT_DISTANCE_PC;
-  vec3 colour = photo ? photoColour(vec4(sky, uResolvableInSky > 0.5 ? texture(uSky, vUv).a : LENSED_RESOLVABLE_SHARE), direction, uAdaptation + uDazzle, lightDistancePc) : mix(vec3(0.86, 0.9, 1.0), tint, colourShare) * max(nakedEyeLightness(logSeen, colourShare), 0.0);
+  vec2 skyDistanceAndGas = uResolvableInSky > 0.5 ? texture(uSkyDistanceAndGas, vUv).rg : vec2(log2(UNKNOWN_LIGHT_DISTANCE_PC), 0.0);
+  vec3 colour = photo ? photoColour(vec4(sky, uResolvableInSky > 0.5 ? texture(uSky, vUv).a : LENSED_RESOLVABLE_SHARE), direction, uAdaptation + uDazzle, exp2(skyDistanceAndGas.x), skyDistanceAndGas.y) : mix(vec3(0.86, 0.9, 1.0), tint, colourShare) * max(nakedEyeLightness(logSeen, colourShare), 0.0);
   vec3 behind = throughFlow(colour) * (1.0 - body.a);
   vec3 throughAir = behind * (1.0 - ground.a) + body.rgb * (1.0 - bodyVeil) + ground.rgb;
   return vec4(mix(throughAir + planet.rgb, planet.rgb, planet.a), max(max(body.a, ground.a), planet.a));
@@ -4564,18 +4647,18 @@ export const SKY_FROM_CUBE_FRAGMENT = `#version 300 es
 precision highp float;
 in vec2 vUv;
 uniform samplerCube uSkyCube;
-uniform samplerCube uLightDistanceCube;
+uniform samplerCube uLightDistanceAndGasCube;
 uniform vec3 uRight;
 uniform vec3 uUp;
 uniform vec3 uForward;
 uniform vec2 uTanHalf;
 layout(location = 0) out vec4 outColour;
-layout(location = 1) out vec4 outLightDistance;
+layout(location = 1) out vec4 outLightDistanceAndGas;
 void main() {
   vec2 ndc = vUv * 2.0 - 1.0;
   vec3 direction = uForward + uRight * ndc.x * uTanHalf.x + uUp * ndc.y * uTanHalf.y;
   outColour = texture(uSkyCube, direction);
-  outLightDistance = texture(uLightDistanceCube, direction);
+  outLightDistanceAndGas = texture(uLightDistanceAndGasCube, direction);
 }`;
 
 export const CAMERA_STAR_VERTEX = `#version 300 es

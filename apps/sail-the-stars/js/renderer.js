@@ -232,7 +232,7 @@ const KEPT_SKY_REACH_CHANGE = 0.02;
 const KEPT_SKY_COARSEST = 1.5;
 const SKY_PIXELS_PER_FRAME = 32768;
 const SKY_CUBE_UNIT = 3;
-const SKY_DISTANCE_UNIT = 22;
+const SKY_DISTANCE_AND_GAS_UNIT = 22;
 const SKY_LAYERS = 2;
 const WARP_TABLE_UNIT = 4;
 const SUN_KELVIN = 5772;
@@ -844,7 +844,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     return texture;
   };
   const skyCube = createSkyCube(SKY_CUBE_UNIT, SKY_CUBE_SIZE);
-  let [keptSky, farSky] = KEPT_SKY_UNITS.map((unit) => ({ unit, cube: createSkyCube(unit, KEPT_SKY_SIZE), distanceCube: createSkyCube(SKY_DISTANCE_UNIT, KEPT_SKY_SIZE, gl.R16F), place: null, ready: false }));
+  let [keptSky, farSky] = KEPT_SKY_UNITS.map((unit) => ({ unit, cube: createSkyCube(unit, KEPT_SKY_SIZE), distanceAndGasCube: createSkyCube(SKY_DISTANCE_AND_GAS_UNIT, KEPT_SKY_SIZE, gl.RG16F), place: null, ready: false }));
   const skyCubeFramebuffer = gl.createFramebuffer();
 
   const warpTable = gl.createTexture();
@@ -876,12 +876,12 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     setUniforms(gl, program, { ...warpShape, ...values, uBandToPhysical: BAND_TO_PHYSICAL, uAdaptation: adaptation });
   }
 
-  function drawSkyCubeFace(cube, size, face, { camera, nebulae, stars }, distanceCube = null) {
+  function drawSkyCubeFace(cube, size, face, { camera, nebulae, stars }, distanceAndGasCube = null) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, skyCubeFramebuffer);
     gl.viewport(0, 0, size, size);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, cube, 0);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, distanceCube, 0);
-    gl.drawBuffers(distanceCube ? [gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1] : [gl.COLOR_ATTACHMENT0]);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, distanceAndGasCube, 0);
+    gl.drawBuffers(distanceAndGasCube ? [gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1] : [gl.COLOR_ATTACHMENT0]);
     drawSky({ camera, basis: CUBE_FACES[face], tanHalf: [1, 1], pixelAngle: Math.PI / 2 / size }, nebulae, stars.reaches, 1, 1);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
@@ -913,7 +913,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     const column = withinFace % KEPT_SKY_TILES_ACROSS;
     const row = Math.floor(withinFace / KEPT_SKY_TILES_ACROSS);
     scissored(column * KEPT_SKY_TILE, row * KEPT_SKY_TILE, KEPT_SKY_TILE, KEPT_SKY_TILE, () =>
-      drawSkyCubeFace(sky.cube, KEPT_SKY_SIZE, Math.floor(tile / KEPT_SKY_TILES_ACROSS ** 2), place, sky.distanceCube));
+      drawSkyCubeFace(sky.cube, KEPT_SKY_SIZE, Math.floor(tile / KEPT_SKY_TILES_ACROSS ** 2), place, sky.distanceAndGasCube));
     sky.ready = sky.tiles >= KEPT_SKY_TILE_COUNT;
   }
 
@@ -928,10 +928,10 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.useProgram(skyFromCubeProgram.program);
     setUniforms(gl, skyFromCubeProgram, viewUniforms(view));
     gl.uniform1i(skyFromCubeProgram.uniforms.uSkyCube, keptSky.unit);
-    gl.activeTexture(gl.TEXTURE0 + SKY_DISTANCE_UNIT);
-    gl.bindTexture(gl.TEXTURE_CUBE_MAP, keptSky.distanceCube);
+    gl.activeTexture(gl.TEXTURE0 + SKY_DISTANCE_AND_GAS_UNIT);
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, keptSky.distanceAndGasCube);
     gl.activeTexture(gl.TEXTURE0);
-    gl.uniform1i(skyFromCubeProgram.uniforms.uLightDistanceCube, SKY_DISTANCE_UNIT);
+    gl.uniform1i(skyFromCubeProgram.uniforms.uLightDistanceAndGasCube, SKY_DISTANCE_AND_GAS_UNIT);
     gl.bindVertexArray(emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
@@ -1505,11 +1505,11 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, lens?.sky ?? shownSky.textures[0]);
       gl.uniform1i(program.uniforms.uSky, 0);
-      if (program.uniforms.uSkyDistance) {
-        gl.activeTexture(gl.TEXTURE0 + SKY_DISTANCE_UNIT);
+      if (program.uniforms.uSkyDistanceAndGas) {
+        gl.activeTexture(gl.TEXTURE0 + SKY_DISTANCE_AND_GAS_UNIT);
         gl.bindTexture(gl.TEXTURE_2D, shownSky.textures[1]);
         gl.activeTexture(gl.TEXTURE0);
-        gl.uniform1i(program.uniforms.uSkyDistance, SKY_DISTANCE_UNIT);
+        gl.uniform1i(program.uniforms.uSkyDistanceAndGas, SKY_DISTANCE_AND_GAS_UNIT);
         setArray(gl, program, 'uTrail', fillStarTrail.offsets(view.camera), 4);
         setUniforms(gl, program, { uTravelledCoarseAndFinePc: fillStarTrail.travelledCoarseAndFinePc() });
       }
