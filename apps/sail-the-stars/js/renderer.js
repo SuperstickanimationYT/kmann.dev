@@ -13,12 +13,13 @@ import { planckNanomaggies } from './warp.js';
 import {
   BODIES_FRAGMENT, CAMERA_STAR_FRAGMENT, CAMERA_STAR_VERTEX, CLOUD_BAKED_OCTAVES, CLOUD_BILLOWS_FRAGMENT, CLOUD_FRAGMENT, CLOUD_MAP_SIZE, CLOUD_NEARBY_FRAGMENT, CLOUD_NEARBY_WIDTH, DEVELOP_FRAGMENT, EARTH_CLOUDS, LAYERS_PER_MAP,
   EYE_FRAGMENT, EYE_STAR_FRAGMENT, EYE_STAR_VERTEX, FULLSCREEN_VERTEX,
-  GROUND_DETAIL_PERIOD_CELLS, GROUND_DETAIL_SLOPE_RANGE, GROUND_SKY_FRAGMENT, LATTICE_PERIOD, MAX_BODIES, MAX_HAZY, MAX_GALAXIES, MAX_NEBULAE, NOISE_SIZE, OTHER_SUNS_PER_BODY,
+  GROUND_DETAIL_PERIOD_CELLS, GROUND_DETAIL_SLOPE_RANGE, GROUND_SKY_FRAGMENT, FILL_STAR_TRAIL, LATTICE_PERIOD, MAX_BODIES, MAX_HAZY, MAX_GALAXIES, MAX_NEBULAE, NOISE_SIZE, OTHER_SUNS_PER_BODY,
   PATCH_FRAGMENT, PATCH_VERTEX, RIVER_FRAGMENT, RIVER_VERTEX, SAMPLE_FRAGMENT, SAMPLE_LOG_FLOOR, SAMPLE_LOG_SPAN, ROCK_SHADOW_LAYER, SHADOW_CASCADES, SHADOW_FRAGMENT, SHADOW_VERTEX,
   SKY_FRAGMENT, SKY_FROM_CUBE_FRAGMENT, SURFACES_FRAGMENT, INVENTED_SURFACES_FRAGMENT, TABLE_HEIGHT, TABLE_ROWS, TABLE_WIDTH,
   FAINTEST_PHOTO_STAR, METER_FRAGMENT, UNRESOLVED_FARTHEST, UNRESOLVED_NEAREST, UNRESOLVED_STEPS,
   SIMULATED_CLOUD_SIZE,
 } from './shaders.js';
+import { createFillStarTrail } from './fill-star-trail.js';
 import { createSettlementPainter, settlementShown } from './settlements.js';
 import { speculationShown } from './speculation.js';
 import { createCraftView } from './craft-view.js';
@@ -230,11 +231,9 @@ const KEPT_SKY_DRIFT_PC = 0.01;
 const KEPT_SKY_REACH_CHANGE = 0.02;
 const KEPT_SKY_COARSEST = 1.5;
 const SKY_PIXELS_PER_FRAME = 32768;
-const FINE_NEAR_STEP_SHARE = 0.04;
-const MOVING_NEAR_STEP_PIXELS = 40;
-const COARSEST_NEAR_STEP_SHARE = 0.12;
-const movingNearStepShare = (pixelAngle) => Math.min(Math.max(MOVING_NEAR_STEP_PIXELS * pixelAngle, FINE_NEAR_STEP_SHARE), COARSEST_NEAR_STEP_SHARE);
 const SKY_CUBE_UNIT = 3;
+const SKY_DISTANCE_UNIT = 22;
+const SKY_LAYERS = 2;
 const WARP_TABLE_UNIT = 4;
 const SUN_KELVIN = 5772;
 const BAND_MICRONS = [0.658, 0.551, 0.445];
@@ -832,11 +831,11 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   let cameraSignal = null;
   let cameraPicture = null;
 
-  const createSkyCube = (unit, size) => {
+  const createSkyCube = (unit, size, format = gl.RGBA16F) => {
     const texture = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_CUBE_MAP, texture);
-    gl.texStorage2D(gl.TEXTURE_CUBE_MAP, 1, gl.RGBA16F, size, size);
+    gl.texStorage2D(gl.TEXTURE_CUBE_MAP, 1, format, size, size);
     gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -845,7 +844,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     return texture;
   };
   const skyCube = createSkyCube(SKY_CUBE_UNIT, SKY_CUBE_SIZE);
-  let [keptSky, farSky] = KEPT_SKY_UNITS.map((unit) => ({ unit, cube: createSkyCube(unit, KEPT_SKY_SIZE), place: null, ready: false }));
+  let [keptSky, farSky] = KEPT_SKY_UNITS.map((unit) => ({ unit, cube: createSkyCube(unit, KEPT_SKY_SIZE), distanceCube: createSkyCube(SKY_DISTANCE_UNIT, KEPT_SKY_SIZE, gl.R16F), place: null, ready: false }));
   const skyCubeFramebuffer = gl.createFramebuffer();
 
   const warpTable = gl.createTexture();
@@ -877,10 +876,12 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     setUniforms(gl, program, { ...warpShape, ...values, uBandToPhysical: BAND_TO_PHYSICAL, uAdaptation: adaptation });
   }
 
-  function drawSkyCubeFace(cube, size, face, { camera, nebulae, stars }) {
+  function drawSkyCubeFace(cube, size, face, { camera, nebulae, stars }, distanceCube = null) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, skyCubeFramebuffer);
     gl.viewport(0, 0, size, size);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, cube, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, distanceCube, 0);
+    gl.drawBuffers(distanceCube ? [gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1] : [gl.COLOR_ATTACHMENT0]);
     drawSky({ camera, basis: CUBE_FACES[face], tanHalf: [1, 1], pixelAngle: Math.PI / 2 / size }, nebulae, stars.reaches, 1, 1);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
@@ -912,7 +913,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     const column = withinFace % KEPT_SKY_TILES_ACROSS;
     const row = Math.floor(withinFace / KEPT_SKY_TILES_ACROSS);
     scissored(column * KEPT_SKY_TILE, row * KEPT_SKY_TILE, KEPT_SKY_TILE, KEPT_SKY_TILE, () =>
-      drawSkyCubeFace(sky.cube, KEPT_SKY_SIZE, Math.floor(tile / KEPT_SKY_TILES_ACROSS ** 2), place));
+      drawSkyCubeFace(sky.cube, KEPT_SKY_SIZE, Math.floor(tile / KEPT_SKY_TILES_ACROSS ** 2), place, sky.distanceCube));
     sky.ready = sky.tiles >= KEPT_SKY_TILE_COUNT;
   }
 
@@ -927,6 +928,10 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.useProgram(skyFromCubeProgram.program);
     setUniforms(gl, skyFromCubeProgram, viewUniforms(view));
     gl.uniform1i(skyFromCubeProgram.uniforms.uSkyCube, keptSky.unit);
+    gl.activeTexture(gl.TEXTURE0 + SKY_DISTANCE_UNIT);
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, keptSky.distanceCube);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(skyFromCubeProgram.uniforms.uLightDistanceCube, SKY_DISTANCE_UNIT);
     gl.bindVertexArray(emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
@@ -941,10 +946,10 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.activeTexture(gl.TEXTURE0);
   }
 
-  function drawSky(view, nebulae, reaches, outputScale, seed, nearStepShare = FINE_NEAR_STEP_SHARE) {
+  function drawSky(view, nebulae, reaches, outputScale, seed) {
     gl.useProgram(skyProgram.program);
     bindGalaxyTextures(skyProgram);
-    setUniforms(gl, skyProgram, { ...viewUniforms(view), uOutputScale: outputScale, uFrameSeed: { uint: seed }, uNearStepShare: nearStepShare });
+    setUniforms(gl, skyProgram, { ...viewUniforms(view), uOutputScale: outputScale, uFrameSeed: { uint: seed } });
     writeUnresolved(tableRow(tables, TABLE_ROWS.oldUnresolved), SMOOTH_OLD_BINS, reaches.slice(YOUNG_BINS.length));
     writeUnresolved(tableRow(tables, TABLE_ROWS.armedUnresolved), ARMED_BINS, reaches.slice(YOUNG_BINS.length));
     writeUnresolved(tableRow(tables, TABLE_ROWS.youngUnresolved), YOUNG_BINS, reaches.slice(0, YOUNG_BINS.length));
@@ -982,6 +987,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.disable(gl.BLEND);
   }
 
+  const fillStarTrail = createFillStarTrail(FILL_STAR_TRAIL);
   const skyTargets = new Map();
   let shownSky = null;
 
@@ -991,7 +997,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     let target = skyTargets.get(resolution);
     if (!target || target.width !== width || target.height !== height) {
       target?.destroy();
-      target = createTarget(gl, width, height);
+      target = createTarget(gl, width, height, SKY_LAYERS);
       skyTargets.set(resolution, target);
     }
     return target;
@@ -1012,13 +1018,19 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, shownSky.framebuffer);
     gl.viewport(0, 0, shownSky.width, shownSky.height);
     if (keptSkyFineEnough(pixelAngle)) drawKeptSky(view);
-    else drawSky({ ...view, pixelAngle }, place.nebulae, place.stars.reaches, 1, seed, movingNearStepShare(pixelAngle));
+    else drawSky({ ...view, pixelAngle }, place.nebulae, place.stars.reaches, 1, seed);
   }
 
   function copySky(from, to) {
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from.framebuffer);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to.framebuffer);
-    gl.blitFramebuffer(0, 0, from.width, from.height, 0, 0, to.width, to.height, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+    for (let layer = 0; layer < SKY_LAYERS; layer++) {
+      gl.readBuffer(gl.COLOR_ATTACHMENT0 + layer);
+      gl.drawBuffers(Array.from({ length: SKY_LAYERS }, (_, i) => (i === layer ? gl.COLOR_ATTACHMENT0 + layer : gl.NONE)));
+      gl.blitFramebuffer(0, 0, from.width, from.height, 0, 0, to.width, to.height, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+    }
+    gl.readBuffer(gl.COLOR_ATTACHMENT0);
+    gl.drawBuffers(Array.from({ length: SKY_LAYERS }, (_, i) => gl.COLOR_ATTACHMENT0 + i));
   }
 
   function sharpenSky(view, place) {
@@ -1476,6 +1488,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     if (starsChanged) uploadStars(eyeStars, stars);
     if (!warp) {
       const place = { camera: view.camera, nebulae, stars };
+      fillStarTrail.follow(view.camera);
       growKeptSky(place);
       if (beyond) growSky(farSky, { camera: beyond.camera, nebulae, stars: beyond.stars });
       if (skyResolution) startSky(view, place, skyResolution, skySharpening, seed);
@@ -1492,6 +1505,14 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, lens?.sky ?? shownSky.textures[0]);
       gl.uniform1i(program.uniforms.uSky, 0);
+      if (program.uniforms.uSkyDistance) {
+        gl.activeTexture(gl.TEXTURE0 + SKY_DISTANCE_UNIT);
+        gl.bindTexture(gl.TEXTURE_2D, shownSky.textures[1]);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.uniform1i(program.uniforms.uSkyDistance, SKY_DISTANCE_UNIT);
+        setArray(gl, program, 'uTrail', fillStarTrail.offsets(view.camera), 4);
+        setUniforms(gl, program, { uTravelledCoarseAndFinePc: fillStarTrail.travelledCoarseAndFinePc() });
+      }
       setUniforms(gl, program, { ...viewUniforms(view), uWhiteBalance: WHITE_BALANCE, uFrameSeed: { uint: seed }, uLongExposure: longExposure ? 1 : 0, ...photoTone, uFlowOn: lens?.glowing ? 1 : 0, uResolvableInSky: lens?.sky ? 0 : 1, uDazzle: lens?.dazzle ?? 0 });
       blackHoleView.bindDeflections(program, lens, holeInFront);
       setCockpit(program, cockpit);

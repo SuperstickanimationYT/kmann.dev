@@ -12,6 +12,7 @@ export const LAYERS_PER_MAP = 3;
 export const MAX_NEBULAE = 64;
 export const MAX_BODIES = 12;
 export const OTHER_SUNS_PER_BODY = 2;
+export const FILL_STAR_TRAIL = { points: 20, nearestPc: 0.25, coarseStepPc: 4096 };
 export const GROUND_HIT = 2;
 export const SHUTTER_SHARE = 0.5;
 export const LONGEST_BLUR_PIXELS = 40;
@@ -444,10 +445,13 @@ uniform float uOutputScale;
 uniform uint uFrameSeed;
 uniform vec3 uGasColour;
 uniform float uGasPerYoung;
-uniform float uNearStepShare;
 
 in vec2 vUv;
-out vec4 outColour;
+layout(location = 0) out vec4 outColour;
+layout(location = 1) out vec4 outLightDistance;
+
+const float NEAR_STEP_SHARE = 0.04;
+const float UNKNOWN_LIGHT_LOG2_PC = 12.0;
 
 const int MAX_STEPS = 400;
 const float NEAR_DUST_REACH_PC = 2500.0;
@@ -776,6 +780,7 @@ void main() {
 
   vec3 light = vec3(0.0);
   float resolvable = 0.0;
+  float resolvableLog2Distance = 0.0;
   vec3 depth = vec3(0.0);
   float checkpointDistance[CHECKPOINTS];
   float checkpointDepth[CHECKPOINTS];
@@ -789,7 +794,7 @@ void main() {
       vec3 probe = uCamera + direction * s;
       float zStep = (abs(probe.z) * 0.35 + 25.0) / max(abs(direction.z), 0.02);
       bool nearDust = s < NEAR_DUST_REACH_PC;
-      float reachStep = max(nearDust ? NEAREST_STEP_PC : 4.0, (nearDust ? uNearStepShare : 0.03) * s);
+      float reachStep = max(nearDust ? NEAREST_STEP_PC : 4.0, (nearDust ? NEAR_STEP_SHARE : 0.03) * s);
       float ds = clamp(min(zStep, nearDust ? reachStep : max(reachStep, 0.012 * (span.y - span.x))), NEAREST_STEP_PC, 1600.0);
       float t = s + ds * (i == 0 ? jitter : 0.5);
       vec3 p = uCamera + direction * t;
@@ -802,7 +807,9 @@ void main() {
       vec3 transmit = exp(-depth);
       vec3 absorbed = absorbedShare(tau);
       light += transmit * emission * ds * absorbed;
-      resolvable += transmit.g * stars.a * ds * absorbed.g;
+      float resolvableHere = transmit.g * stars.a * ds * absorbed.g;
+      resolvable += resolvableHere;
+      resolvableLog2Distance += resolvableHere * log2(t);
       depth += tau;
       if (t >= nextCheckpoint && checkpoints < CHECKPOINTS) {
         checkpointDistance[checkpoints] = t;
@@ -814,6 +821,7 @@ void main() {
       if (s > span.y || depth.b > 18.0) break;
     }
   }
+  outLightDistance = vec4(resolvable > 0.0 ? resolvableLog2Distance / resolvable : UNKNOWN_LIGHT_LOG2_PC, 0.0, 0.0, 1.0);
   light *= LIGHT_TO_SURFACE_BRIGHTNESS;
   resolvable *= LIGHT_TO_SURFACE_BRIGHTNESS;
 
@@ -3593,8 +3601,26 @@ const float MEAN_RESOLVED_FLUX = STAR_COUNT_SLOPE / (1.0 - STAR_COUNT_SLOPE)
   * (pow(BRIGHTEST_RESOLVED_FLUX, 1.0 - STAR_COUNT_SLOPE) - pow(FAINTEST_RESOLVED_FLUX, 1.0 - STAR_COUNT_SLOPE))
   / (pow(FAINTEST_RESOLVED_FLUX, -STAR_COUNT_SLOPE) - pow(BRIGHTEST_RESOLVED_FLUX, -STAR_COUNT_SLOPE));
 const float STAR_BLUR_PIXELS = 0.6;
-const int STAR_CELL_REACH = 2;
+const int STAR_CELL_REACH = 1;
 const float STAR_WARMTH_SPREAD = 0.25;
+const int FILL_STAR_PHASES = 2;
+const float FILL_STAR_RESET_SHARE = 0.25;
+const float FILL_STAR_FADE = 0.15;
+const float FILL_STAR_LEVELS_PER_OCTAVE = 8.0;
+const int TRAIL_POINTS = ${FILL_STAR_TRAIL.points};
+const float TRAIL_NEAREST_PC = ${FILL_STAR_TRAIL.nearestPc};
+const float UNKNOWN_LIGHT_DISTANCE_PC = 1e12;
+uniform sampler2D uSkyDistance;
+uniform vec4 uTrail[TRAIL_POINTS];
+uniform vec2 uTravelledCoarseAndFinePc;
+
+vec3 trailAt(float backPc) {
+  float level = log2(max(backPc, 1e-9) / TRAIL_NEAREST_PC);
+  if (level <= 0.0) return uTrail[0].xyz * max(backPc, 0.0) / TRAIL_NEAREST_PC;
+  int below = min(int(level), TRAIL_POINTS - 1);
+  int above = min(below + 1, TRAIL_POINTS - 1);
+  return mix(uTrail[below].xyz, uTrail[above].xyz, below == above ? 0.0 : fract(level));
+}
 
 vec3 photoTone(vec3 light) {
   vec3 overBlack = max(light - uPhotoBlack, 0.0) / (PHOTO_WHITE - uPhotoBlack);
@@ -3615,14 +3641,8 @@ float sampledStarFlux(float u) {
   return pow(faint - u * (faint - bright), -1.0 / STAR_COUNT_SLOPE);
 }
 
-vec3 resolvedIntoStars(vec3 light, float resolvableShare, vec3 direction) {
-  vec3 across = abs(direction);
-  int axis = across.x > across.y ? (across.x > across.z ? 0 : 2) : (across.y > across.z ? 1 : 2);
-  float major = direction[axis];
-  vec2 onFace = vec2(direction[(axis + 1) % 3], direction[(axis + 2) % 3]) / abs(major);
+vec3 resolvedIntoStars(vec3 light, float resolvableShare, vec3 direction, float lightDistancePc) {
   float cell = exp2(ceil(log2(uPixelAngle)));
-  ivec2 home = ivec2(floor(onFace / cell));
-  uint faceSeed = uint(axis * 2 + (major > 0.0 ? 1 : 0)) * 0x9e3779b9u + uint(log2(cell) + 64.0) * 0x85ebca6bu;
   float brightness = dot(light, vec3(1.0 / 3.0));
   float cellArcsec2 = cell * cell * ARCSEC2_PER_STERADIAN;
   float cellFlux = brightness * cellArcsec2 / CANDELAS_PER_FLUX_PER_ARCSEC2;
@@ -3630,21 +3650,48 @@ vec3 resolvedIntoStars(vec3 light, float resolvableShare, vec3 direction) {
   float pixelArcsec2 = uPixelAngle * uPixelAngle * ARCSEC2_PER_STERADIAN;
   float stars = 0.0;
   vec3 warmth = vec3(0.0);
-  for (int dy = -STAR_CELL_REACH; dy <= STAR_CELL_REACH; dy++) {
-    for (int dx = -STAR_CELL_REACH; dx <= STAR_CELL_REACH; dx++) {
-      ivec2 at = home + ivec2(dx, dy);
-      uint h = hashUint(uint(at.x) * 0x27d4eb2fu ^ hashUint(uint(at.y) * 0x165667b1u ^ faceSeed));
-      if (hashUnit(h) >= starChance) continue;
-      vec2 spot = (vec2(at) + vec2(hashUnit(hashUint(h + 1u)), hashUnit(hashUint(h + 2u)))) * cell;
-      vec3 star = vec3(0.0);
-      star[axis] = sign(major);
-      star[(axis + 1) % 3] = spot.x;
-      star[(axis + 2) % 3] = spot.y;
-      float pixels = length(normalize(star) - direction) / uPixelAngle;
-      float spread = exp(-pixels * pixels / (2.0 * STAR_BLUR_PIXELS * STAR_BLUR_PIXELS)) / (6.2831853 * STAR_BLUR_PIXELS * STAR_BLUR_PIXELS);
-      float flux = sampledStarFlux(hashUnit(hashUint(h + 3u))) * spread;
-      stars += flux;
-      warmth += flux * (hashUnit(hashUint(h + 4u)) - 0.5) * vec3(STAR_WARMTH_SPREAD, 0.0, -STAR_WARMTH_SPREAD);
+  float levelAt = log2(lightDistancePc) * FILL_STAR_LEVELS_PER_OCTAVE;
+  for (int level = 0; level < 2; level++) {
+    float levelIndex = floor(levelAt) + float(level);
+    float levelWeight = level == 0 ? 1.0 - fract(levelAt) : fract(levelAt);
+    float reach = exp2(levelIndex / FILL_STAR_LEVELS_PER_OCTAVE);
+    float period = FILL_STAR_RESET_SHARE * exp2(floor(levelIndex / FILL_STAR_LEVELS_PER_OCTAVE));
+    for (int phase = 0; phase < FILL_STAR_PHASES; phase++) {
+      float progress = fract(uTravelledCoarseAndFinePc.x / period) + uTravelledCoarseAndFinePc.y / period + float(phase) / float(FILL_STAR_PHASES);
+      float along = fract(progress);
+      float weight = levelWeight * (1.0 - abs(2.0 * along - 1.0));
+      if (weight <= 0.0) continue;
+      vec3 anchor = trailAt(along * period);
+      float towardAnchor = dot(direction, anchor);
+      float alongSight = towardAnchor + sqrt(towardAnchor * towardAnchor - dot(anchor, anchor) + reach * reach);
+      vec3 seen = normalize(direction * alongSight - anchor);
+      vec3 across = abs(seen);
+      int axis = across.x > across.y ? (across.x > across.z ? 0 : 2) : (across.y > across.z ? 1 : 2);
+      float major = seen[axis];
+      vec2 onFace = vec2(seen[(axis + 1) % 3], seen[(axis + 2) % 3]) / abs(major);
+      ivec2 home = ivec2(floor(onFace / cell));
+      uint faceSeed = uint(axis * 2 + (major > 0.0 ? 1 : 0)) * 0x9e3779b9u + uint(log2(cell) + 64.0) * 0x85ebca6bu
+        ^ hashUint(uint(floor(progress)) * 0x2545f491u + uint(phase) * 0x68e31da4u + uint(levelIndex + 512.0) * 0x5bd1e995u);
+      for (int dy = -STAR_CELL_REACH; dy <= STAR_CELL_REACH; dy++) {
+        for (int dx = -STAR_CELL_REACH; dx <= STAR_CELL_REACH; dx++) {
+          ivec2 at = home + ivec2(dx, dy);
+          uint h = hashUint(uint(at.x) * 0x27d4eb2fu ^ hashUint(uint(at.y) * 0x165667b1u ^ faceSeed));
+          if (hashUnit(h) >= starChance) continue;
+          float shown = clamp((weight * (1.0 + FILL_STAR_FADE) - hashUnit(hashUint(h + 5u))) / FILL_STAR_FADE, 0.0, 1.0);
+          if (shown <= 0.0) continue;
+          vec2 spot = (vec2(at) + vec2(hashUnit(hashUint(h + 1u)), hashUnit(hashUint(h + 2u)))) * cell;
+          vec3 star = vec3(0.0);
+          star[axis] = sign(major);
+          star[(axis + 1) % 3] = spot.x;
+          star[(axis + 2) % 3] = spot.y;
+          vec3 apparent = normalize(anchor + normalize(star) * reach);
+          float pixels = length(apparent - direction) / uPixelAngle;
+          float spread = exp(-pixels * pixels / (2.0 * STAR_BLUR_PIXELS * STAR_BLUR_PIXELS)) / (6.2831853 * STAR_BLUR_PIXELS * STAR_BLUR_PIXELS);
+          float flux = sampledStarFlux(hashUnit(hashUint(h + 3u))) * spread * shown;
+          stars += flux;
+          warmth += flux * (hashUnit(hashUint(h + 4u)) - 0.5) * vec3(STAR_WARMTH_SPREAD, 0.0, -STAR_WARMTH_SPREAD);
+        }
+      }
     }
   }
   vec3 tint = light / max(brightness, 1e-30);
@@ -3652,8 +3699,8 @@ vec3 resolvedIntoStars(vec3 light, float resolvableShare, vec3 direction) {
   return light * (1.0 - starChance * MEAN_RESOLVED_FLUX / max(cellFlux, 1e-30)) + starLight;
 }
 
-vec3 photoColour(vec4 sky, vec3 direction, float dimming) {
-  return photoTone(resolvedIntoStars(1.08e-4 * sky.rgb / uWhiteBalance * pow(10.0, -dimming), sky.a, direction));
+vec3 photoColour(vec4 sky, vec3 direction, float dimming, float lightDistancePc) {
+  return photoTone(resolvedIntoStars(1.08e-4 * sky.rgb / uWhiteBalance * pow(10.0, -dimming), sky.a, direction, lightDistancePc));
 }
 
 vec3 directionBeforeWarp(vec3 direction) {
@@ -4236,7 +4283,8 @@ vec4 sceneSeen(vec3 direction) {
   tint /= max(max(tint.r, tint.g), max(tint.b, 1e-9));
   tint = boostSaturation(tint, mix(1.0, LONG_EXPOSURE_SATURATION, uLongExposure));
   bool photo = uLongExposure > 0.5 && uWarpAxis.w < 0.5;
-  vec3 colour = photo ? photoColour(vec4(sky, uResolvableInSky > 0.5 ? texture(uSky, vUv).a : LENSED_RESOLVABLE_SHARE), direction, uAdaptation + uDazzle) : mix(vec3(0.86, 0.9, 1.0), tint, colourShare) * max(nakedEyeLightness(logSeen, colourShare), 0.0);
+  float lightDistancePc = uResolvableInSky > 0.5 ? exp2(texture(uSkyDistance, vUv).r) : UNKNOWN_LIGHT_DISTANCE_PC;
+  vec3 colour = photo ? photoColour(vec4(sky, uResolvableInSky > 0.5 ? texture(uSky, vUv).a : LENSED_RESOLVABLE_SHARE), direction, uAdaptation + uDazzle, lightDistancePc) : mix(vec3(0.86, 0.9, 1.0), tint, colourShare) * max(nakedEyeLightness(logSeen, colourShare), 0.0);
   vec3 behind = throughFlow(colour) * (1.0 - body.a);
   vec3 throughAir = behind * (1.0 - ground.a) + body.rgb * (1.0 - bodyVeil) + ground.rgb;
   return vec4(mix(throughAir + planet.rgb, planet.rgb, planet.a), max(max(body.a, ground.a), planet.a));
@@ -4516,14 +4564,18 @@ export const SKY_FROM_CUBE_FRAGMENT = `#version 300 es
 precision highp float;
 in vec2 vUv;
 uniform samplerCube uSkyCube;
+uniform samplerCube uLightDistanceCube;
 uniform vec3 uRight;
 uniform vec3 uUp;
 uniform vec3 uForward;
 uniform vec2 uTanHalf;
-out vec4 outColour;
+layout(location = 0) out vec4 outColour;
+layout(location = 1) out vec4 outLightDistance;
 void main() {
   vec2 ndc = vUv * 2.0 - 1.0;
-  outColour = texture(uSkyCube, uForward + uRight * ndc.x * uTanHalf.x + uUp * ndc.y * uTanHalf.y);
+  vec3 direction = uForward + uRight * ndc.x * uTanHalf.x + uUp * ndc.y * uTanHalf.y;
+  outColour = texture(uSkyCube, direction);
+  outLightDistance = texture(uLightDistanceCube, direction);
 }`;
 
 export const CAMERA_STAR_VERTEX = `#version 300 es
