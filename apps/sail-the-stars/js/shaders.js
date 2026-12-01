@@ -1,4 +1,5 @@
 import { ARM_SHARPNESS, ARM_WAVE_MEAN, BAR_AXIS_RATIOS, BAR_BOXINESS, CLUMP_CONTRAST, DUST_LANE_INSET_SCALE_LENGTHS, MAX_RINGS, SPLIT_EDGE_DEGREES, SPLIT_GAP_WIDTHS } from './galaxies.js';
+import { DISPLAY_GAMMA, EYE_ADAPTS_TO_STARLIGHT, SUN_KELVIN } from './exoplanets.js';
 import { DEFLECTION_SAMPLES } from './light-bending.js';
 import { IONIZED_GAS_COLOUR } from './population.js';
 import { GIANT_FACE_OVERSCAN, GIANT_FACE_SIZE } from './giant-shader.js';
@@ -10,6 +11,7 @@ import { ANCHOR_METRES, COAST_ROUGHNESS, CRATER_CELL_SHIFT_STEPS, CRATER_CHANCE,
 export const LAYERS_PER_MAP = 3;
 export const MAX_NEBULAE = 64;
 export const MAX_BODIES = 12;
+export const OTHER_SUNS_PER_BODY = 2;
 export const GROUND_HIT = 2;
 export const SHUTTER_SHARE = 0.5;
 export const LONGEST_BLUR_PIXELS = 40;
@@ -1068,7 +1070,32 @@ uniform vec4 uBodyLook[${MAX_BODIES}];
 uniform vec4 uBodyMap[${MAX_BODIES}];
 uniform vec4 uBodyGlow[${MAX_BODIES}];
 uniform vec4 uBodyLamp[${MAX_BODIES}];
+uniform vec4 uBodyOtherSun[${MAX_BODIES * OTHER_SUNS_PER_BODY}];
 uniform vec3 uStarlight;
+const int OTHER_SUNS_PER_BODY = ${OTHER_SUNS_PER_BODY};
+
+const float SUN_KELVIN = ${SUN_KELVIN}.0;
+const float ADAPTED_STARLIGHT_POWER = ${DISPLAY_GAMMA * EYE_ADAPTS_TO_STARLIGHT};
+
+vec4 otherSunOf(int i, int k) {
+  return uBodyOtherSun[i * OTHER_SUNS_PER_BODY + k];
+}
+
+vec3 adaptedStarColour(vec3 bands) {
+  vec3 relative = bands / planckBands(SUN_KELVIN);
+  return pow(relative / max(relative.r, max(relative.g, relative.b)), vec3(ADAPTED_STARLIGHT_POWER));
+}
+
+vec3 ownSunTint(int i) {
+  if (otherSunOf(i, 0).w <= 0.0) return vec3(1.0);
+  return adaptedStarColour(uBodyLamp[i].rgb) / max(uStarlight, vec3(1e-6));
+}
+
+vec3 otherSunLight(int i, vec4 other) {
+  vec3 own = adaptedStarColour(uBodyLamp[i].rgb);
+  vec3 colour = adaptedStarColour(planckBands(other.w));
+  return length(other.xyz) * own.g * colour / max(colour.g, 1e-6) / max(uStarlight, vec3(1e-6));
+}
 uniform highp sampler2DArray uBodyColour;
 uniform highp sampler2DArray uBodyHeight;
 uniform highp sampler2DArray uGiantFaces;
@@ -2395,7 +2422,16 @@ vec3 shadeBody(int i, vec3 direction, float hit, float radius) {
     float sheetLight = daylight > 0.0 ? cloudSheetLight(cloudLocal, sheet, cloudsSunNow, footprint) : 0.0;
     lit = mix(lit, CLOUD_ALBEDO * sunHeight * daylight * sheetLight, cloudsOver);
   }
-  lit *= sunlightToSurface(i, dot(normal, sun)) * sunlightReaching(i, normal) * uStarlight;
+  vec3 otherLit = vec3(0.0);
+  for (int k = 0; k < OTHER_SUNS_PER_BODY; k++) {
+    vec4 other = otherSunOf(i, k);
+    if (other.w <= 0.0) continue;
+    vec3 toward = normalize(other.xyz);
+    float otherHeight = max(dot(normal, toward), 0.0);
+    vec3 surface = albedo * max(dot(shaded, toward), 0.0) * smoothstep(-0.02, 0.05, dot(normal, toward));
+    otherLit += otherSunLight(i, other) * mix(surface, CLOUD_ALBEDO * otherHeight, cloudsOver);
+  }
+  lit = (lit * sunlightToSurface(i, dot(normal, sun)) * sunlightReaching(i, normal) * ownSunTint(i) + otherLit) * uStarlight;
   vec3 glow = invented && made.kelvin > 850.0 ? thermalGlow(i, made.kelvin) : uBodyGlow[i].rgb * (0.45 + 1.6 * albedo.g) * (0.45 + 0.55 * mu);
   vec3 lamps = mix((1.0 - made.water) * cityLights(i, uv, footprint, mu, dot(normal, sun)), cityGlowOnClouds(i, uv, footprint, dot(normal, sun)), cloudsOver);
   float brightest = max(1.0, max(glow.r, uBodyGlow[i].r));
@@ -3395,6 +3431,27 @@ bool groundGlowHidden = false;
 float riverLevel = 0.0;
 const float RIVER_MEETS_SEA_METRES = 8.0;
 
+vec3 otherSunsOnGround(vec3 normal, vec3 up) {
+  vec3 light = vec3(0.0);
+  for (int k = 0; k < OTHER_SUNS_PER_BODY; k++) {
+    vec4 other = otherSunOf(uGround, k);
+    if (other.w <= 0.0) continue;
+    vec3 toward = groundLocal(normalize(other.xyz));
+    light += otherSunLight(uGround, other) * max(dot(normal, toward), 0.0) * sunlightThroughAir(toward, up);
+  }
+  return light * (1.0 - uGroundOvercast);
+}
+
+vec3 otherSunsInSky(vec3 ray, vec3 upHere) {
+  vec3 sky = vec3(0.0);
+  for (int k = 0; k < OTHER_SUNS_PER_BODY; k++) {
+    vec4 other = otherSunOf(uGround, k);
+    if (other.w <= 0.0) continue;
+    sky += otherSunLight(uGround, other) * groundSky(ray, groundLocal(normalize(other.xyz)), upHere);
+  }
+  return sky;
+}
+
 vec3 shadeGround(vec3 up, vec3 offset, vec3 normal, bool water, float t, float footprint, vec3 ray, vec3 sun, vec3 upHere, float sunVisible) {
   bool invented = groundInvented();
   vec2 uv = groundUv(up);
@@ -3424,11 +3481,13 @@ vec3 shadeGround(vec3 up, vec3 offset, vec3 normal, bool water, float t, float f
   } else {
     lit = albedo * (max(dot(normal, sun), 0.0) * sunlight * shadow + ambient);
   }
+  vec3 ownTint = ownSunTint(uGround);
+  lit = lit * ownTint + (water ? seaAlbedo : albedo) * otherSunsOnGround(normal, up);
   if (!water) lit += cityLights(uGround, uv, footprint / (1000.0 * uGroundRadius), dot(-ray, up), sunHeight);
   if (uGroundAir.w > 0.0) {
     float density = airDensityAlong(ray, t);
     float haze = (1.0 - exp(-t * density / uGroundGlow.w)) * (1.0 - hazeSeenFromAbove());
-    lit = mix(lit, skyThrough(density, normalize(ray + upHere * 0.02), sun, upHere), haze);
+    lit = mix(lit, skyThrough(density, normalize(ray + upHere * 0.02), sun, upHere) * ownTint, haze);
   }
   lit *= uStarlight;
   float groundKelvin = painted.a * HOTTEST_GROUND_KELVIN;
@@ -3440,7 +3499,7 @@ vec3 shadeGround(vec3 up, vec3 offset, vec3 normal, bool water, float t, float f
 vec4 skyOverGround(vec3 direction) {
   vec3 ray = groundLocal(direction);
   vec3 sun = groundLocal(uBodySun[uGround].xyz);
-  vec3 sky = groundSky(ray, sun, normalize(uGroundCamera)) * uStarlight;
+  vec3 sky = (groundSky(ray, sun, normalize(uGroundCamera)) * ownSunTint(uGround) + otherSunsInSky(ray, normalize(uGroundCamera))) * uStarlight;
   float veil = max(clamp(dot(sky, vec3(0.3, 0.5, 0.2)) * SKY_VEIL_GAIN, 0.0, 1.0), min(1.0, uGroundOvercast * OVERCAST_VEIL_GAIN));
   return vec4(sky, veil);
 }
