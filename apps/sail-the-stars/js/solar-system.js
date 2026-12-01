@@ -1,7 +1,7 @@
 import { unpackRivers } from './rivers.js';
 import { cloudTurn } from './clouds.js';
 import { orbitAxes, orbitPoint, pointAtEccentricAnomaly, solveKepler } from './kepler.js';
-import { DWARF_ORBITS, DWARF_PLANETS, DWARF_SATELLITE_ORBITS } from './dwarf-planets.js';
+import { DWARF_ORBITS, DWARF_PLANETS, DWARF_SATELLITE_ORBITS, ICE_BLOCKS } from './dwarf-planets.js';
 import { DEGREES, equatorialToFrame, SUN_POSITION } from './milky-way.js';
 import { settlementOf } from './settlements.js';
 import { mirrorLight, mirrorsAround, terraformed } from './terraforming.js';
@@ -289,12 +289,14 @@ const SHAPES_FROZEN_AFTER_CENTURIES = 80;
 const MEAN_LONGITUDE = 3;
 const shapeCenturies = (centuries) => Math.min(centuries, SHAPES_FROZEN_AFTER_CENTURIES);
 
+const REGOLITH_ROCKS = { cover: [0.02, 0.014, 0.006, 0.002], sharpness: 10, flatness: 0.8, tint: [1, 1, 1] };
+
 export const BODIES = [
   { name: 'Sun', kind: 'star', radiusKm: SUN_RADIUS_KM, pole: [286.13, 63.87], spin: [84.176, 14.1844], tint: [1, 0.96, 0.88] },
-  { name: 'Mercury', kind: 'rocky', radiusKm: 2439.7, pole: [281.0103, 61.4155], spin: [329.5988, 6.1385108], tint: [0.55, 0.52, 0.5], magnitude: -0.6 },
+  { name: 'Mercury', kind: 'rocky', radiusKm: 2439.7, pole: [281.0103, 61.4155], spin: [329.5988, 6.1385108], tint: [0.55, 0.52, 0.5], magnitude: -0.6, map: 'mercury', mapKmPerPixel: 15, roughness: 0.5, ground: { roughness: 0.06, craters: 1, rocks: REGOLITH_ROCKS } },
   { name: 'Venus', kind: 'clouded', radiusKm: 6051.8, pole: [272.76, 67.16], spin: [160.2, -1.4813688], cloudSpin: [0, -90], tint: [0.93, 0.86, 0.68], magnitude: -4.47, map: 'venus', mapKmPerPixel: 37.1, roughness: 0, haze: { gas: { depth: [0, 0, 0], scaleKm: 5 }, dust: { depth: [0.3, 0.3, 0.33], light: [0.2, 0.19, 0.15], scaleKm: 5, forwardness: 0.3, sunDimming: 0.4 } }, ground: { roughness: 0.04, craters: 0.15, viewFromKm: 60, rocks: { cover: [0.035, 0.045, 0.02, 0.006], sharpness: 12, flatness: 0.3, tint: [0.8, 0.8, 0.82] }, air: { tint: [0.8, 0.55, 0.26], scaleKm: 15.9, glow: [0.95, 0.7, 0.35], hazeKm: 20, sunset: [0.7, 0.4, 0.15], overcast: 1 } } },
   { name: 'Earth', reddensEclipses: true, kind: 'ocean', radiusKm: 6371, pole: [0, 90], spin: [190.147, 360.9856235], tint: [0.3, 0.42, 0.6], magnitude: -3.86, map: 'earth', mapKmPerPixel: 39.1, roughness: 0.3, haze: { gas: { depth: [0.046, 0.108, 0.265], scaleKm: 8 }, dust: { depth: [0.05, 0.05, 0.05], light: [0.05, 0.05, 0.05], scaleKm: 2, forwardness: 0.76, sunDimming: 1 } }, ground: { roughness: 0.03, craters: 0, sea: true, greenLand: true, rivers: 'earth-rivers.bin', rocks: { cover: [0.008, 0.006, 0.002, 0.0008], sharpness: 6, flatness: 0.75, tint: [1.1, 1.08, 1.05], greyness: 0.6 }, clouds: { mapped: true, baseKm: 1.5, topKm: 6.5, extinctionPerKm: 3, coverShift: 0 }, air: { tint: [0.28, 0.5, 1], scaleKm: 8, glow: [1, 0.95, 0.85], hazeKm: 80, sunset: [1, 0.45, 0.15] } } },
-  { name: 'Moon', kind: 'rocky', parent: 'Earth', radiusKm: 1737.4, pole: [269.9949, 66.5392], spin: [38.3213, 13.17635815, -1.4e-12], tint: [0.6, 0.58, 0.55], magnitude: 0.21, map: 'moon', mapKmPerPixel: 10.7, roughness: 0.5, ground: { roughness: 0.06, craters: 1, rocks: { cover: [0.02, 0.014, 0.006, 0.002], sharpness: 10, flatness: 0.8, tint: [1, 1, 1] } } },
+  { name: 'Moon', kind: 'rocky', parent: 'Earth', radiusKm: 1737.4, pole: [269.9949, 66.5392], spin: [38.3213, 13.17635815, -1.4e-12], tint: [0.6, 0.58, 0.55], magnitude: 0.21, map: 'moon', mapKmPerPixel: 10.7, roughness: 0.5, ground: { roughness: 0.06, craters: 1, rocks: REGOLITH_ROCKS } },
   { name: 'Mars', kind: 'rocky', radiusKm: 3389.5, pole: [317.269202, 54.432516], spin: [176.049863, 350.891982443297], tint: [0.7, 0.42, 0.25], magnitude: -1.52, map: 'mars', mapKmPerPixel: 20.8, roughness: 0.35, haze: { gas: { depth: [0, 0, 0], scaleKm: 11 }, dust: { depth: [0.2, 0.22, 0.25], light: [0.34, 0.26, 0.19], scaleKm: 11, forwardness: 0.4, sunDimming: 0.6 } }, ground: { roughness: 0.05, craters: 0.4, rocks: { cover: [0.04, 0.04, 0.012, 0.003], sharpness: 9, flatness: 0.7, tint: [0.84, 0.86, 0.92] }, clouds: { baseKm: 14, topKm: 20, extinctionPerKm: 0.08, coverShift: -0.06 }, air: { tint: [0.78, 0.56, 0.38], scaleKm: 11, glow: [0.45, 0.6, 0.85], hazeKm: 30, sunset: [0.45, 0.6, 0.85] } } },
   { name: 'Jupiter', kind: 'giant', radiusKm: 69911, flattening: 0.06487, pole: [268.056595, 64.495303], spin: [284.95, 870.536], tint: [0.82, 0.74, 0.62], magnitude: -9.4 },
   { name: 'Saturn', kind: 'giant', rings: true, ringOuterKm: SATURN_RING_OUTER_KM, radiusKm: 58232, flattening: 0.09796, pole: [40.589, 83.537], spin: [38.9, 810.7939024], tint: [0.88, 0.8, 0.62], magnitude: -8.88 },
@@ -303,22 +305,22 @@ export const BODIES = [
   { name: 'Neptune', kind: 'giant', radiusKm: 24622, flattening: 0.01708, pole: [299.36, 43.46], spin: [249.978, 541.1397757], tint: [0.51, 0.69, 0.79], magnitude: -6.87 },
   { name: 'Phobos', kind: 'rocky', parent: 'Mars', synchronous: true, radiusKm: 11.08, tint: [0.42, 0.4, 0.38], magnitude: 11.8 },
   { name: 'Deimos', kind: 'rocky', parent: 'Mars', synchronous: true, radiusKm: 6.2, tint: [0.48, 0.45, 0.42], magnitude: 12.89 },
-  { name: 'Io', kind: 'rocky', parent: 'Jupiter', synchronous: true, radiusKm: 1821.49, tint: [0.9, 0.82, 0.45], magnitude: -1.68 },
-  { name: 'Europa', kind: 'rocky', parent: 'Jupiter', synchronous: true, radiusKm: 1560.8, tint: [0.85, 0.8, 0.72], magnitude: -1.41 },
-  { name: 'Ganymede', kind: 'rocky', parent: 'Jupiter', synchronous: true, radiusKm: 2631.2, tint: [0.62, 0.58, 0.53], magnitude: -2.09 },
-  { name: 'Callisto', kind: 'rocky', parent: 'Jupiter', synchronous: true, radiusKm: 2410.3, tint: [0.45, 0.42, 0.38], magnitude: -1.05 },
-  { name: 'Mimas', kind: 'rocky', parent: 'Saturn', synchronous: true, radiusKm: 198.2, tint: [0.75, 0.75, 0.74], magnitude: 3.3 },
-  { name: 'Enceladus', kind: 'rocky', parent: 'Saturn', synchronous: true, radiusKm: 252.1, tint: [0.95, 0.96, 0.97], magnitude: 2.1 },
-  { name: 'Tethys', kind: 'rocky', parent: 'Saturn', synchronous: true, radiusKm: 531.1, tint: [0.88, 0.88, 0.87], magnitude: 0.6 },
-  { name: 'Dione', kind: 'rocky', parent: 'Saturn', synchronous: true, radiusKm: 561.4, tint: [0.82, 0.82, 0.8], magnitude: 0.8 },
-  { name: 'Rhea', kind: 'rocky', parent: 'Saturn', synchronous: true, radiusKm: 763.5, tint: [0.8, 0.79, 0.77], magnitude: 0.1 },
-  { name: 'Iapetus', kind: 'rocky', parent: 'Saturn', synchronous: true, radiusKm: 734.3, tint: [0.6, 0.52, 0.42], magnitude: 1.5 },
+  { name: 'Io', kind: 'rocky', parent: 'Jupiter', synchronous: true, radiusKm: 1821.49, tint: [0.9, 0.82, 0.45], magnitude: -1.68, map: 'io', mapKmPerPixel: 11.2, roughness: 0.2, ground: { roughness: 0.04, craters: 0, rocks: REGOLITH_ROCKS } },
+  { name: 'Europa', kind: 'rocky', parent: 'Jupiter', synchronous: true, radiusKm: 1560.8, tint: [0.85, 0.8, 0.72], magnitude: -1.41, map: 'europa', mapKmPerPixel: 9.6, roughness: 0.15, ground: { roughness: 0.04, craters: 0.1, rocks: ICE_BLOCKS } },
+  { name: 'Ganymede', kind: 'rocky', parent: 'Jupiter', synchronous: true, radiusKm: 2631.2, tint: [0.62, 0.58, 0.53], magnitude: -2.09, map: 'ganymede', mapKmPerPixel: 16.1, roughness: 0.35, ground: { roughness: 0.05, craters: 0.6, rocks: ICE_BLOCKS } },
+  { name: 'Callisto', kind: 'rocky', parent: 'Jupiter', synchronous: true, radiusKm: 2410.3, tint: [0.45, 0.42, 0.38], magnitude: -1.05, map: 'callisto', mapKmPerPixel: 14.8, roughness: 0.5, ground: { roughness: 0.06, craters: 1, rocks: ICE_BLOCKS } },
+  { name: 'Mimas', kind: 'rocky', parent: 'Saturn', synchronous: true, radiusKm: 198.2, tint: [0.75, 0.75, 0.74], magnitude: 3.3, map: 'mimas', mapKmPerPixel: 1.2, roughness: 0.5, ground: { roughness: 0.06, craters: 1, rocks: ICE_BLOCKS } },
+  { name: 'Enceladus', kind: 'rocky', parent: 'Saturn', synchronous: true, radiusKm: 252.1, tint: [0.95, 0.96, 0.97], magnitude: 2.1, map: 'enceladus', mapKmPerPixel: 1.5, roughness: 0.25, ground: { roughness: 0.04, craters: 0.4, rocks: ICE_BLOCKS } },
+  { name: 'Tethys', kind: 'rocky', parent: 'Saturn', synchronous: true, radiusKm: 531.1, tint: [0.88, 0.88, 0.87], magnitude: 0.6, map: 'tethys', mapKmPerPixel: 3.3, roughness: 0.45, ground: { roughness: 0.05, craters: 0.9, rocks: ICE_BLOCKS } },
+  { name: 'Dione', kind: 'rocky', parent: 'Saturn', synchronous: true, radiusKm: 561.4, tint: [0.82, 0.82, 0.8], magnitude: 0.8, map: 'dione', mapKmPerPixel: 3.4, roughness: 0.45, ground: { roughness: 0.05, craters: 0.8, rocks: ICE_BLOCKS } },
+  { name: 'Rhea', kind: 'rocky', parent: 'Saturn', synchronous: true, radiusKm: 763.5, tint: [0.8, 0.79, 0.77], magnitude: 0.1, map: 'rhea', mapKmPerPixel: 4.7, roughness: 0.5, ground: { roughness: 0.06, craters: 1, rocks: ICE_BLOCKS } },
+  { name: 'Iapetus', kind: 'rocky', parent: 'Saturn', synchronous: true, radiusKm: 734.3, tint: [0.6, 0.52, 0.42], magnitude: 1.5, map: 'iapetus', mapKmPerPixel: 4.5, roughness: 0.45, ground: { roughness: 0.05, craters: 0.9, rocks: ICE_BLOCKS } },
   { name: 'Miranda', kind: 'rocky', parent: 'Uranus', synchronous: true, radiusKm: 235.8, tint: [0.65, 0.65, 0.66], magnitude: 3.6 },
   { name: 'Ariel', kind: 'rocky', parent: 'Uranus', synchronous: true, radiusKm: 578.9, tint: [0.68, 0.67, 0.66], magnitude: 1.45 },
   { name: 'Umbriel', kind: 'rocky', parent: 'Uranus', synchronous: true, radiusKm: 584.7, tint: [0.4, 0.4, 0.41], magnitude: 2.1 },
   { name: 'Titania', kind: 'rocky', parent: 'Uranus', synchronous: true, radiusKm: 788.9, tint: [0.6, 0.57, 0.55], magnitude: 1.02 },
   { name: 'Oberon', kind: 'rocky', parent: 'Uranus', synchronous: true, radiusKm: 761.4, tint: [0.55, 0.52, 0.5], magnitude: 1.23 },
-  { name: 'Triton', kind: 'rocky', parent: 'Neptune', synchronous: true, radiusKm: 1352.6, tint: [0.8, 0.75, 0.72], magnitude: -1.24 },
+  { name: 'Triton', kind: 'rocky', parent: 'Neptune', synchronous: true, radiusKm: 1352.6, tint: [0.8, 0.75, 0.72], magnitude: -1.24, map: 'triton', mapKmPerPixel: 8.3, roughness: 0.25, ground: { roughness: 0.04, craters: 0.1, rocks: ICE_BLOCKS } },
   ...DWARF_PLANETS,
 ];
 

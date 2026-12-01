@@ -19,10 +19,27 @@ Raw downloads (all NASA, public domain):
   charon_newhorizons_global_mosaic_300m_jul2017_1024.jpg  as above
   pluto_newhorizons_global_dem_300m_jul2017_1024.jpg      USGS Astrogeology, New Horizons heights as greys, black where unmapped
   charon_newhorizons_global_dem_300m_jul2017_1024.jpg     as above
+  mercury_messenger_clrmosaic_global_1024.jpg             USGS Astrogeology, MESSENGER MDIS colour, -180-180 E
+  mercury_messenger_dem_global_665m_1024.jpg              USGS Astrogeology, MESSENGER heights as greys, 0-360 E
+  io_galileossi_voyager_clrmerge_full.jpg                 USGS Astrogeology full.jpg of Io Galileo SSI / Voyager Color Merged 1km, -180-180
+  europa_voyager_galileossi_global_mosaic_500m_1024.jpg   USGS Astrogeology, 0-360
+  ganymede_voyager_galileossi_global_mosaic_1024.jpg      USGS Astrogeology, 0-360
+  callisto_voyager_galileossi_global_mosaic_1024.jpg      USGS Astrogeology, 0-360
+  enceladus_cassini__iss_global_mosaic_100m_1024.jpg      USGS Astrogeology, 0-360
+  tethys_cassini_mosaic_global_293m_full.jpg              USGS Astrogeology full.jpg, -180-180
+  dione_cassini_voyager_mosaic_global_154m_full.jpg       USGS Astrogeology full.jpg, -180-180
+  rhea_cassini_voyager_mosaic_global_417m_full.jpg        USGS Astrogeology full.jpg, -180-180
+  triton_voyager2_clrmosaic_1024.jpg                      USGS Astrogeology, Voyager 2, -180-180, black where unseen
+  PIA18437.jpg                                            NASA Photojournal, Cassini colour map of Mimas, 0-360 E
+  PIA18436.jpg                                            NASA Photojournal, Cassini colour map of Iapetus, 0-360 E
+                                                          (USGS's Iapetus mosaic has its two-tone albedo flattened out)
 
 The grey heights carry no scale: PLUTO_GREY_M and CHARON_GREY_M are set so that Sputnik Planitia
-lies about 3 km below its surroundings and Charon's relief spans about 19 km.
-To rebuild only the dwarf planets: python tools/build-planet-maps.py <folder> dwarfs
+lies about 3 km below its surroundings and Charon's relief spans about 19 km. Mercury's greys run
+linearly between the DEM's published extremes (MERCURY_RELIEF_M, Becker et al. 2016).
+Colour maps of moons keep only brightness, scaled to the body's tint in js/solar-system.js, except Io,
+whose merged mosaic is close to natural colour. Ground no spacecraft saw is borrowed from the other hemisphere.
+To rebuild only the dwarf planets or the moons and Mercury: python tools/build-planet-maps.py <folder> dwarfs|moons
 """
 
 import json
@@ -62,6 +79,24 @@ UNSEEN_MARGIN = 6
 UNSEEN_FEATHER = 14
 FRAME_ROWS = 4
 INVENTED_RELIEF_M = 350
+MERCURY_RELIEF_M = (-5380, 4480)
+MAPPED_MOONS = {
+    'mercury': ('mercury_messenger_clrmosaic_global_1024.jpg', False, (0.55, 0.52, 0.5), False),
+    'io': ('io_galileossi_voyager_clrmerge_full.jpg', False, (0.9, 0.82, 0.45), True),
+    'europa': ('europa_voyager_galileossi_global_mosaic_500m_1024.jpg', True, (0.85, 0.8, 0.72), False),
+    'ganymede': ('ganymede_voyager_galileossi_global_mosaic_1024.jpg', True, (0.62, 0.58, 0.53), False),
+    'callisto': ('callisto_voyager_galileossi_global_mosaic_1024.jpg', True, (0.45, 0.42, 0.38), False),
+    'mimas': ('PIA18437.jpg', True, (0.75, 0.75, 0.74), False),
+    'enceladus': ('enceladus_cassini__iss_global_mosaic_100m_1024.jpg', True, (0.95, 0.96, 0.97), False),
+    'tethys': ('tethys_cassini_mosaic_global_293m_full.jpg', False, (0.88, 0.88, 0.87), False),
+    'dione': ('dione_cassini_voyager_mosaic_global_154m_full.jpg', False, (0.82, 0.82, 0.8), False),
+    'rhea': ('rhea_cassini_voyager_mosaic_global_417m_full.jpg', False, (0.8, 0.79, 0.77), False),
+    'iapetus': ('PIA18436.jpg', True, (0.6, 0.52, 0.42), False),
+    'triton': ('triton_voyager2_clrmosaic_1024.jpg', False, (0.8, 0.75, 0.72), False),
+}
+MERCURY_HEIGHTS = 'mercury_messenger_dem_global_665m_1024.jpg'
+BRIGHTEST_KEPT_PERCENTILE = 99.5
+LEAST_CONTRAST_KEPT = 0.5
 LIGHTS_SIZE = (8192, 3072)
 LIGHTS_NORTH = 75
 LIGHTS_SOUTH = -60
@@ -295,15 +330,67 @@ def build_dwarfs(raw, ranges):
         ranges[name.capitalize()] = save_height(metres, name, datum_metres=area_weighted_mean(metres))
 
 
+def area_weights():
+    latitudes = (0.5 - (np.arange(HEIGHT) + 0.5) / HEIGHT) * np.pi
+    return np.cos(latitudes)[:, None] * np.ones((HEIGHT, WIDTH))
+
+
+def mapped_rgb(path, starts_at_zero_east):
+    rgb = np.asarray(Image.open(path).convert('RGB').resize((WIDTH, HEIGHT), Image.LANCZOS), dtype=np.float64)
+    return centred_on_prime_meridian(rgb, starts_at_zero_east)
+
+
+def unseen_ground_borrowed_across_equator(rgb):
+    share, _ = seen_share(rgb.mean(axis=2))
+    mirrored = np.roll(rgb[::-1], WIDTH // 2, axis=1)
+    mirrored_share = np.roll(share[::-1], WIDTH // 2, axis=1)[..., None]
+    typical = np.median(rgb[share > 0.99], axis=0)
+    borrowed = mirrored * mirrored_share + typical * (1 - mirrored_share)
+    return rgb * share[..., None] + borrowed * (1 - share[..., None]), share
+
+
+def scaled_to_tint(rgb, tint, keeps_colour):
+    weights = area_weights()[..., None]
+    shade = rgb if keeps_colour else rgb.mean(axis=2, keepdims=True)
+    tint = np.full(3, np.mean(tint)) if keeps_colour else np.array(tint)
+    per_mean = shade / ((shade.mean(axis=2, keepdims=True) * weights).sum() / weights.sum())
+    brightest = np.percentile(per_mean.reshape(-1, per_mean.shape[2]), BRIGHTEST_KEPT_PERCENTILE, axis=0)
+    contrast = float(np.clip(np.min((1 / tint - 1) / np.maximum(brightest - 1, 1e-6)), LEAST_CONTRAST_KEPT, 1))
+    dimmed = min(1.0, float(np.min(1 / (tint * (1 + contrast * (brightest - 1))))))
+    colour = np.clip(tint * dimmed * (1 + contrast * (per_mean - 1)) * 255, 0, 255).round().astype(np.uint8)
+    return colour, contrast, dimmed
+
+
+def heights_from_stretched_greys(path, starts_at_zero_east, lowest_metres, highest_metres):
+    greys = np.asarray(Image.open(path).convert('L').resize((WIDTH, HEIGHT), Image.LANCZOS), dtype=np.float64)
+    return centred_on_prime_meridian(lowest_metres + (highest_metres - lowest_metres) * greys / 255, starts_at_zero_east)
+
+
+def build_moons(raw, ranges):
+    for name, (source, starts_at_zero_east, tint, keeps_colour) in MAPPED_MOONS.items():
+        rgb, seen = unseen_ground_borrowed_across_equator(mapped_rgb(raw / source, starts_at_zero_east))
+        colour, contrast, dimmed = scaled_to_tint(rgb, tint, keeps_colour)
+        Image.fromarray(colour, 'RGB').save(OUT / f'{name}-colour.webp', quality=COLOUR_QUALITY, method=6)
+        weights = area_weights()
+        clipped = ((colour == 255).any(axis=2) * weights).sum() / weights.sum()
+        print(f'{name}: {100 * (1 - (seen * weights).sum() / weights.sum()):.1f}% unseen, contrast kept {contrast:.2f}, mean {dimmed:.2f} of tint, {100 * clipped:.1f}% clipped white')
+        ranges[name.capitalize()] = save_flat_height(name)
+    mercury = heights_from_stretched_greys(raw / MERCURY_HEIGHTS, True, *MERCURY_RELIEF_M)
+    ranges['Mercury'] = save_height(mercury, 'mercury', datum_metres=area_weighted_mean(mercury))
+
+
 def write_ranges(ranges):
     (OUT / 'maps.json').write_text(json.dumps(ranges, indent=2) + '\n')
     for path in sorted(OUT.iterdir()):
         print(f'{path.name}: {path.stat().st_size / 1024:.0f} KB')
 
 
-def rebuild_dwarfs(raw):
+PARTIAL_BUILDS = {'dwarfs': build_dwarfs, 'moons': build_moons}
+
+
+def rebuild_in_place(raw, build):
     ranges = json.loads((OUT / 'maps.json').read_text())
-    build_dwarfs(raw, ranges)
+    build(raw, ranges)
     write_ranges(ranges)
 
 
@@ -338,9 +425,12 @@ def main(raw):
     ranges['Titan'] = save_height(titan, 'titan', datum_metres=area_weighted_mean(titan))
 
     build_dwarfs(raw, ranges)
+    build_moons(raw, ranges)
     write_ranges(ranges)
 
 
 if __name__ == '__main__':
-    build = rebuild_dwarfs if sys.argv[2:] == ['dwarfs'] else main
-    build(Path(sys.argv[1]))
+    if sys.argv[2:]:
+        rebuild_in_place(Path(sys.argv[1]), PARTIAL_BUILDS[sys.argv[2]])
+    else:
+        main(Path(sys.argv[1]))
