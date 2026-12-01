@@ -19,10 +19,10 @@ const EARTH_RADIUS_KM = 6371;
 const UNIX_EPOCH_JD = 2440587.5;
 const MS_PER_DAY = 86400000;
 const KM_S_PER_MAS_YR_KPC = 4.74047;
-const SUN_KELVIN = 5772;
+export const SUN_KELVIN = 5772;
 const SUN_ABSOLUTE = 4.83;
-const DISPLAY_GAMMA = 0.45;
-const EYE_ADAPTS_TO_STARLIGHT = 0.5;
+export const DISPLAY_GAMMA = 0.45;
+export const EYE_ADAPTS_TO_STARLIGHT = 0.5;
 const BAND_MICRONS = [0.658, 0.551, 0.445];
 const PLANCK_MICRON_KELVIN = 14387.77;
 const LARGEST_ROCKY_EARTH_RADII = 1.9;
@@ -288,6 +288,7 @@ export function blackHoleSystem(star, seed) {
 const starShape = ({ radius, kelvin }) => ({ radiusKm: radius * SUN_RADIUS_KM, light: whiteForSunlight(kelvin), starBands: planckBands(kelvin) });
 const holeShape = ({ suns }) => ({ radiusKm: suns * HORIZON_KM_PER_SUN, light: SKYLIGHT, starBands: planckBands(SUN_KELVIN) });
 const neutronStarShape = ({ suns, kelvin }) => ({ radiusKm: apparentRadiusKm(suns), light: whiteForSunlight(kelvin), starBands: planckBands(kelvin) });
+const kelvinOf = (data) => (data.hole ? SUN_KELVIN : data.pulsar ? data.pulsar.kelvin : data.kelvin);
 const shapeOf = (data) => (data.hole ? holeShape(data.hole) : data.pulsar ? neutronStarShape(data.pulsar) : starShape(data));
 const neutronStarLook = (pulsar) => ({ kind: 'star', tint: whiteForSunlight(pulsar.kelvin), pulsar });
 
@@ -311,13 +312,10 @@ function buildSystem(data, { random, toFrame, catalogueStar: listed }) {
   const skylit = data.hole && { litFrom: normalize(scale(present, -1)), sunAngularRadius: SKYLIGHT_RADIANS };
   const selfLit = data.selfLit || SELF_LIT_HOSTS.includes(data.name);
   const companions = data.companions ?? [];
-  const lightOfStar = (member) => ({ radiusKm: member.radius * SUN_RADIUS_KM, starBands: planckBands(member.kelvin), absolute: member.absolute });
-  const lightsOf = (label) => {
-    const primaryLight = { radiusKm, starBands, absolute };
-    if (label === 'A') return [primaryLight];
-    if (label === 'AB') return [primaryLight, lightOfStar(companions[0])];
-    return [lightOfStar(companions.find((member) => member.label === label))];
-  };
+  const lightOfStar = (member) => ({ radiusKm: member.radius * SUN_RADIUS_KM, starBands: planckBands(member.kelvin), absolute: member.absolute, kelvin: member.kelvin });
+  const starLights = new Map([['A', { radiusKm, starBands, absolute, kelvin: kelvinOf(data) }], ...companions.map((member) => [member.label, lightOfStar(member)])]);
+  const lightsOf = (label) => (label === 'AB' ? [starLights.get('A'), starLights.get(companions[0].label)] : [starLights.get(label)]);
+  const ownStarOf = (label) => (label === 'AB' ? 'A' : label);
   const combinedAbsolute = (lights) => (lights.length === 1 ? lights[0].absolute : -2.5 * Math.log10(lights.reduce((sum, light) => sum + 10 ** (-0.4 * light.absolute), 0)));
   const planets = data.planets.map((planet) => {
     const orbit = orbitOf(planet, node, madeUpInclination, random);
@@ -326,7 +324,9 @@ function buildSystem(data, { random, toFrame, catalogueStar: listed }) {
     const bodyRadiusKm = planet.pulsar ? apparentRadiusKm(planet.pulsar.suns) : planet.earthRadii * EARTH_RADIUS_KM;
     const orbitsStar = planet.orbitsStar ?? 'A';
     const lights = lightsOf(orbitsStar);
-    const lamp = [0, 1, 2].map((band) => lights.reduce((sum, light) => sum + light.starBands[band] * (light.radiusKm / orbit.a) ** 2, 0));
+    const ownStar = ownStarOf(orbitsStar);
+    const ownLight = starLights.get(ownStar);
+    const lamp = ownLight.starBands.map((value) => value * (ownLight.radiusKm / orbit.a) ** 2);
     const emits = selfLit && look.kind === 'giant';
     const albedo = ALBEDO_FOR_BRIGHTNESS[look.kind] ?? 1;
     return {
@@ -338,7 +338,9 @@ function buildSystem(data, { random, toFrame, catalogueStar: listed }) {
       magnitude: planet.pulsar ? thermalAbsolute(planet.pulsar) : 5 * Math.log10(ABSOLUTE_MAGNITUDE_KM / (2 * bodyRadiusKm * Math.sqrt(albedo))) + combinedAbsolute(lights) - SUN_ABSOLUTE,
       orbitsStar,
       hostStarName: planet.orbitsStar && `${data.name} ${planet.orbitsStar === 'AB' ? 'A and B' : planet.orbitsStar}`,
-      litByRadiusKm: lights[0].radiusKm,
+      litByRadiusKm: ownLight.radiusKm,
+      ownStar,
+      otherStars: [...starLights.keys()].filter((label) => label !== ownStar),
       glowOverReflected: emits ? planckBands(planet.kelvin)[1] / lamp[1] / albedo : 0,
       glow: emits ? glowOf(lamp, planet.kelvin) : undefined,
       lamp,
@@ -378,6 +380,18 @@ function buildSystem(data, { random, toFrame, catalogueStar: listed }) {
   const apoapsisKm = ({ orbit }) => orbit.a * (1 + orbit.e);
   const companionReachKm = companionStars.map((member) => apoapsisKm(member) + (member.around === 'AB' ? apoapsisKm(second) : 0));
 
+  const visualFluxAt = (light, distanceKm) => light.starBands[1] * (light.radiusKm / distanceKm) ** 2;
+
+  function otherSunsOf(planet, fromSunKm, litByKm, ms) {
+    const ownFlux = visualFluxAt(starLights.get(planet.ownStar), Math.hypot(...subtract(fromSunKm, litByKm)));
+    return planet.otherStars.map((label) => {
+      const towardKm = subtract(hostOffsetAt(label, ms), fromSunKm);
+      const distanceKm = Math.hypot(...towardKm);
+      const light = starLights.get(label);
+      return { toward: scale(towardKm, 1 / distanceKm), visualShare: visualFluxAt(light, distanceKm) / ownFlux, kelvin: light.kelvin };
+    });
+  }
+
   function facing(planet, offset, ms) {
     const locked = facingParent(offset, relativeAt(planet, ms + SYNCHRONOUS_LOOKAHEAD_DAYS * MS_PER_DAY));
     if (planet.tideLocked) return locked;
@@ -404,9 +418,9 @@ function buildSystem(data, { random, toFrame, catalogueStar: listed }) {
     place(ms) {
       const bodies = planets.filter(shownNow).map((planet) => {
         const fromHostKm = relativeAt(planet, ms);
-        const litByKm = planet.orbitsStar === 'AB' ? ORIGIN : hostOffsetAt(planet.orbitsStar, ms);
+        const litByKm = hostOffsetAt(planet.ownStar, ms);
         const fromSunKm = add(hostOffsetAt(planet.orbitsStar, ms), fromHostKm);
-        return { ...planet, ...shownLook(planet), ...facing(planet, fromHostKm, ms), fromSunKm, litByKm, cloudTurn: planet.tideLocked ? 0 : cloudTurn(ms) };
+        return { ...planet, ...shownLook(planet), ...facing(planet, fromHostKm, ms), fromSunKm, litByKm, otherSuns: otherSunsOf(planet, fromSunKm, litByKm, ms), cloudTurn: planet.tideLocked ? 0 : cloudTurn(ms) };
       });
       const companionBodies = companionStars.map(({ label, body }) => ({ ...body, fromSunKm: hostOffsetAt(label, ms) }));
       return inStarlight([star, ...companionBodies, ...bodies], catalogueStar.position, radiusKm);
