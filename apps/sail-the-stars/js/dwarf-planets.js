@@ -5,6 +5,7 @@ const OBLIQUITY = 23.43928 * DEGREES;
 const turnsEvery = (hours) => [0, (360 * 24) / hours];
 export const ICE_BLOCKS = { cover: [0.015, 0.01, 0.004, 0.0015], sharpness: 12, flatness: 0.75, tint: [1.12, 1.12, 1.14] };
 const coldIce = (seed) => ({ seed, kelvin: 40 });
+export const semiAxesKm = (longest, middle, shortest) => ({ radiusKm: Math.cbrt(longest * middle * shortest), flattening: 1 - shortest / longest, narrowing: 1 - middle / longest });
 
 function poleOfOrbit(inclinationDegrees, nodeDegrees) {
   const [inclination, node] = [inclinationDegrees * DEGREES, nodeDegrees * DEGREES];
@@ -42,10 +43,10 @@ export const DWARF_PLANETS = [
   { name: 'Ceres', kind: 'rocky', dwarf: 'agreed', radiusKm: 469.7, pole: [291.418, 66.764], spin: [170.65, 952.1532], tint: [0.22, 0.215, 0.21], magnitude: 3.34, map: 'ceres', mapKmPerPixel: 2.9, roughness: 0.5, ground: { roughness: 0.06, craters: 1, rocks: { cover: [0.025, 0.018, 0.008, 0.003], sharpness: 10, flatness: 0.8, tint: [1, 1, 1] } } },
   { name: 'Pluto', kind: 'rocky', dwarf: 'agreed', radiusKm: 1188.3, pole: [132.993, -6.163], spin: [302.695, 56.3625225], tint: [0.8, 0.7, 0.58], magnitude: -0.55, map: 'pluto', mapKmPerPixel: 7.3, roughness: 0.25, haze: { gas: { depth: [0.004, 0.008, 0.016], scaleKm: 40 }, dust: { depth: [0.004, 0.005, 0.007], light: [0.006, 0.009, 0.015], scaleKm: 40, forwardness: 0.6, sunDimming: 0.1 } }, ground: { roughness: 0.04, craters: 0.25, rocks: ICE_BLOCKS } },
   { name: 'Charon', kind: 'rocky', parent: 'Pluto', synchronous: true, radiusKm: 606, tint: [0.55, 0.53, 0.51], magnitude: 1, map: 'charon', mapKmPerPixel: 3.7, roughness: 0.4, ground: { roughness: 0.05, craters: 0.6, rocks: ICE_BLOCKS } },
-  { name: 'Styx', kind: 'rocky', parent: 'Pluto', synchronous: true, radiusKm: 5.2, tint: [0.65, 0.65, 0.65], magnitude: 11.5 },
-  { name: 'Nix', kind: 'rocky', parent: 'Pluto', synchronous: true, radiusKm: 19, tint: [0.6, 0.57, 0.56], magnitude: 8.3 },
-  { name: 'Kerberos', kind: 'rocky', parent: 'Pluto', synchronous: true, radiusKm: 6, tint: [0.6, 0.6, 0.6], magnitude: 11 },
-  { name: 'Hydra', kind: 'rocky', parent: 'Pluto', synchronous: true, radiusKm: 18.3, tint: [0.8, 0.8, 0.82], magnitude: 8 },
+  { name: 'Styx', kind: 'rocky', parent: 'Pluto', synchronous: true, ...semiAxesKm(8, 4.5, 4), tint: [0.65, 0.65, 0.65], magnitude: 11.5 },
+  { name: 'Nix', kind: 'rocky', parent: 'Pluto', synchronous: true, ...semiAxesKm(24.9, 16.6, 15.55), tint: [0.6, 0.57, 0.56], magnitude: 8.3 },
+  { name: 'Kerberos', kind: 'rocky', parent: 'Pluto', synchronous: true, ...semiAxesKm(9.5, 5, 4.5), tint: [0.6, 0.6, 0.6], magnitude: 11 },
+  { name: 'Hydra', kind: 'rocky', parent: 'Pluto', synchronous: true, ...semiAxesKm(25.45, 18.05, 15.45), tint: [0.8, 0.8, 0.82], magnitude: 8 },
   { name: 'Haumea', kind: 'rocky', dwarf: 'agreed', radiusKm: 798, flattening: 0.558, narrowing: 0.266, pole: poleOfOrbit(126.356, 206.766), spin: turnsEvery(3.915341), tint: [0.75, 0.75, 0.76], magnitude: 0.14, invented: coldIce(61) },
   { name: "Hi'iaka", kind: 'rocky', parent: 'Haumea', synchronous: true, radiusKm: 160, tint: [0.75, 0.76, 0.78], magnitude: 3.4 },
   { name: 'Namaka', kind: 'rocky', parent: 'Haumea', synchronous: true, radiusKm: 85, tint: [0.75, 0.76, 0.78], magnitude: 4.8 },
