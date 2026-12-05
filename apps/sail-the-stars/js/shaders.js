@@ -8,7 +8,7 @@ import { SHADOW_MAP_SIZE } from './ground-patches.js';
 import { PHOTO_DEPTH_MAGNITUDES } from './stars.js';
 import { SMALLEST_ROCK_PIXELS } from './surface-scatter.js';
 import { RING_LEVEL_SHRINK, RING_PROFILE_LEVELS } from './ring-profile.js';
-import { ANCHOR_METRES, COAST_ROUGHNESS, CRATER_CELL_SHIFT_STEPS, CRATER_CHANCE, CRATER_FIRST_OCTAVE, CRATER_GENERATIONS, CRATER_LAST_OCTAVE, CRATER_SALTS, CRATER_SHAPE, GROUND_OCTAVES, NOISE_TRADED_FOR_CRATERS } from './terrain.js';
+import { ANCHOR_METRES, COARSEST_CRATER_MAP_TEXELS, COARSEST_CRATER_OCTAVE, COAST_ROUGHNESS, CRATER_CELL_SHIFT_STEPS, CRATER_CELLS_PER_FOOTPRINT_SEEN, CRATER_CELLS_PER_MESH_SPACING, CRATER_CHANCE, CRATER_GENERATIONS, CRATER_LAST_OCTAVE, MAP_TEXELS_AROUND, CRATER_SALTS, CRATER_SHAPE, GROUND_OCTAVES, NOISE_TRADED_FOR_CRATERS } from './terrain.js';
 
 export const LAYERS_PER_MAP = 3;
 export const MAX_NEBULAE = 64;
@@ -1250,6 +1250,7 @@ const float OCTAVES_LOST_UNDER_GROUND = 6.0;
 const float POINT_SIGMA_PIXELS = 0.7;
 const float DETAIL_PERSISTENCE = 0.42;
 const float DETAIL_ALBEDO = 0.3;
+const float FAR_BUMP_PROBE_TEXELS = 0.35;
 const float CLOUD_DETAIL = 0.25;
 const vec3 CLOUD_ALBEDO = vec3(0.95);
 const float OCEAN_GLINT = 0.6;
@@ -1308,12 +1309,14 @@ const float CELL_CRATER_DEPTH_PER_RADIUS = ${CRATER_SHAPE.depthPerRadius};
 const int CELL_CRATER_GENERATIONS = ${CRATER_GENERATIONS.count};
 const int CELL_CRATER_GENERATION_SALT = ${CRATER_GENERATIONS.salt};
 const float CELL_CRATER_DEPTH_KEPT_PER_GENERATION = ${CRATER_GENERATIONS.depthKept};
-const int GROUND_CRATER_FIRST_OCTAVE = ${CRATER_FIRST_OCTAVE};
-const int GROUND_CRATER_LAST_OCTAVE = ${CRATER_LAST_OCTAVE};
+const int COARSEST_CRATER_OCTAVE = ${COARSEST_CRATER_OCTAVE};
+const int CRATER_LAST_OCTAVE = ${CRATER_LAST_OCTAVE};
+const float COARSEST_CRATER_MAP_TEXELS = ${COARSEST_CRATER_MAP_TEXELS}.0;
+const float MAP_TEXELS_AROUND = ${MAP_TEXELS_AROUND}.0;
+const float CRATER_ANCHOR_METRES = ${ANCHOR_METRES}.0;
 const float NOISE_TRADED_FOR_CRATERS = ${NOISE_TRADED_FOR_CRATERS};
-const float FAR_CRATER_COARSEST_TEXELS = 4.0;
-const int FAR_CRATER_OCTAVES = 10;
-const float FAR_CRATER_OCTAVES_TOO_SMALL = 3.0;
+const float CRATER_CELLS_PER_FOOTPRINT_SEEN = ${CRATER_CELLS_PER_FOOTPRINT_SEEN}.0;
+const float CRATER_CELLS_PER_MESH_SPACING = ${CRATER_CELLS_PER_MESH_SPACING}.0;
 const float FRESH_CRATER_SHARE = 0.2;
 const float FRESH_CRATER_LIGHT = 0.15;
 const vec3 CRATER_CELL_SHIFT_STEPS = vec3(${CRATER_CELL_SHIFT_STEPS.join(', ')});
@@ -1346,16 +1349,35 @@ vec4 cellCraters(ivec3 id, vec3 corner, vec3 inCells, int octave) {
   return vec4(slope, light);
 }
 
-vec4 farCraters(vec3 inTexels, float footprintTexels) {
+float craterCellMetres(int octave) {
+  return CRATER_ANCHOR_METRES / exp2(float(octave + 1));
+}
+
+float craterFade(float cell, float footprint, float cellsPerFootprint) {
+  return clamp(log2(cell / (cellsPerFootprint * footprint)) + 1.0, 0.0, 1.0);
+}
+
+int firstCraterOctave(float radiusKm) {
+  float texelMetres = 6.2831853 * radiusKm * 1000.0 / MAP_TEXELS_AROUND;
+  return max(COARSEST_CRATER_OCTAVE, int(ceil(log2(craterCellMetres(0) / (COARSEST_CRATER_MAP_TEXELS * texelMetres)))));
+}
+
+vec4 cratersAt(ivec3 anchor, vec3 offset, int octave) {
+  float cell = craterCellMetres(octave);
+  vec3 shift = fract(float(octave + 1) * CRATER_CELL_SHIFT_STEPS);
+  bool finerThanAnchor = octave >= 0;
+  ivec3 anchorCells = finerThanAnchor ? anchor * (2 << max(octave, 0)) : ivec3(0);
+  vec3 inCells = (finerThanAnchor ? offset : vec3(anchor) * CRATER_ANCHOR_METRES + offset) / cell + shift;
+  vec3 corner = floor(inCells);
+  return cellCraters(anchorCells + ivec3(corner), corner, inCells, octave);
+}
+
+vec4 farCraters(vec3 surfaceMetres, float footprintMetres, int firstOctave) {
   vec4 cratered = vec4(0.0);
-  float cell = FAR_CRATER_COARSEST_TEXELS;
-  for (int octave = 0; octave < FAR_CRATER_OCTAVES; octave++) {
-    float shown = clamp(log2(cell / footprintTexels) - FAR_CRATER_OCTAVES_TOO_SMALL, 0.0, 1.0);
+  for (int octave = firstOctave; octave <= CRATER_LAST_OCTAVE; octave++) {
+    float shown = craterFade(craterCellMetres(octave), footprintMetres, CRATER_CELLS_PER_FOOTPRINT_SEEN);
     if (shown <= 0.0) break;
-    vec3 inCells = inTexels / cell;
-    vec3 corner = floor(inCells);
-    cratered += shown * cellCraters(ivec3(corner), corner, inCells, octave);
-    cell *= 0.5;
+    cratered += shown * cratersAt(ivec3(0), surfaceMetres, octave);
   }
   return cratered;
 }
@@ -1601,7 +1623,7 @@ vec2 cloudMapPlace(vec3 local) {
 uniform highp sampler2DArray uSimulatedClouds;
 uniform float uSimulatedCloudsOn;
 uniform vec4 uBodyClouds[${MAX_BODIES}];
-uniform vec3 uBodySurface[${MAX_BODIES}];
+uniform vec4 uBodySurface[${MAX_BODIES}];
 const vec2 SIMULATED_CLOUD_SIZE = vec2(${SIMULATED_CLOUD_SIZE.map((size) => size.toFixed(1)).join(', ')});
 const float SUBSTELLAR_THICKENING = 2.2;
 vec4 cloudsNow = vec4(${EARTH_CLOUDS.toFixed(1)}, 0.0, 1.0, 0.0);
@@ -1864,8 +1886,25 @@ float hazeShade(vec3 local, vec3 detailPoint, float octaves) {
   return 1.0 + hemisphereContrast + polarHood + HAZE_CONTRAST * (drift + detailNoise(detailPoint, octaves));
 }
 
+vec4 smoothMapTexel(highp sampler2DArray map, vec2 uv, float layer) {
+  vec2 size = vec2(textureSize(map, 0).xy);
+  vec2 st = uv * size - 0.5;
+  vec2 corner = floor(st);
+  vec2 f = st - corner;
+  vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+  vec2 w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+  vec2 w2 = (1.0 + 3.0 * f + 3.0 * f * f - 3.0 * f * f * f) / 6.0;
+  vec2 w3 = f * f * f / 6.0;
+  vec2 low = w0 + w1;
+  vec2 high = w2 + w3;
+  vec2 lowAt = (corner - 0.5 + w1 / low) / size;
+  vec2 highAt = (corner + 1.5 + w3 / high) / size;
+  return low.y * (low.x * textureLod(map, vec3(lowAt, layer), 0.0) + high.x * textureLod(map, vec3(highAt.x, lowAt.y, layer), 0.0))
+    + high.y * (low.x * textureLod(map, vec3(lowAt.x, highAt.y, layer), 0.0) + high.x * textureLod(map, vec3(highAt, layer), 0.0));
+}
+
 float mapHeight(float layer, vec2 uv) {
-  return texture(uBodyHeight, vec3(uv, layer)).r;
+  return smoothMapTexel(uBodyHeight, uv, layer).r;
 }
 
 float discOverlapShare(float sunRadius, float coverRadius, float apart) {
@@ -2460,7 +2499,7 @@ vec3 shadeBody(int i, vec3 direction, float hit, float radius) {
   vec3 local = bodyLocal(normal, frame);
   vec2 uv = mapCoordinates(normal, frame);
   bool mapped = map.x >= 0.0;
-  vec4 surface = mapped ? texture(uBodyColour, vec3(uv, map.x)) : vec4(invented ? look.rgb : placeholderAlbedo(look, local), 1.0);
+  vec4 surface = mapped ? vec4(smoothMapTexel(uBodyColour, uv, map.x).rgb, texture(uBodyColour, vec3(uv, map.x)).a) : vec4(invented ? look.rgb : placeholderAlbedo(look, local), 1.0);
   vec3 albedo = surface.rgb;
   float land = surface.a;
 
@@ -2496,7 +2535,7 @@ vec3 shadeBody(int i, vec3 direction, float hit, float radius) {
     float craterShare = uBodySurface[i].y;
     float noiseShare = 1.0 - craterShare;
     if (octaves > 0.0 && land > 0.0 && noiseShare > 0.0) {
-      float probe = 0.35;
+      float probe = FAR_BUMP_PROBE_TEXELS;
       float here = detailNoise(detailPoint, octaves);
       float towardEast = detailNoise(detailPoint + probe * bodyLocal(eastward, frame), octaves);
       float towardNorth = detailNoise(detailPoint + probe * bodyLocal(northward, frame), octaves);
@@ -2505,7 +2544,9 @@ vec3 shadeBody(int i, vec3 direction, float hit, float radius) {
       albedo *= 1.0 + land * noiseShare * DETAIL_ALBEDO * here;
     }
     if (craterShare > 0.0 && land > 0.0) {
-      vec4 cratered = farCraters(detailPoint, footprint / mapTexel);
+      float radiusMetres = 1000.0 * uBodySurface[i].w;
+      vec3 radial = bodyLocal(normalize(direction * hit - place.xyz), frame);
+      vec4 cratered = farCraters(radial * radiusMetres, footprint * radiusMetres, firstCraterOctave(uBodySurface[i].w));
       vec3 craterSlope = cratered.x * frame.meridian + cratered.y * frame.east + cratered.z * frame.north;
       shaded = normalize(shaded - land * craterShare * (craterSlope - normal * dot(craterSlope, normal)));
       albedo *= 1.0 + land * craterShare * cratered.w;
@@ -3072,22 +3113,80 @@ float octaveFade(float cell, float footprint) {
   return clamp(log2(cell / footprint) - 1.0, 0.0, 1.0);
 }
 
-vec3 groundCraterSlope(int octave, vec3 offset, float cell) {
-  if (uGroundCraters <= 0.0 || octave < GROUND_CRATER_FIRST_OCTAVE || octave > GROUND_CRATER_LAST_OCTAVE) return vec3(0.0);
-  vec3 inCells = offset / cell + fract(float(octave + 1) * CRATER_CELL_SHIFT_STEPS);
-  vec3 corner = floor(inCells);
-  return uGroundCraters * cellCraters(octaveCells(octave) + ivec3(corner), corner, inCells, octave).xyz;
+vec3 onGroundSphere(vec3 offset) {
+  vec3 absolute = vec3(uGroundAnchor) * ANCHOR_METRES + offset;
+  return offset - normalize(absolute) * (length(absolute) - 1000.0 * uGroundRadius);
 }
 
-vec3 slopeFinerThanMesh(vec3 offset, float footprint, float meshSpacing) {
+float meshCraterFade(float cell, float meshSpacing, float ownMeshShare) {
+  return mix(craterFade(cell, 2.0 * meshSpacing, CRATER_CELLS_PER_MESH_SPACING), craterFade(cell, meshSpacing, CRATER_CELLS_PER_MESH_SPACING), ownMeshShare);
+}
+
+float meshOctaveFade(float cell, float meshSpacing, float ownMeshShare) {
+  return mix(octaveFade(cell, 2.0 * meshSpacing), octaveFade(cell, meshSpacing), ownMeshShare);
+}
+
+vec3 craterSlopeFinerThanMesh(vec3 offset, float footprint, float meshSpacing, float ownMeshShare) {
+  if (uGroundCraters <= 0.0) return vec3(0.0);
+  vec3 onSphere = onGroundSphere(offset);
   vec3 slope = vec3(0.0);
-  int coarsestMissing = max(0, int(floor(log2(ANCHOR_METRES / (4.0 * meshSpacing)))));
+  for (int octave = firstCraterOctave(uGroundRadius); octave <= CRATER_LAST_OCTAVE; octave++) {
+    float cell = craterCellMetres(octave);
+    float shown = craterFade(cell, footprint, CRATER_CELLS_PER_FOOTPRINT_SEEN);
+    if (shown <= 0.0) break;
+    float finer = shown - meshCraterFade(cell, meshSpacing, ownMeshShare);
+    if (finer > 0.0) slope += finer * cratersAt(uGroundAnchor, onSphere, octave).xyz;
+  }
+  return uGroundCraters * slope;
+}
+
+bool groundMottledFromAfar() {
+  float kind = uBodyLook[uGround].w;
+  return kind != BODY_INVENTED && kind != BODY_CLOUDED && kind != BODY_HAZY;
+}
+
+float farDetailOctaves(float footprint) {
+  return clamp(log2(6.2831853 / MAP_WIDTH * 1000.0 * uGroundRadius / footprint), 0.0, MAX_DETAIL_OCTAVES);
+}
+
+float mottleSeenFromAfar(vec3 up, float footprint) {
+  if (!groundMottledFromAfar()) return 0.0;
+  return (1.0 - uGroundCraters) * DETAIL_ALBEDO * detailNoise(up * MAP_WIDTH / 6.2831853, farDetailOctaves(footprint));
+}
+
+vec3 bumpsSeenFromAfar(vec3 up, float footprint) {
+  float octaves = farDetailOctaves(footprint);
+  if (!groundMottledFromAfar() || octaves <= 0.0) return vec3(0.0);
+  vec3 eastward = normalize(cross(vec3(0.0, 0.0, 1.0), up));
+  vec3 northward = cross(up, eastward);
+  vec3 inTexels = up * MAP_WIDTH / 6.2831853;
+  float here = detailNoise(inTexels, octaves);
+  float towardEast = detailNoise(inTexels + FAR_BUMP_PROBE_TEXELS * eastward, octaves);
+  float towardNorth = detailNoise(inTexels + FAR_BUMP_PROBE_TEXELS * northward, octaves);
+  return uBodyMap[uGround].z * (1.0 - uGroundCraters) * ((towardEast - here) * eastward + (towardNorth - here) * northward) / FAR_BUMP_PROBE_TEXELS;
+}
+
+float freshCraterLight(vec3 offset, float footprint) {
+  if (uGroundCraters <= 0.0) return 0.0;
+  vec3 onSphere = onGroundSphere(offset);
+  float light = 0.0;
+  for (int octave = firstCraterOctave(uGroundRadius); octave <= CRATER_LAST_OCTAVE; octave++) {
+    float shown = craterFade(craterCellMetres(octave), footprint, CRATER_CELLS_PER_FOOTPRINT_SEEN);
+    if (shown <= 0.0) break;
+    light += shown * cratersAt(uGroundAnchor, onSphere, octave).w;
+  }
+  return uGroundCraters * light;
+}
+
+vec3 slopeFinerThanMesh(vec3 offset, float footprint, float meshSpacing, float ownMeshShare) {
+  vec3 slope = craterSlopeFinerThanMesh(offset, footprint, meshSpacing, ownMeshShare);
+  int coarsestMissing = max(0, int(floor(log2(ANCHOR_METRES / (8.0 * meshSpacing)))));
   int finestSeen = min(GROUND_OCTAVES - 1, int(ceil(log2(ANCHOR_METRES / (2.0 * footprint)))) - 2);
+  float noiseRoughness = uGroundRoughness * (1.0 - NOISE_TRADED_FOR_CRATERS * uGroundCraters);
   for (int octave = coarsestMissing; octave <= finestSeen; octave++) {
     float cell = ANCHOR_METRES / float(2 << octave);
-    float finer = octaveFade(cell, footprint) - octaveFade(cell, meshSpacing);
-    float noiseRoughness = uGroundRoughness * (1.0 - NOISE_TRADED_FOR_CRATERS * uGroundCraters);
-    slope += max(finer, 0.0) * (noiseRoughness * cell * groundDetail(octave, offset, cell, octave).xyz + groundCraterSlope(octave, offset, cell));
+    float finer = octaveFade(cell, footprint) - meshOctaveFade(cell, meshSpacing, ownMeshShare);
+    slope += max(finer, 0.0) * noiseRoughness * cell * groundDetail(octave, offset, cell, octave).xyz;
   }
   return slope;
 }
@@ -3588,9 +3687,10 @@ vec3 otherSunsInSky(vec3 ray, vec3 upHere) {
 vec3 shadeGround(vec3 up, vec3 offset, vec3 normal, bool water, float t, float footprint, vec3 ray, vec3 sun, vec3 upHere, float sunVisible) {
   bool invented = groundInvented();
   vec2 uv = groundUv(up);
-  vec4 painted = invented ? inventedPaint(uv, footprint / (1000.0 * uGroundRadius)) : textureLod(uBodyColour, vec3(uv, groundLayer()), 0.0);
+  vec4 painted = invented ? inventedPaint(uv, footprint / (1000.0 * uGroundRadius)) : smoothMapTexel(uBodyColour, uv, groundLayer());
   vec3 albedo = invented || water ? painted.rgb : sharpEdged(painted.rgb, uv, groundLayer(), up, footprint / (1000.0 * uGroundRadius));
   if (invented) albedo *= 1.0 + inventedMottle(offset, footprint);
+  else if (!water) albedo *= (1.0 + freshCraterLight(offset, footprint)) * (1.0 + mottleSeenFromAfar(up, footprint));
   vec3 seaAlbedo = invented ? INVENTED_OCEAN : OCEAN_ALBEDO;
   if (freshWater.x >= 0.0) seaAlbedo = mix(seaAlbedo, freshWater, smoothstep(0.0, RIVER_MEETS_SEA_METRES, riverLevel));
   float fineCell = ANCHOR_METRES / float(2 << 12);
@@ -3937,8 +4037,10 @@ out vec3 vFromCamera;
 out vec3 vNormal;
 out vec3 vUpward;
 out float vWet;
+out float vOwnMeshShare;
 void main() {
   float detail = uMorph.x <= 0.0 ? 1.0 : clamp((uMorph.x - length(uPatchFromCamera + aPosition)) / max(uMorph.x - uMorph.y, 1e-3), 0.0, 1.0) * uMorph.z;
+  vOwnMeshShare = detail;
   vec3 position = aPosition + aTowardParent * (1.0 - detail);
   vec3 normal = mix(aParentNormal, aNormal, detail);
   vWet = aWet;
@@ -4073,6 +4175,7 @@ ${SUN_ON_GROUND}
 in float vWet;
 in vec4 vDetail;
 in vec4 vTint;
+in float vOwnMeshShare;
 uniform vec4 uRockShadow;
 uniform float uPatchSpacing;
 
@@ -4108,7 +4211,7 @@ void main() {
   float footprint = max(distance * uPixelAngle, ${NEAREST_SEEN_METRES});
   bool rock = abs(vDetail.w - 1.0) < 0.5;
   surfaceTint = vTint;
-  vec3 slope = rock ? ROCK_GRAIN * rockSlope(vDetail.xyz) : water || vDetail.w > 1.5 ? vec3(0.0) : slopeFinerThanMesh(uGroundFromAnchor + vFromCamera, footprint, uPatchSpacing);
+  vec3 slope = rock ? ROCK_GRAIN * rockSlope(vDetail.xyz) : water || vDetail.w > 1.5 ? vec3(0.0) : slopeFinerThanMesh(uGroundFromAnchor + vFromCamera, footprint, uPatchSpacing, vOwnMeshShare) + bumpsSeenFromAfar(up, footprint);
   vec3 normal = water ? up : normalize(normalize(vNormal) - (slope - up * dot(slope, up)));
   float sunVisible = sunVisibleAt(vFromCamera, normalize(vNormal)) * sunPastRocks(vFromCamera, normalize(vNormal));
   vec3 lit = shadeGround(up, uGroundFromAnchor + vFromCamera, normal, water, distance / 1000.0, footprint, ray, sun, normalize(uGroundCamera), sunVisible);
