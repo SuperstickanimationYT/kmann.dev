@@ -1,5 +1,5 @@
 {
-  "bytes": 10697263,
+  "bytes": 10706522,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -113,6 +113,7 @@
     "js/kepler.js",
     "js/lander-models.js",
     "js/light-bending.js",
+    "js/lineup.js",
     "js/loading-screen.js",
     "js/m31-star-forming-regions.js",
     "js/main.js",
