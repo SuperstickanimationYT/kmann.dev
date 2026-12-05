@@ -17,7 +17,7 @@ import {
   PATCH_FRAGMENT, PATCH_VERTEX, RIVER_FRAGMENT, RIVER_VERTEX, SAMPLE_FRAGMENT, SAMPLE_LOG_FLOOR, SAMPLE_LOG_SPAN, ROCK_SHADOW_LAYER, SHADOW_CASCADES, SHADOW_FRAGMENT, SHADOW_VERTEX,
   SKY_FRAGMENT, SKY_FROM_CUBE_FRAGMENT, SURFACES_FRAGMENT, INVENTED_SURFACES_FRAGMENT, TABLE_HEIGHT, TABLE_ROWS, TABLE_WIDTH,
   FAINTEST_PHOTO_STAR, METER_FRAGMENT, UNRESOLVED_FARTHEST, UNRESOLVED_NEAREST, UNRESOLVED_STEPS,
-  SIMULATED_CLOUD_SIZE,
+  SIMULATED_CLOUD_SIZE, DUST_CLOUD_PC, DUST_OCTAVE_SHRINK,
 } from './shaders.js';
 import { createFillStarTrail } from './fill-star-trail.js';
 import { createSettlementPainter, settlementShown } from './settlements.js';
@@ -262,6 +262,7 @@ const CLOUD_NEARBY_UNIT = 17;
 const CLOUD_NEARBY_DRIFT_KM = 12;
 const CLOUD_VIEW_UNIT = 11;
 const CLOUD_HISTORY_UNIT = 12;
+const MAPPED_DUST_UNIT = 12;
 const CLOUD_HISTORY_DEPTH_UNIT = 13;
 const CLOUD_PASS_OUTPUTS = 2;
 const CLOUD_RESOLUTION_SHARE = 0.5;
@@ -626,6 +627,15 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   const random = createRandom(NOISE_SEED);
   const noiseTexture = createNoiseTexture(0, NOISE_SIZE, new Uint8Array(NOISE_SIZE ** 3).map(() => Math.floor(random.next() * 256)));
   createNoiseTexture(LATTICE_UNIT, LATTICE_PERIOD, new Uint8Array(LATTICE_PERIOD ** 3).map(latticeByte));
+  const mappedDustTexture = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0 + MAPPED_DUST_UNIT);
+  gl.bindTexture(gl.TEXTURE_3D, mappedDustTexture);
+  gl.texImage3D(gl.TEXTURE_3D, 0, gl.R8, 1, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(1));
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  for (const wrap of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, wrap, gl.CLAMP_TO_EDGE);
+  gl.activeTexture(gl.TEXTURE0);
+  let mappedDustShape = { uMappedDustReach: 0, uMappedDustHalfSize: [1, 1, 1], uMappedDustLog: [0, 0], uMappedDustFirstOctave: 0 };
   const youngMapTexture = createYoungMapTexture(gl, galaxies);
   const armMapTexture = createArmMapTexture(gl, galaxies);
 
@@ -943,7 +953,27 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_3D, noiseTexture);
     gl.uniform1i(program.uniforms.uNoise, 1);
+    gl.activeTexture(gl.TEXTURE0 + MAPPED_DUST_UNIT);
+    gl.bindTexture(gl.TEXTURE_3D, mappedDustTexture);
     gl.activeTexture(gl.TEXTURE0);
+    if (program.uniforms.uMappedDust) gl.uniform1i(program.uniforms.uMappedDust, MAPPED_DUST_UNIT);
+    setUniforms(gl, program, mappedDustShape);
+  }
+
+  function loadMappedDust({ values, cells, cellPc, reachPc, logLowest, logSpan }) {
+    gl.activeTexture(gl.TEXTURE0 + MAPPED_DUST_UNIT);
+    gl.bindTexture(gl.TEXTURE_3D, mappedDustTexture);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.R8, ...cells, 0, gl.RED, gl.UNSIGNED_BYTE, values);
+    gl.activeTexture(gl.TEXTURE0);
+    mappedDustShape = {
+      uMappedDustReach: reachPc,
+      uMappedDustHalfSize: cells.map((count) => (count * cellPc) / 2),
+      uMappedDustLog: [logLowest, logSpan],
+      uMappedDustFirstOctave: Math.ceil(Math.log(DUST_CLOUD_PC / cellPc) / Math.log(DUST_OCTAVE_SHRINK)),
+    };
+    keptSky.place = null;
+    farSky.place = null;
   }
 
   function drawSky(view, nebulae, reaches, outputScale, seed) {
@@ -1652,5 +1682,5 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     return pixels;
   }
 
-  return { renderEye, exposeCamera, developCamera, captureSkyCube, loadWarpTable, loadBodyMap, loadCloudMap, loadSimulatedClouds, loadCityLights, widestTexture: gl.getParameter(gl.MAX_TEXTURE_SIZE), inventGround: inventedGround.groundOf, releasePatch, releaseDetails, releaseRibbon };
+  return { renderEye, exposeCamera, developCamera, captureSkyCube, loadWarpTable, loadMappedDust, loadBodyMap, loadCloudMap, loadSimulatedClouds, loadCityLights, widestTexture: gl.getParameter(gl.MAX_TEXTURE_SIZE), inventGround: inventedGround.groundOf, releasePatch, releaseDetails, releaseRibbon };
 }

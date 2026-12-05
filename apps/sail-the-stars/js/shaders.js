@@ -2,7 +2,7 @@ import { ARM_SHARPNESS, ARM_WAVE_MEAN, BAR_AXIS_RATIOS, BAR_BOXINESS, CLUMP_CONT
 import { DISPLAY_GAMMA, EYE_ADAPTS_TO_STARLIGHT, SUN_KELVIN } from './exoplanets.js';
 import { DEFLECTION_SAMPLES } from './light-bending.js';
 import { IONIZED_GAS_COLOUR } from './population.js';
-import { STAR_FORMATION_GAS_POWER, STAR_FORMATION_PER_YOUNG_AT_SUN } from './milky-way.js';
+import { STAR_FORMATION_GAS_POWER, STAR_FORMATION_PER_YOUNG_AT_SUN, SUN_POSITION } from './milky-way.js';
 import { GIANT_FACE_OVERSCAN, GIANT_FACE_SIZE } from './giant-shader.js';
 import { SHADOW_MAP_SIZE } from './ground-patches.js';
 import { PHOTO_DEPTH_MAGNITUDES } from './stars.js';
@@ -27,6 +27,8 @@ export const NOISE_SIZE = 64;
 const DUST_OCTAVES = 9;
 const DUST_OCTAVE_FALLOFF = 0.62;
 const FULL_DUST_DETAIL_VARIANCE = Array.from({ length: DUST_OCTAVES }, (_, octave) => DUST_OCTAVE_FALLOFF ** (2 * octave)).reduce((sum, variance) => sum + variance);
+export const DUST_CLOUD_PC = 150;
+export const DUST_OCTAVE_SHRINK = 2.07;
 export const LATTICE_PERIOD = 64;
 export const INVENTED_COLOUR_WIDTH = 4096;
 export const TABLE_WIDTH = 128;
@@ -193,7 +195,15 @@ uniform float uDustHeight;
 uniform float uDustArmFloor;
 uniform float uDustArmGain;
 uniform float uDustLaneInset;
+uniform highp sampler3D uMappedDust;
+uniform vec3 uMappedDustHalfSize;
+uniform float uMappedDustReach;
+uniform vec2 uMappedDustLog;
+uniform float uMappedDustFirstOctave;
 
+const vec3 SUN_PLACE = vec3(${SUN_POSITION.map((value) => value.toFixed(2)).join(', ')});
+const float MAPPED_DUST_FADE_PC = 200.0;
+const float MAPPED_DUST_TOP_FADE_PC = 50.0;
 const vec3 EXTINCTION_BANDS = vec3(0.75, 1.0, 1.32);
 const float MAG_TO_TAU = 0.921;
 
@@ -229,13 +239,13 @@ float fbm(vec3 p, uint seed, float octaves) {
 const float DUST_SHEET_MEAN = 0.697;
 const float DUST_SHEET_SPREAD = 0.212;
 const int MAX_DUST_OCTAVES = ${DUST_OCTAVES};
-const float DUST_CLOUD_PC = 150.0;
+const float DUST_CLOUD_PC = ${DUST_CLOUD_PC.toFixed(1)};
 const float DUST_OCTAVE_FALLOFF = ${DUST_OCTAVE_FALLOFF};
 const float DUST_LOG_SPREAD = 1.2;
 const float DUST_MEAN_CLUMPING = 0.75;
 
 const mat3 DUST_TILT = mat3(0.00, 0.80, 0.60, -0.80, 0.36, -0.48, -0.60, -0.48, 0.64);
-const mat3 DUST_OCTAVE_TURN = DUST_TILT * 2.07;
+const mat3 DUST_OCTAVE_TURN = DUST_TILT * ${DUST_OCTAVE_SHRINK};
 const float DUST_WARP_CELLS = 0.7;
 const float DUST_WARP_SCALE = 0.5;
 
@@ -247,14 +257,14 @@ float smoothValueNoise(vec3 p, uint seed) {
   return texture(uNoise, (cell + f * f * (3.0 - 2.0 * f) + 0.5) / ${NOISE_SIZE}.0).r;
 }
 
-float lognormalClumping(vec3 p, float octaves, uint seed, float logSpread) {
+float lognormalClumpingFrom(vec3 p, float firstOctave, float octaves, uint seed, float logSpread) {
   float total = 0.0;
   float amplitude = 1.0;
   float keptVariance = 0.0;
   for (int i = 0; i < MAX_DUST_OCTAVES; i++) {
-    float fade = clamp(octaves - float(i), 0.0, 1.0);
-    if (fade <= 0.0) break;
-    float sheet = 1.0 - 2.0 * abs(smoothValueNoise(p, seed + uint(i) * 977u) - 0.5);
+    float fade = clamp(octaves - float(i), 0.0, 1.0) * clamp(float(i) + 1.0 - firstOctave, 0.0, 1.0);
+    if (octaves <= float(i)) break;
+    float sheet = fade > 0.0 ? 1.0 - 2.0 * abs(smoothValueNoise(p, seed + uint(i) * 977u) - 0.5) : DUST_SHEET_MEAN;
     total += fade * amplitude * (sheet - DUST_SHEET_MEAN);
     keptVariance += fade * amplitude * fade * amplitude;
     p = DUST_OCTAVE_TURN * p + vec3(17.1, 3.3, 9.7);
@@ -271,9 +281,34 @@ vec3 dustWarp(vec3 p) {
   return DUST_WARP_CELLS * 2.0 * (wander - 0.5);
 }
 
-float dustClumping(vec3 p, float octaves) {
+float lognormalClumping(vec3 p, float octaves, uint seed, float logSpread) {
+  return lognormalClumpingFrom(p, 0.0, octaves, seed, logSpread);
+}
+
+float dustClumpingFrom(vec3 p, float firstOctave, float octaves) {
   vec3 tilted = DUST_TILT * p;
-  return DUST_MEAN_CLUMPING * lognormalClumping(tilted + dustWarp(tilted), octaves, 29u, DUST_LOG_SPREAD);
+  return lognormalClumpingFrom(tilted + dustWarp(tilted), firstOctave, octaves, 29u, DUST_LOG_SPREAD);
+}
+
+float dustClumping(vec3 p, float octaves) {
+  return DUST_MEAN_CLUMPING * dustClumpingFrom(p, 0.0, octaves);
+}
+
+vec3 galacticFromSun(vec3 place) {
+  vec3 offset = place - SUN_PLACE;
+  return vec3(-offset.y, offset.x, offset.z);
+}
+
+float mappedDustShare(vec3 fromSun) {
+  if (uMappedDustReach <= 0.0) return 0.0;
+  float inSphere = 1.0 - smoothstep(uMappedDustReach - MAPPED_DUST_FADE_PC, uMappedDustReach, length(fromSun));
+  float belowTop = 1.0 - smoothstep(uMappedDustHalfSize.z - MAPPED_DUST_TOP_FADE_PC, uMappedDustHalfSize.z, abs(fromSun.z));
+  return inSphere * belowTop;
+}
+
+float mappedDust(vec3 fromSun) {
+  float coded = texture(uMappedDust, fromSun / (2.0 * uMappedDustHalfSize) + 0.5).r;
+  return exp(uMappedDustLog.x + uMappedDustLog.y * coded);
 }
 
 const float STAR_FORMING_COMPLEX_PC = 600.0;
@@ -442,12 +477,21 @@ Matter matterAt(vec3 seen, float delayYears, float footprint) {
   float starFormationPerTypical = arm * youngTaper(radius) * starFormationPerYoung;
   m.ionized = m.young * starFormationPerYoung * mix(1.0, ionizedGasClumping(p.xy, p.z, uYoungHeight, footprint, 41u, starFormationPerTypical), awayFromCataloguedNebulae);
 
-  float clouds = dustClumping(p / DUST_CLOUD_PC + vec3(5.2, 1.3, 7.7), clamp(log2(2.0 * DUST_CLOUD_PC / max(footprint, 0.1)), 0.0, float(MAX_DUST_OCTAVES)));
-  float laneArm = armsAt(p.xy * (1.0 + uDustLaneInset / max(radius, 1.0))).x;
-  float innerHole = 0.3 + 0.7 * smoothstep(2500.0, 4200.0, radius);
-  float centralZone = 6.0 * exp(-radius / 250.0);
-  m.dust = uDustPerPc * exp(-(radius - uSunRadius) / uDustLength) * sech2(p.z / uDustHeight) * (uDustArmFloor + uDustArmGain * laneArm) * innerHole
-    * clouds * outerEdge + uDustPerPc * centralZone * sech2(p.z / 60.0) + barLaneDust(barFrame) * clouds;
+  vec3 cloudPlace = p / DUST_CLOUD_PC + vec3(5.2, 1.3, 7.7);
+  float dustOctaves = clamp(log2(2.0 * DUST_CLOUD_PC / max(footprint, 0.1)), 0.0, float(MAX_DUST_OCTAVES));
+  vec3 fromSun = galacticFromSun(seen);
+  float mappedShare = mappedDustShare(fromSun);
+  float madeUp = 0.0;
+  if (mappedShare < 1.0) {
+    float clouds = dustClumping(cloudPlace, dustOctaves);
+    float laneArm = armsAt(p.xy * (1.0 + uDustLaneInset / max(radius, 1.0))).x;
+    float innerHole = 0.3 + 0.7 * smoothstep(2500.0, 4200.0, radius);
+    float centralZone = 6.0 * exp(-radius / 250.0);
+    madeUp = uDustPerPc * exp(-(radius - uSunRadius) / uDustLength) * sech2(p.z / uDustHeight) * (uDustArmFloor + uDustArmGain * laneArm) * innerHole
+      * clouds * outerEdge + uDustPerPc * centralZone * sech2(p.z / 60.0) + barLaneDust(barFrame) * clouds;
+  }
+  float mapped = mappedShare > 0.0 ? mappedDust(fromSun) * dustClumpingFrom(cloudPlace, uMappedDustFirstOctave, dustOctaves) : 0.0;
+  m.dust = mix(madeUp, mapped, mappedShare);
   return m;
 }
 

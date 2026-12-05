@@ -1,5 +1,5 @@
 {
-  "bytes": 9193294,
+  "bytes": 10654227,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -22,6 +22,8 @@
     "data/clouds/tops-7.webp",
     "data/clouds/tops-8.webp",
     "data/clouds/tops-9.webp",
+    "data/dust/mapped-dust.json",
+    "data/dust/mapped-dust.webp",
     "data/nearby-star-names.json",
     "data/nearby-stars.bin",
     "data/planets/callisto-colour.webp",
@@ -112,6 +114,7 @@
     "js/m31-star-forming-regions.js",
     "js/main.js",
     "js/map-edges.js",
+    "js/mapped-dust.js",
     "js/menu-scene.js",
     "js/milky-way.js",
     "js/model-builder.js",
