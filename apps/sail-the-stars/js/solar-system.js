@@ -4,6 +4,7 @@ import { orbitAxes, orbitPoint, pointAtEccentricAnomaly, solveKepler } from './k
 import { DWARF_ORBITS, DWARF_PLANETS, DWARF_SATELLITE_ORBITS, ICE_BLOCKS, semiAxesKm } from './dwarf-planets.js';
 import { DEGREES, equatorialToFrame, SUN_POSITION } from './milky-way.js';
 import { settlementOf } from './settlements.js';
+import { firstCraterOctave } from './terrain.js';
 import { mirrorLight, mirrorsAround, terraformed } from './terraforming.js';
 import { add, cross, dot, normalize, rotateAbout, scale, subtract } from './vectors.js';
 
@@ -729,6 +730,7 @@ export async function loadBodyMaps(folder, onLoaded) {
       relief: (highKm - lowKm) / body.radiusKm,
       ground: body.ground && {
         ...body.ground,
+        firstCraterOctave: firstCraterOctave(body.radiusKm),
         lowKm: lowKm - datumKm,
         rangeKm: highKm - lowKm,
         heights,
