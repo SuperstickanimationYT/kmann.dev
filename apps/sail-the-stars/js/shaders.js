@@ -2529,7 +2529,7 @@ vec3 shadeBody(int i, vec3 direction, float hit, float radius) {
     vec2 texel = vec2(1.0 / MAP_WIDTH, 1.0 / MAP_HEIGHT);
     float eastSlope = (mapHeight(map.x, uv + vec2(texel.x, 0.0)) - mapHeight(map.x, uv - vec2(texel.x, 0.0))) / (2.0 * 6.2831853 * texel.x * latitudeCos);
     float northSlope = (mapHeight(map.x, uv - vec2(0.0, texel.y)) - mapHeight(map.x, uv + vec2(0.0, texel.y))) / (2.0 * 3.1415927 * texel.y);
-    vec3 eastward = normalize(frame.east - normal * dot(frame.east, normal));
+    vec3 eastward = cross(frame.north, normal) / latitudeCos;
     vec3 northward = cross(normal, eastward);
     shaded = normalize(normal - land * map.y * (eastSlope * eastward + northSlope * northward));
     float craterShare = uBodySurface[i].y;
