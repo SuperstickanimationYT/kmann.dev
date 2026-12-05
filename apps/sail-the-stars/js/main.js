@@ -34,6 +34,7 @@ import { loadCloudMapsOf } from './clouds.js';
 import { CLOUD_MAP_SIZE, SIMULATED_CLOUD_SIZE } from './shaders.js';
 import { holdingBody, KM_PER_AU, KM_PER_PC, loadBodyMaps, loadCityLights, loadCloudMap, lowestAltitudeKm, placeBodies, radiusBelowKm, sunShareVisible } from './solar-system.js';
 import { loadMappedDust } from './mapped-dust.js';
+import { loadRingProfile } from './ring-profile.js';
 import { showSpeculation, speculationShown } from './speculation.js';
 import { blackHolesWithin, KNOWN_BLACK_HOLES, nearestBlackHole } from './black-holes.js';
 import { PULSAR_HOSTS, withExoplanetHosts } from './exoplanets.js';
@@ -3456,6 +3457,9 @@ if (!renderer) {
   loadMappedDust(new URL('data/dust/', window.location.href))
     .then(renderer.loadMappedDust)
     .catch(() => showStatus('The 3D dust map failed to load; dust near the Sun is made up.'));
+  loadRingProfile(new URL('data/rings/', window.location.href))
+    .then(renderer.loadRingProfile)
+    .catch(() => showStatus("Saturn's ring profile failed to load; its rings are hidden."));
   loadSpacecraft(new URL('data/', window.location.href), groundFor).catch(() => showStatus('Spacecraft paths failed to load; only landers and rovers show.'));
   groundPatches = createGroundPatches(renderer.releasePatch, renderer.releaseDetails, renderer.releaseRibbon);
   loadBodyMaps(new URL('data/planets/', window.location.href), (layer, maps) => {

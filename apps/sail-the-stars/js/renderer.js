@@ -32,6 +32,7 @@ import { SHADOW_MAP_SIZE } from './ground-patches.js';
 import { createMapEdges } from './map-edges.js';
 import { RIBBON_FLOATS } from './rivers.js';
 import { rocksSeen, SCATTER_FLOATS, SCATTER_LAYERS } from './surface-scatter.js';
+import { RING_PROFILE_LEVELS } from './ring-profile.js';
 import { apparentMagnitude, KM_PER_PC, longestRadiusKm, MAPPED_BODIES, narrowAxis, SATURN_RING_OUTER_KM, sunShareVisible } from './solar-system.js';
 import { lattice, mapCoordinates, PATCH_FLOATS, patchIndices } from './terrain.js';
 import { nebulaLight, nebulaRadius, STAR_FLOATS } from './stars.js';
@@ -263,6 +264,7 @@ const CLOUD_NEARBY_DRIFT_KM = 12;
 const CLOUD_VIEW_UNIT = 11;
 const CLOUD_HISTORY_UNIT = 12;
 const MAPPED_DUST_UNIT = 12;
+const RING_PROFILE_UNIT = 1;
 const CLOUD_HISTORY_DEPTH_UNIT = 13;
 const CLOUD_PASS_OUTPUTS = 2;
 const CLOUD_RESOLUTION_SHARE = 0.5;
@@ -636,6 +638,15 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   for (const wrap of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, wrap, gl.CLAMP_TO_EDGE);
   gl.activeTexture(gl.TEXTURE0);
   let mappedDustShape = { uMappedDustReach: 0, uMappedDustHalfSize: [1, 1, 1], uMappedDustLog: [0, 0], uMappedDustFirstOctave: 0 };
+  const ringProfileTexture = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0 + RING_PROFILE_UNIT);
+  gl.bindTexture(gl.TEXTURE_2D, ringProfileTexture);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, 1, 1, 0, gl.RED, gl.FLOAT, new Float32Array(1));
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.activeTexture(gl.TEXTURE0);
+  let ringProfileShape = { uRingProfileStartKm: 0, uRingProfileKmPerValue: 1 };
+  let ringProfilePlacement = new Int32Array(2 * RING_PROFILE_LEVELS);
   const youngMapTexture = createYoungMapTexture(gl, galaxies);
   const armMapTexture = createArmMapTexture(gl, galaxies);
 
@@ -785,6 +796,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     const sunSeen = sunUneclipsed * (standingOn?.sunThroughShade ?? 1);
     const coronaShown = Math.max(0, 1 - sunUneclipsed / CORONA_FADE_SHARE) ** 2;
     setUniforms(gl, program, { uStarlight: systemLight, uBodyCount: { int: count }, ...rings, uSunVisible: sunVisible, uSunSeen: sunSeen, uCoronaShown: coronaShown });
+    if (program.uniforms.uRingProfile) bindRingProfile(program);
     if (program.uniforms.uBodyReach) gl.uniform1fv(program.uniforms.uBodyReach, bodyReaches(shown, pixelAngle, coronaShown));
     if (program.uniforms.uBodyColour) {
       gl.activeTexture(gl.TEXTURE0 + BODY_COLOUR_UNIT);
@@ -958,6 +970,25 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.activeTexture(gl.TEXTURE0);
     if (program.uniforms.uMappedDust) gl.uniform1i(program.uniforms.uMappedDust, MAPPED_DUST_UNIT);
     setUniforms(gl, program, mappedDustShape);
+  }
+
+  function bindRingProfile(program) {
+    gl.activeTexture(gl.TEXTURE0 + RING_PROFILE_UNIT);
+    gl.bindTexture(gl.TEXTURE_2D, ringProfileTexture);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(program.uniforms.uRingProfile, RING_PROFILE_UNIT);
+    gl.uniform2iv(program.uniforms.uRingProfileLevel, ringProfilePlacement);
+    setUniforms(gl, program, ringProfileShape);
+  }
+
+  function loadRingProfile({ startKm, kmPerValue, width, rows, values, placement }) {
+    gl.activeTexture(gl.TEXTURE0 + RING_PROFILE_UNIT);
+    gl.bindTexture(gl.TEXTURE_2D, ringProfileTexture);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, width, rows, 0, gl.RED, gl.FLOAT, values);
+    gl.activeTexture(gl.TEXTURE0);
+    ringProfileShape = { uRingProfileStartKm: startKm, uRingProfileKmPerValue: kmPerValue };
+    ringProfilePlacement = Int32Array.from(placement);
   }
 
   function loadMappedDust({ values, cells, cellPc, reachPc, logLowest, logSpan }) {
@@ -1682,5 +1713,5 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     return pixels;
   }
 
-  return { renderEye, exposeCamera, developCamera, captureSkyCube, loadWarpTable, loadMappedDust, loadBodyMap, loadCloudMap, loadSimulatedClouds, loadCityLights, widestTexture: gl.getParameter(gl.MAX_TEXTURE_SIZE), inventGround: inventedGround.groundOf, releasePatch, releaseDetails, releaseRibbon };
+  return { renderEye, exposeCamera, developCamera, captureSkyCube, loadWarpTable, loadMappedDust, loadRingProfile, loadBodyMap, loadCloudMap, loadSimulatedClouds, loadCityLights, widestTexture: gl.getParameter(gl.MAX_TEXTURE_SIZE), inventGround: inventedGround.groundOf, releasePatch, releaseDetails, releaseRibbon };
 }

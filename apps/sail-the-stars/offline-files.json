@@ -1,5 +1,5 @@
 {
-  "bytes": 10654227,
+  "bytes": 10691206,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -71,6 +71,8 @@
     "data/planets/triton-height.webp",
     "data/planets/venus-colour.webp",
     "data/planets/venus-height.webp",
+    "data/rings/ring-profile.json",
+    "data/rings/ring-profile.webp",
     "data/spacecraft-paths.bin",
     "data/spacecraft-paths.json",
     "data/warp-optics.bin",
@@ -104,6 +106,7 @@
     "js/giants.js",
     "js/gl.js",
     "js/glide-path.js",
+    "js/grey-image.js",
     "js/ground-patches.js",
     "js/iau-names.js",
     "js/invented-ground.js",
@@ -137,6 +140,7 @@
     "js/pulsars.js",
     "js/random.js",
     "js/renderer.js",
+    "js/ring-profile.js",
     "js/river-ribbons.js",
     "js/rivers.js",
     "js/rocket-burn.js",

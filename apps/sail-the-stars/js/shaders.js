@@ -7,6 +7,7 @@ import { GIANT_FACE_OVERSCAN, GIANT_FACE_SIZE } from './giant-shader.js';
 import { SHADOW_MAP_SIZE } from './ground-patches.js';
 import { PHOTO_DEPTH_MAGNITUDES } from './stars.js';
 import { SMALLEST_ROCK_PIXELS } from './surface-scatter.js';
+import { RING_LEVEL_SHRINK, RING_PROFILE_LEVELS } from './ring-profile.js';
 import { ANCHOR_METRES, COAST_ROUGHNESS, CRATER_CELL_SHIFT_STEPS, CRATER_CHANCE, CRATER_FIRST_OCTAVE, CRATER_GENERATIONS, CRATER_LAST_OCTAVE, CRATER_SALTS, CRATER_SHAPE, GROUND_OCTAVES, NOISE_TRADED_FOR_CRATERS } from './terrain.js';
 
 export const LAYERS_PER_MAP = 3;
@@ -2571,13 +2572,21 @@ vec3 shadeBody(int i, vec3 direction, float hit, float radius) {
 
 uniform int uRingedBody;
 uniform float uRingedBodyKm;
+uniform highp sampler2D uRingProfile;
+uniform float uRingProfileStartKm;
+uniform float uRingProfileKmPerValue;
+uniform ivec2 uRingProfileLevel[${RING_PROFILE_LEVELS}];
 
 const float RING_INNER_KM = 66900.0;
 const float RING_OUTER_KM = 140300.0;
 const float RING_BRIGHTNESS = 3.5;
 const float RING_BRIGHTEST_SHARE = 0.3;
-const float RINGLET_CONTRAST = 0.45;
-const float RINGLET_ALBEDO_CONTRAST = 0.25;
+const float C_RING_INNER_KM = 74490.0;
+const float C_RING_OUTER_KM = 92000.0;
+const vec2 CASSINI_DIVISION_KM = vec2(117580.0, 122170.0);
+const float D_RING_DEPTH = 0.002;
+const vec2 RING_BRIGHTENING_DEPTHS = vec2(0.1, 4.0);
+const float RING_THINNEST_ALBEDO_SHARE = 0.5;
 const float RING_SHADOW_SOFTNESS = 0.004;
 const float RING_FLATTEST_VIEW = 1e-3;
 const vec2 F_RING_KM = vec2(140155.0, 140205.0);
@@ -2592,39 +2601,30 @@ float band(float r, float footprint, float inner, float outer) {
   return clamp((min(r + 0.5 * footprint, outer) - max(r - 0.5 * footprint, inner)) / footprint, 0.0, 1.0);
 }
 
-float ringletNoise(float x) {
-  float cell = floor(x);
-  float a = fract(sin(cell * 127.1) * 43758.5453);
-  float b = fract(sin((cell + 1.0) * 127.1) * 43758.5453);
-  float t = fract(x);
-  return mix(a, b, t * t * (3.0 - 2.0 * t)) * 2.0 - 1.0;
+float ringProfileValue(int level, int k) {
+  ivec2 placement = uRingProfileLevel[level];
+  if (k < 0 || k >= placement.y) return 0.0;
+  int width = textureSize(uRingProfile, 0).x;
+  return texelFetch(uRingProfile, ivec2(k % width, placement.x + k / width), 0).r;
 }
 
-float ringlets(float rKm, float footprint) {
-  float total = 0.0;
-  float wavelength = 2400.0;
-  float amplitude = 0.5;
-  for (int octave = 0; octave < 5; octave++) {
-    total += amplitude * ringletNoise(rKm / wavelength + float(octave) * 17.3) * (1.0 - smoothstep(0.25 * wavelength, wavelength, footprint));
-    wavelength *= 0.3;
-    amplitude *= 0.75;
-  }
-  return total;
+float ringProfileAt(int level, float rKm) {
+  float x = (rKm - uRingProfileStartKm) / (uRingProfileKmPerValue * pow(${RING_LEVEL_SHRINK}.0, float(level))) - 0.5;
+  float below = floor(x);
+  return mix(ringProfileValue(level, int(below)), ringProfileValue(level, int(below) + 1), x - below);
+}
+
+float measuredRingDepth(float rKm, float footprint) {
+  float level = clamp(log2(footprint / uRingProfileKmPerValue) / log2(${RING_LEVEL_SHRINK}.0), 0.0, float(${RING_PROFILE_LEVELS} - 1));
+  int finer = min(int(level), ${RING_PROFILE_LEVELS} - 2);
+  return mix(ringProfileAt(finer, rKm), ringProfileAt(finer + 1, rKm), level - float(finer));
 }
 
 vec2 ringDepths(float r, float w) {
-  float dusty = 0.002 * band(r, w, 66900.0, 74510.0)
-    + 0.08 * band(r, w, 74658.0, 92000.0)
-    + 0.25 * (band(r, w, 85900.0, 86600.0) + band(r, w, 88700.0, 89100.0) + band(r, w, 89800.0, 90300.0))
-    + 0.1 * band(r, w, 117580.0, 122170.0)
-    - 0.1 * band(r, w, 117680.0, 118183.0);
-  float icy = 1.0 * band(r, w, 92000.0, 99000.0)
-    + 3.0 * band(r, w, 99000.0, 110000.0)
-    + 2.0 * band(r, w, 110000.0, 117580.0)
-    + 0.6 * band(r, w, 122170.0, 133423.0)
-    + 0.45 * band(r, w, 133745.0, 136485.0)
-    + 0.3 * band(r, w, 136527.0, 136775.0);
-  return max(vec2(dusty, icy), 0.0);
+  float measured = measuredRingDepth(r, w);
+  float dustyShare = band(r, w, RING_INNER_KM, C_RING_OUTER_KM) + band(r, w, CASSINI_DIVISION_KM.x, CASSINI_DIVISION_KM.y);
+  float dRing = D_RING_DEPTH * band(r, w, RING_INNER_KM, C_RING_INNER_KM);
+  return vec2(dRing + measured * dustyShare, measured * (1.0 - dustyShare));
 }
 
 vec4 ringLook(float depth, vec3 albedo, float viewSlant, float sunSlant, bool litFace) {
@@ -2635,11 +2635,16 @@ vec4 ringLook(float depth, vec3 albedo, float viewSlant, float sunSlant, bool li
   return vec4(albedo * RING_BRIGHTNESS * min(scattered, RING_BRIGHTEST_SHARE), cover);
 }
 
-vec4 ringSheet(float rKm, float footprint, float ringlet, float viewSlant, float sunSlant, bool litFace) {
+float ringAlbedoShare(float depth) {
+  float thickness = log(depth / RING_BRIGHTENING_DEPTHS.x) / log(RING_BRIGHTENING_DEPTHS.y / RING_BRIGHTENING_DEPTHS.x);
+  return mix(RING_THINNEST_ALBEDO_SHARE, 1.0, clamp(thickness, 0.0, 1.0));
+}
+
+vec4 ringSheet(float rKm, float footprint, float viewSlant, float sunSlant, bool litFace) {
   vec2 depths = ringDepths(rKm, footprint);
-  float depth = (depths.x + depths.y) * (1.0 + RINGLET_CONTRAST * ringlet);
+  float depth = depths.x + depths.y;
   if (depth <= 0.0) return vec4(0.0);
-  vec3 albedo = (RING_DUSTY_COLOUR * depths.x + RING_ICY_COLOUR * depths.y) / (depths.x + depths.y) * (1.0 + RINGLET_ALBEDO_CONTRAST * ringlet);
+  vec3 albedo = (RING_DUSTY_COLOUR * depths.x + RING_ICY_COLOUR * depths.y) / depth * ringAlbedoShare(depth);
   return ringLook(depth, albedo, viewSlant, sunSlant, litFace);
 }
 
@@ -2675,10 +2680,9 @@ vec4 ringSeen(int i, vec3 direction, out float ringHit) {
   float sunSlant = max(abs(dot(sun, north)), RING_FLATTEST_VIEW);
   bool litFace = sign(dot(sun, north)) == sign(-dot(centre, north));
   vec4 seen = vec4(0.0);
-  float ringlet = ringlets(middleKm, spanKm);
   for (int k = 0; k < RING_SAMPLES; k++) {
     float off = (float(k) + 0.5) / float(RING_SAMPLES) - 0.5;
-    seen += ringSheet(middleKm + off * spanKm, spanKm / float(RING_SAMPLES), ringlet, viewSlant, sunSlant, litFace) / float(RING_SAMPLES);
+    seen += ringSheet(middleKm + off * spanKm, spanKm / float(RING_SAMPLES), viewSlant, sunSlant, litFace) / float(RING_SAMPLES);
   }
   seen += band(middleKm, spanKm, F_RING_KM.x, F_RING_KM.y) * ringLook(F_RING_DEPTH, RING_ICY_COLOUR, viewSlant, sunSlant, litFace);
   if (seen.a <= 0.0) return vec4(0.0);
@@ -2708,12 +2712,11 @@ float sunThroughRings(int i, vec3 direction, float hit) {
   vec3 viewGain = surfaceGain - normal * dot(surfaceGain, direction) / min(dot(normal, direction), -RING_SHADOW_LEAST_FACING);
   float footprint = max(uPixelAngle * hit / radius * uRingedBodyKm * length(viewGain), 1.0);
   if (rKm + footprint < RING_INNER_KM || rKm - footprint > RING_OUTER_KM) return 1.0;
-  float ringlet = ringlets(rKm, footprint);
   float through = 0.0;
   for (int k = 0; k < RING_SHADOW_SAMPLES; k++) {
     float off = (float(k) + 0.5) / float(RING_SHADOW_SAMPLES) - 0.5;
     vec2 depths = ringDepths(rKm + off * footprint, footprint / float(RING_SHADOW_SAMPLES));
-    through += exp(-(depths.x + depths.y) * (1.0 + RINGLET_CONTRAST * ringlet) / abs(sunRise)) / float(RING_SHADOW_SAMPLES);
+    through += exp(-(depths.x + depths.y) / abs(sunRise)) / float(RING_SHADOW_SAMPLES);
   }
   return through;
 }
