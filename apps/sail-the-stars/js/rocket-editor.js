@@ -1,3 +1,4 @@
+import { paintPart, partBox } from './part-art.js';
 import { assemble, DEFAULT_DESIGN, PARTS, rectOf, rounded, settled, STANDARD_GRAVITY, stageSummaries, SYMMETRIES, touching } from './rocket-stages.js';
 
 const PART_NAMES = {
@@ -12,29 +13,12 @@ const PART_NAMES = {
 };
 const PALETTE = Object.keys(PART_NAMES);
 
-const OUTLINES = {
-  capsule: [[0, 1], [0.32, 0], [0.68, 0], [1, 1]],
-  parachute: [[0.1, 1], [0.1, 0.4], [0.5, 0], [0.9, 0.4], [0.9, 1]],
-  heatShield: [[0, 0], [1, 0], [0.94, 1], [0.06, 1]],
-  tank: [[0, 0], [1, 0], [1, 1], [0, 1]],
-  engine: [[0.28, 0], [0.72, 0], [0.72, 0.3], [1, 1], [0, 1], [0.28, 0.3]],
-  separator: [[0, 0], [1, 0], [1, 1], [0, 1]],
-  sideSeparator: [[0, 0], [1, 0], [1, 1], [0, 1]],
-  legs: [[0, 0], [0.3, 0], [1, 0.9], [1, 1], [0.6, 1], [0.6, 0.9], [0, 0.2]],
-};
-const DETAIL_LINES = {
-  tank: [[[0, 0.1], [1, 0.1]], [[0, 0.9], [1, 0.9]]],
-  separator: [[[0, 0.5], [1, 0.5]]],
-  sideSeparator: [[[0.5, 0], [0.5, 1]]],
-};
-
 const BLUEPRINT = {
   paper: '#0a2c52',
   minor: 'rgba(160, 205, 255, 0.1)',
   major: 'rgba(160, 205, 255, 0.26)',
   axis: 'rgba(160, 205, 255, 0.55)',
   line: '#e6f1ff',
-  fill: 'rgba(230, 241, 255, 0.12)',
   chosen: '#7cc4ff',
   loose: '#ffae8a',
   blocked: '#ff6b5c',
@@ -44,6 +28,13 @@ const SNAP_PIXELS = 14;
 const GRID_STEP_M = 0.1;
 const MAJOR_GRID_M = 5;
 const SMALLEST_VIEW_M = 30;
+const FEWEST_PIXELS_PER_M = 1;
+const MOST_PIXELS_PER_M = 160;
+const MINOR_LINES_FROM_PIXELS = 5;
+const ZOOM_STEP = 1.4;
+const WHEEL_ZOOM_RATE = 0.0015;
+const GHOST_OPACITY = 0.7;
+const SYMMETRY_ICON = { size: 32, rocketRadius: 6.5, ringRadius: 11.5, copyRadius: 3.2 };
 const VIEW_MARGIN_M = 8;
 const DRAG_START_PIXELS = 4;
 const TOUCHING_M = 0.01;
@@ -85,21 +76,6 @@ function snapped(type, copiesWanted, rawX, rawY, others, metresPerPixel) {
   return { placed, problem: problemWith(placed, others) };
 }
 
-function tracePart(context, type, left, top, width, height, mirrored = false) {
-  const at = ([u, v]) => [left + (mirrored ? 1 - u : u) * width, top + v * height];
-  context.beginPath();
-  OUTLINES[type].forEach((corner, k) => context[k ? 'lineTo' : 'moveTo'](...at(corner)));
-  context.closePath();
-  context.fill();
-  context.stroke();
-  for (const [from, to] of DETAIL_LINES[type] ?? []) {
-    context.beginPath();
-    context.moveTo(...at(from));
-    context.lineTo(...at(to));
-    context.stroke();
-  }
-}
-
 function paletteIcon(type) {
   const canvas = document.createElement('canvas');
   const ratio = window.devicePixelRatio || 1;
@@ -108,12 +84,31 @@ function paletteIcon(type) {
   const { widthM, heightM } = PARTS[type];
   const scale = (PALETTE_ICON_PX - 6) / Math.max(widthM, heightM);
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
-  context.strokeStyle = BLUEPRINT.line;
-  context.fillStyle = BLUEPRINT.fill;
-  context.lineWidth = 1.2;
-  tracePart(context, type, (PALETTE_ICON_PX - widthM * scale) / 2, (PALETTE_ICON_PX - heightM * scale) / 2, widthM * scale, heightM * scale);
+  paintPart(context, type, partBox((PALETTE_ICON_PX - widthM * scale) / 2, (PALETTE_ICON_PX - heightM * scale) / 2, widthM * scale, heightM * scale));
   canvas.setAttribute('aria-hidden', 'true');
   return canvas;
+}
+
+const SVG = 'http://www.w3.org/2000/svg';
+
+function circle(centreX, centreY, radius, className) {
+  const shape = document.createElementNS(SVG, 'circle');
+  for (const [name, value] of [['cx', centreX], ['cy', centreY], ['r', radius], ['class', className]]) shape.setAttribute(name, value);
+  return shape;
+}
+
+function symmetryIcon(copies) {
+  const { size, rocketRadius, ringRadius, copyRadius } = SYMMETRY_ICON;
+  const middle = size / 2;
+  const icon = document.createElementNS(SVG, 'svg');
+  icon.setAttribute('viewBox', `0 0 ${size} ${size}`);
+  icon.setAttribute('aria-hidden', 'true');
+  icon.append(circle(middle, middle, ringRadius, 'fh-symmetry-ring'), circle(middle, middle, rocketRadius, 'fh-symmetry-rocket'));
+  for (let k = 0; k < copies; k++) {
+    const angle = (2 * Math.PI * k) / copies - Math.PI / 2;
+    icon.append(circle(middle + ringRadius * Math.cos(angle), middle + ringRadius * Math.sin(angle), copyRadius, 'fh-symmetry-copy'));
+  }
+  return icon;
 }
 
 const formatKmS = (metresPerSecond) => `${(metresPerSecond / 1000).toFixed(2)} km/s`;
@@ -122,7 +117,7 @@ const formatTonnes = (kg) => `${(kg / 1000).toFixed(kg < 10000 ? 1 : 0)} t`;
 export function createRocketEditor(panel, { onDone }) {
   const grid = panel.querySelector('[data-editor-grid]');
   const partsList = panel.querySelector('[data-editor-parts]');
-  const symmetryButtons = panel.querySelector('[data-editor-symmetry]');
+  const symmetryButton = panel.querySelector('[data-editor-symmetry]');
   const note = panel.querySelector('[data-editor-note]');
   const stagesList = panel.querySelector('[data-editor-stages]');
   const total = panel.querySelector('[data-editor-total]');
@@ -133,12 +128,21 @@ export function createRocketEditor(panel, { onDone }) {
   let chosen = null;
   let drag = null;
   let view = null;
+  let framing = null;
+  let pan = null;
+  let pinch = null;
+  const pointersOnGrid = new Map();
   let loose = new Set();
   let changed = false;
 
-  function fitView() {
+  function frameView() {
     const width = grid.clientWidth;
     const height = grid.clientHeight;
+    if (framing) {
+      view = { width, height, ...framing };
+      return;
+    }
+    if (drag && view) return;
     const rects = design.parts.flatMap((part) => images(part).map((sign) => rectOf({ ...part, x: part.x * sign })));
     const top = Math.max(0, ...rects.map((rect) => rect.top));
     const bottom = Math.min(0, ...rects.map((rect) => rect.bottom));
@@ -160,15 +164,32 @@ export function createRocketEditor(panel, { onDone }) {
     return hits.at(-1) ?? null;
   }
 
-  function drawPart(context, part, colour) {
+  function drawPart(context, part, outline) {
     const { widthM, heightM } = PARTS[part.type];
-    context.strokeStyle = colour;
-    context.fillStyle = BLUEPRINT.fill;
     for (const sign of images(part)) {
       const left = view.originX + (part.x * sign - widthM / 2) * view.scale;
       const top = view.originY - (part.y + heightM) * view.scale;
-      tracePart(context, part.type, left, top, widthM * view.scale, heightM * view.scale, sign < 0);
+      paintPart(context, part.type, partBox(left, top, widthM * view.scale, heightM * view.scale, sign < 0), outline ? { outline, outlineWidth: 2 } : undefined);
     }
+  }
+
+  function zoomAbout(x, y, factor) {
+    frameView();
+    const scale = Math.min(MOST_PIXELS_PER_M, Math.max(FEWEST_PIXELS_PER_M, view.scale * factor));
+    const kept = scale / view.scale;
+    framing = { scale, originX: x - (x - view.originX) * kept, originY: y - (y - view.originY) * kept };
+    draw();
+  }
+
+  function panBy(dx, dy) {
+    frameView();
+    framing = { scale: view.scale, originX: view.originX + dx, originY: view.originY + dy };
+    draw();
+  }
+
+  function refit() {
+    framing = null;
+    draw();
   }
 
   function onScreen(part, sign) {
@@ -206,7 +227,8 @@ export function createRocketEditor(panel, { onDone }) {
     const [leftM, rightM] = [metres(-view.originX), metres(view.width - view.originX)];
     const [bottomM, topM] = [metres(view.originY - view.height), metres(view.originY)];
     context.lineWidth = 1;
-    for (let x = Math.ceil(leftM); x <= rightM; x++) {
+    const step = view.scale < MINOR_LINES_FROM_PIXELS ? MAJOR_GRID_M : 1;
+    for (let x = Math.ceil(leftM / step) * step; x <= rightM; x += step) {
       context.strokeStyle = x === 0 ? BLUEPRINT.axis : x % MAJOR_GRID_M ? BLUEPRINT.minor : BLUEPRINT.major;
       const px = Math.round(view.originX + x * view.scale) + 0.5;
       context.beginPath();
@@ -214,7 +236,7 @@ export function createRocketEditor(panel, { onDone }) {
       context.lineTo(px, view.height);
       context.stroke();
     }
-    for (let y = Math.ceil(bottomM); y <= topM; y++) {
+    for (let y = Math.ceil(bottomM / step) * step; y <= topM; y += step) {
       context.strokeStyle = y % MAJOR_GRID_M ? BLUEPRINT.minor : BLUEPRINT.major;
       const py = Math.round(view.originY - y * view.scale) + 0.5;
       context.beginPath();
@@ -227,22 +249,24 @@ export function createRocketEditor(panel, { onDone }) {
   function draw() {
     if (panel.hidden) return;
     const ratio = window.devicePixelRatio || 1;
-    if (!drag) fitView();
+    frameView();
     const [width, height] = [Math.round(view.width * ratio), Math.round(view.height * ratio)];
     if (grid.width !== width || grid.height !== height) [grid.width, grid.height] = [width, height];
     const context = grid.getContext('2d');
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     drawGrid(context);
-    context.lineWidth = 1.5;
     context.font = '12px system-ui, sans-serif';
     context.textBaseline = 'middle';
-    const shown = design.parts.map((part) => ({ part, colour: part === chosen ? BLUEPRINT.chosen : loose.has(part) ? BLUEPRINT.loose : BLUEPRINT.line }));
-    for (const { part, colour } of shown) drawPart(context, part, colour);
+    const outlineOf = (part) => (part === chosen ? BLUEPRINT.chosen : loose.has(part) ? BLUEPRINT.loose : null);
+    for (const part of design.parts) drawPart(context, part, outlineOf(part));
+    const shown = design.parts.map((part) => ({ part, colour: outlineOf(part) ?? BLUEPRINT.line }));
     if (drag?.place) {
       const dragged = { part: drag.place.placed, colour: drag.place.problem ? BLUEPRINT.blocked : BLUEPRINT.chosen };
+      context.globalAlpha = GHOST_OPACITY;
       context.setLineDash([5, 4]);
       drawPart(context, dragged.part, dragged.colour);
       context.setLineDash([]);
+      context.globalAlpha = 1;
       shown.push(dragged);
     }
     drawCopyLabels(context, shown);
@@ -313,6 +337,10 @@ export function createRocketEditor(panel, { onDone }) {
     if (!drag || event.pointerId !== drag.pointerId) return;
     const { from, place, moved, type } = drag;
     drag = null;
+    if (event.type === 'pointercancel' && !moved) {
+      update();
+      return;
+    }
     const others = design.parts.filter((part) => part !== from);
     if (!moved) {
       if (from) chosen = from;
@@ -347,36 +375,104 @@ export function createRocketEditor(panel, { onDone }) {
     button.addEventListener('keydown', (event) => (event.key === 'Enter' || event.key === ' ') && (event.preventDefault(), stackOnTop(type)));
     partsList.append(button);
   }
-  for (const target of [partsList, grid]) {
-    target.addEventListener('pointermove', moveDrag);
-    target.addEventListener('pointerup', endDrag);
-    target.addEventListener('pointercancel', endDrag);
+  partsList.addEventListener('pointermove', moveDrag);
+  partsList.addEventListener('pointerup', endDrag);
+  partsList.addEventListener('pointercancel', endDrag);
+
+  const onGrid = (event) => {
+    const box = grid.getBoundingClientRect();
+    return { x: event.clientX - box.left, y: event.clientY - box.top };
+  };
+
+  function pinchOf() {
+    const [a, b] = [...pointersOnGrid.values()];
+    return { spread: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
   }
 
   grid.addEventListener('pointerdown', (event) => {
+    pointersOnGrid.set(event.pointerId, onGrid(event));
+    if (pointersOnGrid.size === 2) {
+      drag = null;
+      pan = null;
+      note.textContent = '';
+      pinch = pinchOf();
+      grid.setPointerCapture(event.pointerId);
+      draw();
+      return;
+    }
+    if (pointersOnGrid.size > 2) return;
     const at = toMetres(event.clientX, event.clientY);
     const part = partAt(at);
     if (!part) {
-      chosen = null;
-      update();
+      event.preventDefault();
+      grid.setPointerCapture(event.pointerId);
+      pan = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, moved: false };
       return;
     }
     const sign = at.x < 0 && part.copies > 1 ? -1 : 1;
     startDrag(event, { type: part.type, copies: part.copies > 1 ? part.copies : symmetry, from: part, grabX: at.x - part.x * sign, grabY: at.y - part.y });
   });
 
-  for (const copies of SYMMETRIES) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = `×${copies}`;
-    button.dataset.copies = copies;
-    button.addEventListener('click', () => chooseSymmetry(copies));
-    symmetryButtons.append(button);
+  grid.addEventListener('pointermove', (event) => {
+    if (!pointersOnGrid.has(event.pointerId)) return moveDrag(event);
+    const before = pointersOnGrid.get(event.pointerId);
+    const now = onGrid(event);
+    pointersOnGrid.set(event.pointerId, now);
+    if (pinch) {
+      const next = pinchOf();
+      if (next.spread > 0 && pinch.spread > 0) zoomAbout(next.x, next.y, next.spread / pinch.spread);
+      panBy(next.x - pinch.x, next.y - pinch.y);
+      pinch = next;
+      return;
+    }
+    if (pan?.pointerId === event.pointerId) {
+      pan.moved ||= Math.hypot(event.clientX - pan.startX, event.clientY - pan.startY) >= DRAG_START_PIXELS;
+      if (pan.moved) panBy(now.x - before.x, now.y - before.y);
+      return;
+    }
+    moveDrag(event);
+  });
+
+  function releaseFromGrid(event) {
+    pointersOnGrid.delete(event.pointerId);
+    if (pinch) {
+      if (pointersOnGrid.size < 2) pinch = null;
+      return;
+    }
+    if (pan?.pointerId === event.pointerId) {
+      if (!pan.moved) {
+        chosen = null;
+        update();
+      }
+      pan = null;
+      return;
+    }
+    endDrag(event);
+  }
+
+  grid.addEventListener('pointerup', releaseFromGrid);
+  grid.addEventListener('pointercancel', releaseFromGrid);
+  grid.addEventListener('wheel', (event) => {
+    event.preventDefault();
+    const { x, y } = onGrid(event);
+    zoomAbout(x, y, Math.exp(-event.deltaY * WHEEL_ZOOM_RATE));
+  }, { passive: false });
+
+  const middleOfGrid = () => [grid.clientWidth / 2, grid.clientHeight / 2];
+  panel.querySelector('[data-editor-zoom-in]').addEventListener('click', () => zoomAbout(...middleOfGrid(), ZOOM_STEP));
+  panel.querySelector('[data-editor-zoom-out]').addEventListener('click', () => zoomAbout(...middleOfGrid(), 1 / ZOOM_STEP));
+  panel.querySelector('[data-editor-fit]').addEventListener('click', refit);
+  symmetryButton.addEventListener('click', () => chooseSymmetry(SYMMETRIES[(SYMMETRIES.indexOf(symmetry) + 1) % SYMMETRIES.length]));
+
+  function showSymmetry() {
+    symmetryButton.replaceChildren(symmetryIcon(symmetry));
+    symmetryButton.setAttribute('aria-label', `Side parts: ${symmetry} around the rocket. Press for ${SYMMETRIES[(SYMMETRIES.indexOf(symmetry) + 1) % SYMMETRIES.length]}.`);
+    symmetryButton.title = `Side parts: ${symmetry} around the rocket`;
   }
 
   function chooseSymmetry(copies) {
     symmetry = copies;
-    for (const button of symmetryButtons.children) button.setAttribute('aria-pressed', String(Number(button.dataset.copies) === copies));
+    showSymmetry();
     if (!chosen || chosen.copies === 1) return;
     const group = sideGroup(chosen);
     const regrouped = new Map(group.map((part) => [part, { ...part, copies }]));
@@ -413,6 +509,7 @@ export function createRocketEditor(panel, { onDone }) {
 
   function replace(next) {
     chosen = null;
+    framing = null;
     note.textContent = '';
     commit({ parts: next.parts.map((part) => ({ ...part })) });
   }
@@ -423,6 +520,7 @@ export function createRocketEditor(panel, { onDone }) {
       design = { parts: current.parts.map((part) => ({ ...part })) };
       changed = false;
       chosen = null;
+      framing = null;
       note.textContent = '';
       chooseSymmetry(symmetry);
       update();
@@ -434,6 +532,9 @@ export function createRocketEditor(panel, { onDone }) {
       }
       panel.hidden = true;
       drag = null;
+      pan = null;
+      pinch = null;
+      pointersOnGrid.clear();
       if (changed) onDone(settled(design));
       return true;
     },

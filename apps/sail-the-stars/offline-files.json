@@ -1,5 +1,5 @@
 {
-  "bytes": 11163641,
+  "bytes": 11173082,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -139,6 +139,7 @@
     "js/music/theory.js",
     "js/nebulae.js",
     "js/orbits.js",
+    "js/part-art.js",
     "js/photo-meter.js",
     "js/picking.js",
     "js/planetary-systems.js",

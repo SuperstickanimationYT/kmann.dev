@@ -747,7 +747,7 @@ body:has(.fh-loading:not([hidden])) .studio-panel {
   gap: 8px;
   padding: 5px 8px;
   text-align: left;
-  touch-action: none;
+  touch-action: pan-y;
   cursor: grab;
 }
 
@@ -762,9 +762,15 @@ body:has(.fh-loading:not([hidden])) .studio-panel {
   color: var(--text-dim);
 }
 
-.fh-editor-grid {
-  position: static;
+.fh-editor-stage {
+  position: relative;
   grid-area: grid;
+  min-height: 0;
+}
+
+.fh-editor-grid {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   min-height: 0;
@@ -778,14 +784,46 @@ body:has(.fh-loading:not([hidden])) .studio-panel {
   overflow: auto;
 }
 
-.fh-editor-symmetry {
+.fh-editor-tools {
+  position: absolute;
+  top: 8px;
+  left: 8px;
   display: flex;
   gap: 6px;
 }
 
-.fh-editor-symmetry button {
-  flex: 1 1 0;
-  padding: 6px 0;
+.fh-editor-tools button {
+  min-width: 36px;
+  height: 36px;
+  padding: 0 8px;
+  background: rgba(12, 37, 64, 0.85);
+}
+
+.fh-editor-tools .fh-editor-symmetry {
+  width: 44px;
+  height: 44px;
+  margin-top: -4px;
+  padding: 3px;
+}
+
+.fh-editor-symmetry svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.fh-symmetry-ring {
+  fill: none;
+  stroke: rgba(160, 205, 255, 0.45);
+  stroke-dasharray: 2 2;
+}
+
+.fh-symmetry-rocket {
+  fill: #e8ecf0;
+}
+
+.fh-symmetry-copy {
+  fill: #7cc4ff;
 }
 
 .fh-editor-note {
@@ -831,6 +869,20 @@ body:has(.fh-loading:not([hidden])) .studio-panel {
 
   .fh-editor-parts {
     flex-direction: row;
+    overflow: auto hidden;
+  }
+
+  .fh-editor-parts button {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    gap: 2px;
+    padding: 4px 6px;
+    text-align: center;
+    touch-action: pan-x;
+  }
+
+  .fh-editor-parts small {
+    font-size: 11px;
   }
 }
 
