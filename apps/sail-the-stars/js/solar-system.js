@@ -311,7 +311,7 @@ export const BODIES = [
   { name: 'Ganymede', kind: 'rocky', parent: 'Jupiter', synchronous: true, radiusKm: 2631.2, tint: [0.62, 0.58, 0.53], magnitude: -2.09, map: 'ganymede', mapKmPerPixel: 16.1, roughness: 0.35, ground: { roughness: 0.05, craters: 0.6, rocks: ICE_BLOCKS } },
   { name: 'Callisto', kind: 'rocky', parent: 'Jupiter', synchronous: true, radiusKm: 2410.3, tint: [0.45, 0.42, 0.38], magnitude: -1.05, map: 'callisto', mapKmPerPixel: 14.8, roughness: 0.5, ground: { roughness: 0.06, craters: 1, rocks: ICE_BLOCKS } },
   { name: 'Mimas', kind: 'rocky', parent: 'Saturn', synchronous: true, radiusKm: 198.2, tint: [0.75, 0.75, 0.74], magnitude: 3.3, map: 'mimas', mapKmPerPixel: 1.2, roughness: 0.5, ground: { roughness: 0.06, craters: 1, rocks: ICE_BLOCKS } },
-  { name: 'Enceladus', kind: 'rocky', parent: 'Saturn', synchronous: true, radiusKm: 252.1, tint: [0.95, 0.96, 0.97], magnitude: 2.1, map: 'enceladus', mapKmPerPixel: 1.5, roughness: 0.25, ground: { roughness: 0.04, craters: 0.4, rocks: ICE_BLOCKS } },
+  { name: 'Enceladus', kind: 'rocky', parent: 'Saturn', synchronous: true, radiusKm: 252.1, tint: [0.95, 0.96, 0.97], magnitude: 2.1, map: 'enceladus', mapKmPerPixel: 1.5, plumes: true, roughness: 0.25, ground: { roughness: 0.04, craters: 0.4, rocks: ICE_BLOCKS } },
   { name: 'Tethys', kind: 'rocky', parent: 'Saturn', synchronous: true, radiusKm: 531.1, tint: [0.88, 0.88, 0.87], magnitude: 0.6, map: 'tethys', mapKmPerPixel: 3.3, roughness: 0.45, ground: { roughness: 0.05, craters: 0.9, rocks: ICE_BLOCKS } },
   { name: 'Dione', kind: 'rocky', parent: 'Saturn', synchronous: true, radiusKm: 561.4, tint: [0.82, 0.82, 0.8], magnitude: 0.8, map: 'dione', mapKmPerPixel: 3.4, roughness: 0.45, ground: { roughness: 0.05, craters: 0.8, rocks: ICE_BLOCKS } },
   { name: 'Rhea', kind: 'rocky', parent: 'Saturn', synchronous: true, radiusKm: 763.5, tint: [0.8, 0.79, 0.77], magnitude: 0.1, map: 'rhea', mapKmPerPixel: 4.7, roughness: 0.5, ground: { roughness: 0.06, craters: 1, rocks: ICE_BLOCKS } },
@@ -464,6 +464,8 @@ function satelliteElements(orbit, days) {
     meanAnomaly: (meanLongitude - periapsisLongitude) * DEGREES,
   };
 }
+
+export const satelliteMeanAnomaly = (name, ms) => satelliteElements(SATELLITE_ORBITS[name], (ms - J2000_MS) / MS_PER_DAY).meanAnomaly;
 
 const satelliteToFrame = ({ reference, across, pole }) => ([x, y, z]) => equatorialToFrame(add(add(scale(reference, x), scale(across, y)), scale(pole, z)));
 const parentOf = (name) => BODIES.find((body) => body.name === name).parent;

@@ -23,6 +23,7 @@ import { createFillStarTrail } from './fill-star-trail.js';
 import { createSettlementPainter, settlementShown } from './settlements.js';
 import { speculationShown } from './speculation.js';
 import { createCraftView } from './craft-view.js';
+import { createPlumeView } from './enceladus-plumes.js';
 import { createMotionBlur } from './motion-blur.js';
 import { createPhotoMeter } from './photo-meter.js';
 import { createGiantPainter } from './giant-painter.js';
@@ -266,6 +267,7 @@ const CLOUD_HISTORY_UNIT = 12;
 const MAPPED_DUST_UNIT = 12;
 const RING_PROFILE_UNIT = 1;
 const CLOUD_HISTORY_DEPTH_UNIT = 13;
+const PLUME_UNIT = 0;
 const CLOUD_PASS_OUTPUTS = 2;
 const CLOUD_RESOLUTION_SHARE = 0.5;
 const CLOUD_BILLOWS_WIDTH = 1024 * 2 ** (CLOUD_BAKED_OCTAVES - 1);
@@ -769,6 +771,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   let motionBlur = null;
   let systemLight = SUNLIGHT;
   const craftView = createCraftView(gl, emptyVao);
+  const plumeView = createPlumeView(gl, emptyVao);
   const settlements = createSettlementPainter(gl, SETTLEMENTS_UNIT);
 
   function setBodies(program, seen, ground, pixelAngle = 0, standingOn = ground?.body) {
@@ -1537,7 +1540,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     }
   }
 
-  function renderEye({ view, nebulae, stars, starsChanged, seed, skyResolution, skySharpening, cockpit, planet, bodies: placedBodies, beyond, craft = [], cloudSeconds, ground, warp, adaptation, longExposure, blurMotion, starlight, flash, host, atmospheres = true }) {
+  function renderEye({ view, nebulae, stars, starsChanged, seed, skyResolution, skySharpening, cockpit, planet, bodies: placedBodies, beyond, craft = [], cloudSeconds, ground, warp, plumes, adaptation, longExposure, blurMotion, starlight, flash, host, atmospheres = true }) {
     cloudsShown = atmospheres;
     systemLight = starlight ?? SUNLIGHT;
     const hole = nearest(placedBodies?.filter(({ body }) => body.hole || body.pulsar || body === beyond?.mouth) ?? []);
@@ -1636,6 +1639,8 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
       if (companionStars.count) drawStars(eyeStarProgram, companionStars, view, { ...shared, uAnchorShift: NO_STAR_SHIFT, ...NO_FLASH, ...NO_HOST }, HIDDEN_BEHIND_FOREGROUND);
     }
     if (lens?.farStarImages) drawFarStars(view, beyond, lens);
+    const plumed = plumes && !warp && bodies?.find(({ body }) => body.plumes);
+    if (plumed) plumeView.draw(plumed, { view, clock: plumes, light: systemLight, groundDepth: ground?.body?.plumes ? groundView?.depth : null, textureUnit: PLUME_UNIT });
     if (craft.length && !warp) craftView.draw({ craft, bodies, ground, groundDepth: groundView?.depth ?? null, view, width: canvas.width, height: canvas.height, light: systemLight, drawInto: null });
     gl.colorMask(false, false, false, true);
     gl.clearColor(0, 0, 0, 1);
