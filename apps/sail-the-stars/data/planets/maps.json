@@ -98,5 +98,17 @@
     "lowKm": 0.0,
     "highKm": 0.0,
     "datumKm": 0.0
+  },
+  "Phobos": {
+    "lowKm": -3.0183,
+    "highKm": 2.7648,
+    "datumKm": 0.0,
+    "bits": 16
+  },
+  "Deimos": {
+    "lowKm": -2.1529,
+    "highKm": 2.3564,
+    "datumKm": 0.0,
+    "bits": 16
   }
 }

@@ -452,7 +452,8 @@ function brightestInDistanceOrder(seen) {
   return seen.filter((entry) => kept.has(entry));
 }
 
-const VALUES_PER_BODY = { uBodyNorth: 3, uBodyMeridian: 3, uBodyFlattening: 1 };
+const VALUES_PER_BODY = { uBodyNorth: 3, uBodyMeridian: 3, uBodyFlattening: 1, uBodyShape: 2 };
+const ROUND = [0, 0];
 const NO_STAR_SHIFT = [0, 0, 0];
 const NO_HOLE = [0, 0, 0, 0];
 const ONE_STAR_IMAGE = [0];
@@ -475,7 +476,7 @@ function bodyReaches(shown, pixelAngle, coronaShown) {
 
 const edgeOn = (body, direction) => body.kind === 'mirror' && Math.abs(body.north[0] * direction[0] + body.north[1] * direction[1] + body.north[2] * direction[2]) < MIRROR_OCCLUDES_FROM_COSINE;
 
-function bodyArrays(shown, { slotOf, reliefs }, giants) {
+function bodyArrays(shown, { slotOf, reliefs, shapes }, giants) {
   const arrays = {
     uBodyPlace: new Float32Array(MAX_BODIES * 4),
     uBodyOccluder: new Float32Array(MAX_BODIES * 4),
@@ -484,6 +485,7 @@ function bodyArrays(shown, { slotOf, reliefs }, giants) {
     uBodyNorth: new Float32Array(MAX_BODIES * 3),
     uBodyFlattening: new Float32Array(MAX_BODIES),
     uBodyNarrowing: new Float32Array(MAX_BODIES * 4),
+    uBodyShape: new Float32Array(MAX_BODIES * 2),
     uBodyMeridian: new Float32Array(MAX_BODIES * 3),
     uBodyLook: new Float32Array(MAX_BODIES * 4),
     uBodyMap: new Float32Array(MAX_BODIES * 4),
@@ -503,7 +505,8 @@ function bodyArrays(shown, { slotOf, reliefs }, giants) {
     const star = body.kind === 'star';
     const slot = body.map && !body.invented ? slotOf(body.name) : -1;
     const mapped = slot >= 0;
-    const relief = mapped ? reliefs[slot] : 0;
+    const shape = mapped ? shapes[slot] : null;
+    const relief = mapped && !shape ? reliefs[slot] : 0;
     const giantFaces = body.kind === 'giant' ? giants.facesOf(body.name) : null;
     arrays.uBodyPlace.set([...direction, angularRadius], i * 4);
     arrays.uBodyOccluder.set([...direction, star || body.shades || edgeOn(body, direction) ? 0 : angularRadius], i * 4);
@@ -514,6 +517,7 @@ function bodyArrays(shown, { slotOf, reliefs }, giants) {
     arrays.uBodyFlattening[i] = body.flattening ?? 0;
     arrays.uBodySurface.set([body.invented?.wet ? 1 : 0, body.invented?.openSea ?? (mapped ? body.ground?.craters ?? 0 : 0), body.thickAir?.dayKelvin ?? 0, body.radiusKm], i * 4);
     arrays.uBodyNarrowing.set([...narrowAxis(body).map((value) => value * Math.sqrt(1 / (1 - (body.narrowing ?? 0)) - 1)), longestRadiusKm(body) / body.radiusKm], i * 4);
+    arrays.uBodyShape.set(shape ? [shape.lowestShare, shape.rangeShare] : ROUND, i * 2);
     arrays.uBodyMeridian.set(body.cloudMeridian || body.meridian, i * 3);
     arrays.uBodyLook.set([...body.tint.map((value) => (star ? value * SUN_DISK_GLOW : value)), body.invented ? INVENTED_ROCKY_CODE : BODY_KIND_CODES[body.kind]], i * 4);
     arrays.uBodyGlow.set([...(body.shines ? MIRROR_GLOW : body.glow ?? NO_GLOW), 1 - (body.lightShare ?? 1)], i * 4);
@@ -667,20 +671,21 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     return texture;
   };
   const bodyColourMaps = createBodyMaps(BODY_COLOUR_UNIT, gl.RGBA8, LAYERS_PER_MAP);
-  const bodyHeightMaps = createBodyMaps(BODY_HEIGHT_UNIT, gl.R8);
+  const bodyHeightMaps = createBodyMaps(BODY_HEIGHT_UNIT, gl.R16F);
   const mapRelief = [];
   const mapRanges = [];
+  const mapShapes = [];
   const mapSlots = new Map();
 
-  function loadBodyMap(slot, name, { colour, heights, relief, ground }) {
+  function loadBodyMap(slot, name, { colour, heights, relief, shape, ground }) {
     gl.activeTexture(gl.TEXTURE0 + BODY_HEIGHT_UNIT);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, bodyHeightMaps);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, slot, ...BODY_MAP_SIZE, 1, gl.RED, gl.UNSIGNED_BYTE, heights.values);
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, slot, ...BODY_MAP_SIZE, 1, gl.RED, gl.FLOAT, Float32Array.from(heights.values, (value) => value / 255));
     gl.activeTexture(gl.TEXTURE0);
     bakeMapEdges(bodyColourMaps, slot, MAP_SLOTS, colour);
     mapRelief[slot] = relief;
     mapRanges[slot] = ground;
+    mapShapes[slot] = shape;
     mapSlots.set(name, slot);
   }
 
@@ -690,6 +695,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     mapSlots.delete(name);
     delete mapRelief[slot];
     delete mapRanges[slot];
+    delete mapShapes[slot];
   }
 
   const mapSlotOf = (name) => mapSlots.get(name) ?? -1;
@@ -801,7 +807,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
       gl.uniform1i(program.uniforms.uCityLights, CITY_LIGHTS_UNIT);
       useCityLights(program, shown);
     }
-    const { arrays, count, rings } = bodyArrays(shown, { slotOf: mapSlotOf, reliefs: mapRelief }, giants);
+    const { arrays, count, rings } = bodyArrays(shown, { slotOf: mapSlotOf, reliefs: mapRelief, shapes: mapShapes }, giants);
     const groundValues = groundUniforms(ground, shown);
     setUniforms(gl, program, groundValues);
     if (groundValues.uGround.int >= 0 && program.uniforms.uGroundAnchor) gl.uniform3iv(program.uniforms.uGroundAnchor, ground.frame.anchor);
@@ -815,14 +821,17 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     setUniforms(gl, program, { uStarlight: systemLight, uBodyCount: { int: count }, ...rings, uSunVisible: sunVisible, uSunSeen: sunSeen, uCoronaShown: coronaShown });
     if (program.uniforms.uRingProfile) bindRingProfile(program);
     if (program.uniforms.uBodyReach) gl.uniform1fv(program.uniforms.uBodyReach, bodyReaches(shown, pixelAngle, coronaShown));
-    if (program.uniforms.uBodyColour) {
-      gl.activeTexture(gl.TEXTURE0 + BODY_COLOUR_UNIT);
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, bodyColourMaps);
+    if (program.uniforms.uBodyHeight) {
       gl.activeTexture(gl.TEXTURE0 + BODY_HEIGHT_UNIT);
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, bodyHeightMaps);
       gl.activeTexture(gl.TEXTURE0);
-      gl.uniform1i(program.uniforms.uBodyColour, BODY_COLOUR_UNIT);
       gl.uniform1i(program.uniforms.uBodyHeight, BODY_HEIGHT_UNIT);
+    }
+    if (program.uniforms.uBodyColour) {
+      gl.activeTexture(gl.TEXTURE0 + BODY_COLOUR_UNIT);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, bodyColourMaps);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1i(program.uniforms.uBodyColour, BODY_COLOUR_UNIT);
       giants.bind(program);
     }
   }
