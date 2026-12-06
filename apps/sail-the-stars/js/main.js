@@ -1459,6 +1459,7 @@ function followSolarSystem() {
   solarFrame ??= enterSolarFrame();
   if (!solarFrame) return;
   const previous = bodyNamed(solarFrame.holder) ?? solarFrame.body;
+  if (solarFrame.coRotating && rotatingWith === solarFrame.holder) turnWithSpin(solarFrame.body, previous);
   const carriedFrom = following ? previous.fromSunKm : solarFrame.body.fromSunKm;
   const framedFromSunKm = add(carriedFrom, frameOffsetKm(previous, solarFrame));
   const shipFromSunKm = agency.aboard() ? agency.fly(bodiesBefore, framedFromSunKm) : framedFromSunKm;
@@ -1478,7 +1479,6 @@ function followSolarSystem() {
   }
   game.camera = add(system.position, scale(add(holder.fromSunKm, offsetKm), 1 / KM_PER_PC));
   const coRotating = rotatingWith === holder.name;
-  if (coRotating && solarFrame.coRotating && solarFrame.holder === holder.name) turnWithSpin(solarFrame.body, holder);
   solarFrame = { holder: holder.name, offsetKm, coRotating, localKm: coRotating ? toBodyLocal(holder, offsetKm) : null, camera: game.camera, landed, landingArmed: landingArmed && !touchedDown, body: holder };
   agency.followCamera(shipFromSunKm, add(holder.fromSunKm, offsetKm));
   if (!withinSystem(system, game.camera)) solarFrame = null;
@@ -1492,7 +1492,8 @@ function turnWithSpin(before, after) {
   const spin = Math.hypot(...subtract(after.meridian, before.meridian));
   if (!spin) return;
   game.ship = orthonormal(carried(game.ship.forward), carried(game.ship.up));
-  game.basis = viewBasis(game.ship, game.head);
+  agency.turnChaseCameraWith(carried);
+  game.basis = agency.outside() ? agency.outsideBasis() : viewBasis(game.ship, game.head);
   spinSinceSharpSky += spin;
   const seenSpin = SPIN_SEEN_PIXELS * (fieldHeight / view.height);
   if (spin * SPIN_FRAMES_TO_SHARPEN > seenSpin) viewChanged();

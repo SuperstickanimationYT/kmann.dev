@@ -1046,6 +1046,10 @@ export function createSpaceAgency(host) {
 
   const outsideBasis = () => cameraBasis(rocket.away, rocketCameraPole());
 
+  function turnChaseCameraWith(carried) {
+    if (rocket?.view === 'chase') rocket.away = carried(rocket.away);
+  }
+
   function followCamera(shipFromSunKm, eyeFromSunKm) {
     if (!rocket) return;
     rocket.camera = rocketAboard() ? host.game.camera : null;
@@ -1137,6 +1141,7 @@ export function createSpaceAgency(host) {
     eyeFromSunKm: rocketEyeFromSunKm,
     followCamera,
     outsideBasis,
+    turnChaseCameraWith,
     inView: rocketInView,
     showInstruments,
     drawGuides: drawRocketGuides,
