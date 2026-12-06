@@ -167,7 +167,7 @@ function formatPeriod(days) {
 }
 
 function exoplanetFacts(body, facts) {
-  const { earthRadii, earthMasses, radiusMeasured, massKnown, periodDays, kelvin } = body.measured;
+  const { earthRadii, earthMasses, radiusMeasured, massKnown, periodDays, kelvin, moons } = body.measured;
   return {
     title: body.iauName ?? body.name,
     kind: alongsideCatalogueName(body.iauName, body.name, exoplanetKind(body)),
@@ -179,8 +179,29 @@ function exoplanetFacts(body, facts) {
       [body.litFrom ? 'From the black hole' : 'From its star', `${body.sunDistanceAu.toPrecision(3)} AU`],
       ['Year', formatPeriod(periodDays)],
       ['Temperature', `about ${Math.round(kelvin)} K`],
+      ...(moons ? [['Moons', moons.length ? String(moons.length) : 'none']] : []),
     ],
     note: notRealPlanet(body),
+  };
+}
+
+const MOON_EARTH_MASSES = 0.0123;
+const formatMoonMasses = (earthMasses) => (earthMasses / MOON_EARTH_MASSES).toLocaleString('en', { maximumSignificantDigits: 2 });
+
+function exomoonFacts(body, facts) {
+  const { earthMasses, aKm, retrograde, periodDays, kelvin } = body.measured;
+  return {
+    title: body.name,
+    kind: `Procedurally generated moon of ${body.parent}`,
+    facts: [
+      ...facts,
+      ['Mass', `${formatMoonMasses(earthMasses)} × the Moon`],
+      ['From its planet', `${Math.round(aKm).toLocaleString('en')} km`],
+      ['Goes round', retrograde ? "against the planet's spin (retrograde)" : "with the planet's spin"],
+      ['Month', formatPeriod(periodDays)],
+      ['Temperature', `about ${Math.round(kelvin)} K`],
+    ],
+    note: `This moon is ${ONLY_PLAUSIBLE}`,
   };
 }
 
@@ -244,6 +265,7 @@ function bodyFacts(pick) {
     ['Radius', `${Math.round(body.radiusKm).toLocaleString('en')} km`],
   ];
   if (body.parent) facts.push(['Orbits', body.parent]);
+  if (body.measured && body.parent) return exomoonFacts(body, facts);
   if (body.measured) return exoplanetFacts(body, facts);
   if (body.kind !== 'star') facts.push(['From the Sun', `${body.sunDistanceAu.toFixed(2)} AU`]);
   if (settlementShown(body)) facts.push(['People (made up)', `about ${Number(body.settlement.people.toPrecision(2)).toLocaleString('en')}`]);

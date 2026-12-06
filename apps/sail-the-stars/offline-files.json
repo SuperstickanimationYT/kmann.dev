@@ -1,5 +1,5 @@
 {
-  "bytes": 11153160,
+  "bytes": 11163547,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -129,6 +129,7 @@
     "js/milky-way.js",
     "js/model-builder.js",
     "js/modes.js",
+    "js/moon-generator.js",
     "js/motion-blur.js",
     "js/multiple-stars.js",
     "js/music/drums.js",

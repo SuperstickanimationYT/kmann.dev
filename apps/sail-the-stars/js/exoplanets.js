@@ -13,6 +13,7 @@ import { speculationShown } from './speculation.js';
 import { stellarProperties, temperatureFromColour } from './stellar-properties.js';
 import { drawCompanions, planetHosts, PLANETS_KEPT_IN_CLOSE_BINARIES, PLANETS_SUPPRESSED_WITHIN_AU } from './multiple-stars.js';
 import { drawnMetallicity, generatePlanets, generatePlanetsOfBlackHole } from './system-generator.js';
+import { generateMoons } from './moon-generator.js';
 import { add, cross, dot, normalize, rotateAbout, scale, subtract } from './vectors.js';
 
 const EARTH_RADIUS_KM = 6371;
@@ -48,6 +49,7 @@ const KPA_PER_BAR = 100;
 const AGE_SALT = 0x3c6ef372;
 const WET_SALT = 0x5be0cd19;
 const COMPANION_SALT = 0x1f83d9ab;
+const MOON_SALT = 0x6a09e667;
 const HOST_SEED_STEP = 7919;
 const ORIGIN = [0, 0, 0];
 const WET_CHANCE_BY_HOST_KELVIN = [[3900, 0.02], [5300, 0.15], [Infinity, 0.3]];
@@ -195,6 +197,12 @@ function rockyLook(planet, random) {
   return { ...dry, looks: { wet, dry } };
 }
 
+function moonLook(moon) {
+  const random = createRandom(moon.lookSeed);
+  const seed = random.between(1, 60);
+  return { kind: 'rocky', invented: { seed }, tint: isWet(moon) ? dryTint(seed) : rockyTint(moon, random) };
+}
+
 function lookOf(planet, synchronous, selfLit, random) {
   const madeUp = planet.bare !== undefined;
   if (isRocky(planet)) return rockyLook(planet, random);
@@ -219,6 +227,16 @@ function glowOf(lamp, kelvin) {
 
 const poleOf = ({ inclination, node }) => [Math.sin(inclination) * Math.sin(node), -Math.sin(inclination) * Math.cos(node), Math.cos(inclination)];
 
+function planeAround(pole) {
+  const reference = Math.abs(pole[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+  const first = normalize(cross(reference, pole));
+  const second = cross(pole, first);
+  return ([x, y, z]) => add(add(scale(first, x), scale(second, y)), scale(pole, z));
+}
+
+const pathPoints = (orbit, ms, toFrame) =>
+  Array.from({ length: ORBIT_PATH_POINTS }, (_, step) => toFrame(orbitPoint({ ...orbit, meanAnomaly: orbit.meanAnomalyAt(ms) - (2 * Math.PI * step) / ORBIT_PATH_POINTS })));
+
 function measuredSystem(data, index) {
   const position = fromHeliocentric(scale(directionFromEquatorial(data.ra, data.dec), data.parsecs));
   const absolute = data.visual - 5 * Math.log10(data.parsecs / 10);
@@ -232,10 +250,11 @@ function madeUpPlanets(properties, random, { seed, companionAu }, stableZone) {
   const planets = generatePlanets(properties, random, companionAu, stableZone);
   const steady = steadyLongEnough(properties, createRandom(seed ^ AGE_SALT));
   const wetRoll = createRandom(seed ^ WET_SALT);
+  const moonRoll = createRandom(seed ^ MOON_SALT);
   return planets.map((planet) => {
     const habitable = isRocky(planet) && suitsLife(planet) && steady(planet);
     const roll = wetRoll.next();
-    return { ...planet, inhabited: habitable, wetByDefault: habitable && roll < wetChance(properties.kelvin) };
+    return { ...planet, inhabited: habitable, wetByDefault: habitable && roll < wetChance(properties.kelvin), moons: generateMoons(planet, properties.mass, moonRoll) };
   });
 }
 
@@ -280,7 +299,8 @@ function pulsarSystem(data, index) {
 
 export function blackHoleSystem(star, seed) {
   const random = createRandom(seed);
-  const planets = star.hole.star ? generatePlanetsOfBlackHole(star.hole, random) : [];
+  const moonRoll = createRandom(seed ^ MOON_SALT);
+  const planets = (star.hole.star ? generatePlanetsOfBlackHole(star.hole, random) : []).map((planet) => ({ ...planet, moons: generateMoons(planet, star.hole.suns, moonRoll) }));
   const data = { name: star.name, hole: star.hole, madeUp: true, planets };
   return buildSystem(data, { random, toFrame: (vector) => vector, catalogueStar: { ...star, host: star.name } });
 }
@@ -401,6 +421,48 @@ function buildSystem(data, { random, toFrame, catalogueStar: listed }) {
     return { north, meridian: rotateAbout(inPlane, north, turn) };
   }
 
+  function moonOf(planet, moon) {
+    const pole = moon.retrograde ? normalize(toFrame(poleOf(planet.orbit))) : facing(planet, relativeAt(planet, 0), 0).north;
+    const radiusKm = moon.earthRadii * EARTH_RADIUS_KM;
+    return {
+      name: `${planet.name} ${moon.numeral}`,
+      parent: planet.name,
+      host: data.name,
+      radiusKm,
+      magnitude: 5 * Math.log10(ABSOLUTE_MAGNITUDE_KM / (2 * radiusKm * Math.sqrt(ALBEDO_FOR_BRIGHTNESS.rocky))) + combinedAbsolute(lightsOf(planet.orbitsStar)) - SUN_ABSOLUTE,
+      orbitsStar: planet.orbitsStar,
+      litByRadiusKm: planet.litByRadiusKm,
+      ownStar: planet.ownStar,
+      otherStars: planet.otherStars,
+      glowOverReflected: 0,
+      lamp: planet.lamp,
+      measured: moon,
+      tideLocked: true,
+      madeUp: data.madeUp,
+      holdKm: Math.min(HOLD_RADII * radiusKm, HOLD_SHARE_OF_ORBIT * moon.aKm),
+      orbit: {
+        a: moon.aKm,
+        e: moon.e,
+        inclination: moon.inclination * DEGREES,
+        node: moon.node * DEGREES,
+        periapsisArgument: moon.periapsis * DEGREES,
+        meanAnomalyAt: (ms) => moon.startAnomaly + (2 * Math.PI * ms) / (MS_PER_DAY * moon.periodDays),
+      },
+      toPlanetFrame: planeAround(pole),
+      ...moonLook(moon),
+      ...skylit,
+    };
+  }
+  const moons = planets.flatMap((planet) => (planet.measured.moons ?? []).map((moon) => moonOf(planet, moon)));
+  const fromPlanetAt = ({ orbit, toPlanetFrame }, ms) => toPlanetFrame(orbitPoint({ ...orbit, meanAnomaly: orbit.meanAnomalyAt(ms) }));
+
+  function placedMoon(moon, planetBody, ms) {
+    const fromPlanetKm = fromPlanetAt(moon, ms);
+    const fromSunKm = add(planetBody.fromSunKm, fromPlanetKm);
+    const facingPlanet = facingParent(fromPlanetKm, fromPlanetAt(moon, ms + SYNCHRONOUS_LOOKAHEAD_DAYS * MS_PER_DAY));
+    return { ...moon, ...facingPlanet, fromSunKm, litByKm: planetBody.litByKm, otherSuns: otherSunsOf(moon, fromSunKm, planetBody.litByKm, ms), cloudTurn: 0 };
+  }
+
   return {
     name: data.name,
     get position() {
@@ -411,6 +473,7 @@ function buildSystem(data, { random, toFrame, catalogueStar: listed }) {
     get planets() {
       return planets.filter(shownNow);
     },
+    moons,
     data,
     outermostKm: Math.max(LONE_STAR_VIEW_RADII * radiusKm, ...planets.map(({ orbit }) => orbit.a * (1 + orbit.e)), ...companionReachKm),
     catalogueStar,
@@ -422,15 +485,15 @@ function buildSystem(data, { random, toFrame, catalogueStar: listed }) {
         const fromSunKm = add(hostOffsetAt(planet.orbitsStar, ms), fromHostKm);
         return { ...planet, ...shownLook(planet), ...facing(planet, fromHostKm, ms), fromSunKm, litByKm, otherSuns: otherSunsOf(planet, fromSunKm, litByKm, ms), cloudTurn: planet.tideLocked ? 0 : cloudTurn(ms) };
       });
+      const planetBodies = new Map(bodies.map((body) => [body.name, body]));
+      const moonBodies = moons.map((moon) => placedMoon(moon, planetBodies.get(moon.parent), ms));
       const companionBodies = companionStars.map(({ label, body }) => ({ ...body, fromSunKm: hostOffsetAt(label, ms) }));
-      return inStarlight([star, ...companionBodies, ...bodies], catalogueStar.position, radiusKm);
+      return inStarlight([star, ...companionBodies, ...bodies, ...moonBodies], catalogueStar.position, radiusKm);
     },
-    paths: (ms) =>
-      [...companionStars.map(({ body, orbit }) => ({ name: body.name, orbit })), ...planets.filter(shownNow)].map(({ name, orbit }) => ({
-        name,
-        parent: data.name,
-        pointsKm: Array.from({ length: ORBIT_PATH_POINTS }, (_, step) => toFrame(orbitPoint({ ...orbit, meanAnomaly: orbit.meanAnomalyAt(ms) - (2 * Math.PI * step) / ORBIT_PATH_POINTS }))),
-      })),
+    paths: (ms) => [
+      ...[...companionStars.map(({ body, orbit }) => ({ name: body.name, orbit })), ...planets.filter(shownNow)].map(({ name, orbit }) => ({ name, parent: data.name, pointsKm: pathPoints(orbit, ms, toFrame) })),
+      ...moons.map(({ name, parent, orbit, toPlanetFrame }) => ({ name, parent, pointsKm: pathPoints(orbit, ms, toPlanetFrame) })),
+    ],
   };
 }
 
