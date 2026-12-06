@@ -612,7 +612,6 @@ export function placeBodies(ms) {
     cloudMeridian: body.cloudSpin && orientation({ ...body, spin: body.cloudSpin }, days).meridian,
     fromSunKm: fromSun.get(body.name),
     cloudTurn: cloudTurn(ms),
-    mapLayer: body.invented ? -1 : MAPPED_BODIES.findIndex(({ name }) => name === body.name),
   }));
   const venus = facing.find(({ name }) => name === 'Venus');
   const mirrors = mirrorsAround(venus, ms);
@@ -627,7 +626,6 @@ export function inStarlight(bodies, starPosition, starRadiusKm) {
     const sunDistanceKm = Math.hypot(...fromLightKm);
     const lightRadiusKm = body.litByRadiusKm ?? starRadiusKm;
     return {
-      mapLayer: -1,
       ...body,
       centre: add(starPosition, scale(body.fromSunKm, 1 / KM_PER_PC)),
       radius: body.radiusKm / KM_PER_PC,
@@ -716,31 +714,33 @@ function cityLightsOn(ms) {
   return share * share;
 }
 
-export async function loadBodyMaps(folder, onLoaded) {
-  const ranges = await fetch(new URL('maps.json', folder)).then((response) => response.json());
-  await Promise.all(MAPPED_BODIES.map(async (body, layer) => {
-    const [colour, height, rivers] = await Promise.all([
-      mapImage(new URL(`${body.map}-colour.webp`, folder), { premultiplyAlpha: 'none' }),
-      mapImage(new URL(`${body.map}-height.webp`, folder), { colorSpaceConversion: 'none' }),
-      body.ground?.rivers ? fetch(new URL(body.ground.rivers, folder)).then((response) => response.arrayBuffer()).then(unpackRivers) : null,
-    ]);
-    const { lowKm, highKm, datumKm = 0 } = ranges[body.name];
-    const heights = pixelsOf(height, 0);
-    onLoaded(layer, {
-      colour,
+let mapRanges = null;
+
+export async function fetchBodyMaps(folder, name) {
+  const body = MAPPED_BODIES.find((mapped) => mapped.name === name);
+  mapRanges ??= fetch(new URL('maps.json', folder)).then((response) => response.json());
+  const [ranges, colour, height, rivers] = await Promise.all([
+    mapRanges,
+    mapImage(new URL(`${body.map}-colour.webp`, folder), { premultiplyAlpha: 'none' }),
+    mapImage(new URL(`${body.map}-height.webp`, folder), { colorSpaceConversion: 'none' }),
+    body.ground?.rivers ? fetch(new URL(body.ground.rivers, folder)).then((response) => response.arrayBuffer()).then(unpackRivers) : null,
+  ]);
+  const { lowKm, highKm, datumKm = 0 } = ranges[body.name];
+  const heights = pixelsOf(height, 0);
+  return {
+    colour,
+    heights,
+    relief: (highKm - lowKm) / body.radiusKm,
+    ground: body.ground && {
+      ...body.ground,
+      firstCraterOctave: firstCraterOctave(body.radiusKm),
+      lowKm: lowKm - datumKm,
+      rangeKm: highKm - lowKm,
       heights,
-      relief: (highKm - lowKm) / body.radiusKm,
-      ground: body.ground && {
-        ...body.ground,
-        firstCraterOctave: firstCraterOctave(body.radiusKm),
-        lowKm: lowKm - datumKm,
-        rangeKm: highKm - lowKm,
-        heights,
-        rivers,
-        land: body.ground.sea ? pixelsOf(colour, 3) : null,
-        vegetation: body.ground.greenLand ? greenLandOf(colour) : null,
-        vegetationShare: 1,
-      },
-    });
-  }));
+      rivers,
+      land: body.ground.sea ? pixelsOf(colour, 3) : null,
+      vegetation: body.ground.greenLand ? greenLandOf(colour) : null,
+      vegetationShare: 1,
+    },
+  };
 }

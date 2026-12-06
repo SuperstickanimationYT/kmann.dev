@@ -20,7 +20,7 @@ const mouthName = (leadsTo) => `Wormhole to ${spokenHost(leadsTo)}`;
 const MOUTHS = WORMHOLES.flatMap(({ ends, ...wormhole }) =>
   ends.map(({ host, planet }, end) => {
     const leadsTo = ends[1 - end].host;
-    return { ...wormhole, kind: 'wormhole', name: mouthName(leadsTo), partner: mouthName(host), host, planet, leadsTo, holdKm: HOLD_KM, mapLayer: -1 };
+    return { ...wormhole, kind: 'wormhole', name: mouthName(leadsTo), partner: mouthName(host), host, planet, leadsTo, holdKm: HOLD_KM };
   }));
 
 const isOpen = ({ opened }, ms) => opened === undefined || ms >= Date.UTC(opened, 0, 1);

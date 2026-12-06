@@ -9,6 +9,7 @@ import { describePick } from './picking.js';
 import { pickMenuScene, turnedApart } from './menu-scene.js';
 import { DEFAULT_MODE, MENU_SCENE, MODES, modeFromName } from './modes.js';
 import { plumeClock } from './enceladus-plumes.js';
+import { approachedMapped, createMapSlots } from './map-slots.js';
 import { canLineUp, LINEUP_FIELD_HEIGHT, lineUp, lineupInView, ORBIT_SAMPLE_MS } from './lineup.js';
 import { KOTO_GARDEN } from './music/koto-garden.js';
 import { createMusicPlayer } from './music/player.js';
@@ -34,7 +35,7 @@ import { circularOrbit, FASTEST_BURN_RATE, flown, gravityWells, orbitalPlanePole
 import { studioPanelOpen, toggleStudioPanel } from '../../../assets/js/studio.js';
 import { loadCloudMapsOf } from './clouds.js';
 import { CLOUD_MAP_SIZE, SIMULATED_CLOUD_SIZE } from './shaders.js';
-import { holdingBody, KM_PER_AU, KM_PER_PC, loadBodyMaps, loadCityLights, loadCloudMap, lowestAltitudeKm, placeBodies, radiusBelowKm, sunShareVisible } from './solar-system.js';
+import { fetchBodyMaps, holdingBody, KM_PER_AU, KM_PER_PC, loadCityLights, loadCloudMap, lowestAltitudeKm, placeBodies, radiusBelowKm, sunShareVisible } from './solar-system.js';
 import { loadMappedDust } from './mapped-dust.js';
 import { loadRingProfile } from './ring-profile.js';
 import { showSpeculation, speculationShown } from './speculation.js';
@@ -1257,12 +1258,28 @@ function land(lightYears) {
   eyeStars = null;
 }
 
+const SETTLED_CAMERA_KM = 0.001;
+let landingBeforeMap = null;
+
+function settleLandingOnMap() {
+  if (!landingBeforeMap) return;
+  const { destination, localKm } = landingBeforeMap;
+  if (!solarFrame?.localKm || Math.hypot(...subtract(solarFrame.localKm, localKm)) > SETTLED_CAMERA_KM) {
+    landingBeforeMap = null;
+    return;
+  }
+  const craft = craftAt(destination);
+  if (craft && groundFor(bodyNamed(craft.parent))) arrive(destination);
+}
+
 function arrive(destination) {
   const craft = craftAt(destination);
+  landingBeforeMap = null;
   if (craft) {
     const standoff = standoffAt(destination);
     frameAroundCraft(craft, scale(standoff, KM_PER_PC));
     faceDirection(towardMiddle(destination), upAt(destination) ?? undefined);
+    if (craft.landed && !groundFor(bodyNamed(craft.parent))) landingBeforeMap = { destination, localKm: solarFrame.localKm };
   } else if (destination.beside) {
     const { body } = destination.subject;
     const standoff = destination.beside(game.camera);
@@ -1330,7 +1347,8 @@ let solarCraft = [];
 let solarFrame = null;
 
 const SUN_AS_PARENT = { name: 'Sun', kind: 'star', fromSunKm: [0, 0, 0] };
-const groundMaps = [];
+const groundMaps = new Map();
+let mapSlots = null;
 
 const bodyNamed = (name) => solarBodies.find((body) => body.name === name) ?? solarCraft.find((craft) => craft.name === name);
 const bodyEast = (body) => [
@@ -1345,7 +1363,7 @@ let inventedGround = null;
 
 function groundFor(body) {
   if (body.invented) return inventedGround?.name === body.name ? inventedGround.settings : null;
-  return body.ground && body.mapLayer >= 0 ? groundMaps[body.mapLayer] ?? null : null;
+  return body.ground ? groundMaps.get(body.name) ?? null : null;
 }
 
 let drained = null;
@@ -2662,6 +2680,7 @@ function frame(now) {
   flightStep(seconds);
   if (menu) holdMenuView();
   followSolarSystem();
+  settleLandingOnMap();
   inventGroundBelow();
   refreshEyeStars(now);
   refreshFlashes();
@@ -2669,8 +2688,11 @@ function frame(now) {
   if (eyeStars) {
     frameSeed = (frameSeed + 1) >>> 0;
     const ground = lineup ? null : groundInView();
+    const view = eyeView();
+    const shown = lineup ? lineupShown() : bodiesShown();
+    mapSlots?.approach(approachedMapped(shown, view.pixelAngle));
     renderer.renderEye({
-      view: eyeView(),
+      view,
       nebulae,
       stars: eyeStars,
       starsChanged: eyeStarsChanged,
@@ -2678,7 +2700,7 @@ function frame(now) {
       ...nextSkyRedraw(),
       cockpit: { ...cockpitUniforms(game.ship), enabled: game.mode.cockpit && !rocketOutside() },
       planet: intro?.planet ?? null,
-      bodies: lineup ? lineupShown() : bodiesShown(),
+      bodies: shown,
       atmospheres: atmospheresToggle.checked,
       flash: flashingEyeStar(),
       host: lineup ? hostBehindLineup() : hostEyeStar(),
@@ -3544,10 +3566,18 @@ if (!renderer) {
     .catch(() => showStatus("Saturn's ring profile failed to load; its rings are hidden."));
   loadSpacecraft(new URL('data/', window.location.href), groundFor).catch(() => showStatus('Spacecraft paths failed to load; only landers and rovers show.'));
   groundPatches = createGroundPatches(renderer.releasePatch, renderer.releaseDetails, renderer.releaseRibbon);
-  loadBodyMaps(new URL('data/planets/', window.location.href), (layer, maps) => {
-    renderer.loadBodyMap(layer, maps);
-    groundMaps[layer] = maps.ground ?? null;
-  }).catch(() => showStatus('Planet maps failed to load; planets show placeholder surfaces.'));
+  mapSlots = createMapSlots({
+    fetchMaps: (name) => fetchBodyMaps(new URL('data/planets/', window.location.href), name),
+    upload: (slot, name, maps) => {
+      renderer.loadBodyMap(slot, name, maps);
+      if (maps.ground) groundMaps.set(name, maps.ground);
+    },
+    release: (name) => {
+      renderer.releaseBodyMap(name);
+      groundMaps.delete(name);
+    },
+    failed: (name) => showStatus(`${name}'s map failed to load; it shows a placeholder surface.`),
+  });
   loadCloudMap(new URL('data/planets/', window.location.href), CLOUD_MAP_SIZE)
     .then(renderer.loadCloudMap)
     .catch(() => showStatus("Earth's cloud map failed to load; Earth shows no clouds."));
