@@ -452,7 +452,7 @@ function brightestInDistanceOrder(seen) {
   return seen.filter((entry) => kept.has(entry));
 }
 
-const VALUES_PER_BODY = { uBodyNorth: 3, uBodyMeridian: 3, uBodyFlattening: 1, uBodyShape: 2 };
+const VALUES_PER_BODY = { uBodyNorth: 3, uBodyMeridian: 3, uBodyFlattening: 1, uBodyFigure: 3 };
 const ROUND = [0, 0];
 const NO_STAR_SHIFT = [0, 0, 0];
 const NO_HOLE = [0, 0, 0, 0];
@@ -485,7 +485,7 @@ function bodyArrays(shown, { slotOf, reliefs, shapes }, giants) {
     uBodyNorth: new Float32Array(MAX_BODIES * 3),
     uBodyFlattening: new Float32Array(MAX_BODIES),
     uBodyNarrowing: new Float32Array(MAX_BODIES * 4),
-    uBodyShape: new Float32Array(MAX_BODIES * 2),
+    uBodyFigure: new Float32Array(MAX_BODIES * 3),
     uBodyMeridian: new Float32Array(MAX_BODIES * 3),
     uBodyLook: new Float32Array(MAX_BODIES * 4),
     uBodyMap: new Float32Array(MAX_BODIES * 4),
@@ -517,7 +517,7 @@ function bodyArrays(shown, { slotOf, reliefs, shapes }, giants) {
     arrays.uBodyFlattening[i] = body.flattening ?? 0;
     arrays.uBodySurface.set([body.invented?.wet ? 1 : 0, body.invented?.openSea ?? (mapped ? body.ground?.craters ?? 0 : 0), body.thickAir?.dayKelvin ?? 0, body.radiusKm], i * 4);
     arrays.uBodyNarrowing.set([...narrowAxis(body).map((value) => value * Math.sqrt(1 / (1 - (body.narrowing ?? 0)) - 1)), longestRadiusKm(body) / body.radiusKm], i * 4);
-    arrays.uBodyShape.set(shape ? [shape.lowestShare, shape.rangeShare] : ROUND, i * 2);
+    arrays.uBodyFigure.set([body.flattening ?? 0, ...(shape ? [shape.lowestShare, shape.rangeShare] : ROUND)], i * 3);
     arrays.uBodyMeridian.set(body.cloudMeridian || body.meridian, i * 3);
     arrays.uBodyLook.set([...body.tint.map((value) => (star ? value * SUN_DISK_GLOW : value)), body.invented ? INVENTED_ROCKY_CODE : BODY_KIND_CODES[body.kind]], i * 4);
     arrays.uBodyGlow.set([...(body.shines ? MIRROR_GLOW : body.glow ?? NO_GLOW), 1 - (body.lightShare ?? 1)], i * 4);

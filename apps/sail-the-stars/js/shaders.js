@@ -1194,9 +1194,10 @@ uniform float uSunSeen;
 uniform float uCoronaShown;
 uniform float uBodyReach[${MAX_BODIES}];
 uniform vec3 uBodyNorth[${MAX_BODIES}];
-uniform float uBodyFlattening[${MAX_BODIES}];
+uniform vec3 uBodyFigure[${MAX_BODIES}];
 uniform vec4 uBodyNarrowing[${MAX_BODIES}];
-uniform vec2 uBodyShape[${MAX_BODIES}];
+float flatteningOf(int i) { return uBodyFigure[i].x; }
+vec2 heightSpanOf(int i) { return uBodyFigure[i].yz; }
 uniform vec3 uBodyMeridian[${MAX_BODIES}];
 uniform vec4 uBodyLook[${MAX_BODIES}];
 uniform vec4 uBodyMap[${MAX_BODIES}];
@@ -1909,7 +1910,7 @@ float mapHeight(float layer, vec2 uv) {
 }
 
 bool shapedByMap(int i) {
-  return uBodyShape[i].y > 0.0;
+  return heightSpanOf(i).y > 0.0;
 }
 
 BodyFrame frameOf(int i) {
@@ -1922,7 +1923,7 @@ vec3 shapeNormal(int i, vec3 fromCentre, float radius) {
   vec2 uv = mapCoordinates(radial, frame);
   float latitudeCos = max(sqrt(1.0 - dot(radial, frame.north) * dot(radial, frame.north)), 0.05);
   vec2 texel = vec2(1.0 / MAP_WIDTH, 1.0 / MAP_HEIGHT);
-  float perRadius = uBodyShape[i].y * radius / length(fromCentre);
+  float perRadius = heightSpanOf(i).y * radius / length(fromCentre);
   float eastSlope = perRadius * (mapHeight(uBodyMap[i].x, uv + vec2(texel.x, 0.0)) - mapHeight(uBodyMap[i].x, uv - vec2(texel.x, 0.0))) / (2.0 * 6.2831853 * texel.x * latitudeCos);
   float northSlope = perRadius * (mapHeight(uBodyMap[i].x, uv - vec2(0.0, texel.y)) - mapHeight(uBodyMap[i].x, uv + vec2(0.0, texel.y))) / (2.0 * 3.1415927 * texel.y);
   vec3 eastward = cross(frame.north, radial) / latitudeCos;
@@ -1980,7 +1981,7 @@ uniform vec4 uHazeLayer[${MAX_HAZY}];
 uniform vec4 uHazeLayerShape[${MAX_HAZY}];
 
 vec3 rounded(int i, vec3 place) {
-  return place + uBodyNorth[i] * dot(place, uBodyNorth[i]) * (1.0 / (1.0 - uBodyFlattening[i]) - 1.0) + uBodyNarrowing[i].xyz * dot(place, uBodyNarrowing[i].xyz);
+  return place + uBodyNorth[i] * dot(place, uBodyNorth[i]) * (1.0 / (1.0 - flatteningOf(i)) - 1.0) + uBodyNarrowing[i].xyz * dot(place, uBodyNarrowing[i].xyz);
 }
 
 float longestRadius(int i) {
@@ -1988,7 +1989,7 @@ float longestRadius(int i) {
 }
 
 vec3 surfaceNormal(int i, vec3 fromCentre) {
-  return normalize(uBodyFlattening[i] > 0.0 ? rounded(i, rounded(i, fromCentre)) : fromCentre);
+  return normalize(flatteningOf(i) > 0.0 ? rounded(i, rounded(i, fromCentre)) : fromCentre);
 }
 
 struct Haze {
@@ -2498,9 +2499,9 @@ vec3 thermalGlow(int i, float kelvin) {
 }
 
 vec3 placeOnShape(int i, vec3 fromCentre, BodyFrame frame, vec3 ballLocal) {
-  if (uBodyFlattening[i] <= 0.0) return ballLocal;
+  if (flatteningOf(i) <= 0.0) return ballLocal;
   vec3 narrow = uBodyNarrowing[i].xyz;
-  inverseAxes = vec3(1.0, 1.0 + dot(narrow, narrow), 1.0 / (1.0 - uBodyFlattening[i])) / uBodyNarrowing[i].w;
+  inverseAxes = vec3(1.0, 1.0 + dot(narrow, narrow), 1.0 / (1.0 - flatteningOf(i))) / uBodyNarrowing[i].w;
   return bodyLocal(fromCentre, frame) / exactSine(uBodyPlace[i].w);
 }
 
@@ -2946,11 +2947,11 @@ float depthInShape(int i, vec3 direction, float along, float radius) {
   vec3 fromCentre = direction * along - uBodyPlace[i].xyz;
   float distance = length(fromCentre);
   vec2 uv = mapCoordinates(fromCentre / distance, frameOf(i));
-  return radius * (uBodyShape[i].x + uBodyShape[i].y * textureLod(uBodyHeight, vec3(uv, uBodyMap[i].x), 0.0).r) - distance;
+  return radius * (heightSpanOf(i).x + heightSpanOf(i).y * textureLod(uBodyHeight, vec3(uv, uBodyMap[i].x), 0.0).r) - distance;
 }
 
 BodyHit shapeHit(int i, vec3 direction, float along, float miss, float radius) {
-  float top = radius * (uBodyShape[i].x + uBodyShape[i].y);
+  float top = radius * (heightSpanOf(i).x + heightSpanOf(i).y);
   if (along <= 0.0 || miss >= top) return BodyHit(along, miss, radius, 0.0, along);
   float halfChord = sqrt(top * top - miss * miss);
   float end = along + halfChord;
@@ -2986,7 +2987,7 @@ BodyHit shapeHit(int i, vec3 direction, float along, float miss, float radius) {
 
 BodyHit bodyHit(int i, vec3 direction) {
   vec4 place = uBodyPlace[i];
-  bool oblate = uBodyFlattening[i] > 0.0;
+  bool oblate = flatteningOf(i) > 0.0;
   float radius = oblate ? longestRadius(i) : exactSine(place.w);
   vec3 roundedRay = oblate ? rounded(i, direction) : direction;
   float stretch = oblate ? length(roundedRay) : 1.0;
