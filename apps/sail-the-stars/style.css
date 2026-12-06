@@ -730,8 +730,82 @@ body:has(.fh-loading:not([hidden])) .studio-panel {
   background: #1d4d7d;
 }
 
-.fh-editor-parts {
+.fh-editor-palette {
   grid-area: parts;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.fh-editor-group-picker {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.fh-editor-group,
+.fh-editor-groups button,
+.fh-editor-parts button {
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  text-align: left;
+}
+
+.fh-editor .fh-editor-group {
+  position: relative;
+  width: 100%;
+  padding-right: 24px;
+  border-color: var(--link);
+  font-weight: 600;
+}
+
+.fh-editor-group::after {
+  content: '\25BE';
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  color: var(--text-dim);
+}
+
+.fh-editor-group[aria-expanded='true']::after {
+  content: '\25B4';
+}
+
+.fh-editor-groups:not([hidden]) {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--edge-bright);
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+
+.fh-editor .fh-editor-groups button {
+  border-color: transparent;
+  background: transparent;
+}
+
+.fh-editor .fh-editor-groups button:hover,
+.fh-editor .fh-editor-groups button:focus-visible {
+  background: #0c2540;
+}
+
+.fh-editor .fh-editor-groups [aria-checked='true'] {
+  border-color: var(--link);
+}
+
+.fh-editor-parts {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -740,18 +814,12 @@ body:has(.fh-loading:not([hidden])) .studio-panel {
 }
 
 .fh-editor-parts button {
-  display: grid;
   flex: 0 0 auto;
-  grid-template-columns: 34px 1fr;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 8px;
-  text-align: left;
   touch-action: pan-y;
   cursor: grab;
 }
 
-.fh-editor-parts canvas {
+.fh-editor-palette canvas {
   position: static;
   width: 34px;
   height: 34px;
@@ -867,11 +935,28 @@ body:has(.fh-loading:not([hidden])) .studio-panel {
     padding: 10px;
   }
 
+  .fh-editor-palette {
+    flex-direction: row;
+  }
+
+  .fh-editor-groups:not([hidden]) {
+    top: auto;
+    bottom: calc(100% + 4px);
+    right: auto;
+    width: max-content;
+  }
+
+  .fh-editor .fh-editor-group {
+    width: auto;
+    height: 100%;
+  }
+
   .fh-editor-parts {
     flex-direction: row;
     overflow: auto hidden;
   }
 
+  .fh-editor-group,
   .fh-editor-parts button {
     grid-template-columns: 1fr;
     justify-items: center;
