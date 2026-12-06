@@ -24,6 +24,7 @@ import { createSettlementPainter, settlementShown } from './settlements.js';
 import { speculationShown } from './speculation.js';
 import { createCraftView } from './craft-view.js';
 import { createPlumeView } from './enceladus-plumes.js';
+import { MAP_SLOTS } from './map-slots.js';
 import { createMotionBlur } from './motion-blur.js';
 import { createPhotoMeter } from './photo-meter.js';
 import { createGiantPainter } from './giant-painter.js';
@@ -34,7 +35,7 @@ import { createMapEdges } from './map-edges.js';
 import { RIBBON_FLOATS } from './rivers.js';
 import { rocksSeen, SCATTER_FLOATS, SCATTER_LAYERS } from './surface-scatter.js';
 import { RING_PROFILE_LEVELS } from './ring-profile.js';
-import { apparentMagnitude, KM_PER_PC, longestRadiusKm, MAPPED_BODIES, narrowAxis, SATURN_RING_OUTER_KM, sunShareVisible } from './solar-system.js';
+import { apparentMagnitude, KM_PER_PC, longestRadiusKm, narrowAxis, SATURN_RING_OUTER_KM, sunShareVisible } from './solar-system.js';
 import { lattice, mapCoordinates, PATCH_FLOATS, patchIndices } from './terrain.js';
 import { nebulaLight, nebulaRadius, STAR_FLOATS } from './stars.js';
 
@@ -474,7 +475,7 @@ function bodyReaches(shown, pixelAngle, coronaShown) {
 
 const edgeOn = (body, direction) => body.kind === 'mirror' && Math.abs(body.north[0] * direction[0] + body.north[1] * direction[1] + body.north[2] * direction[2]) < MIRROR_OCCLUDES_FROM_COSINE;
 
-function bodyArrays(shown, mapRelief, giants) {
+function bodyArrays(shown, { slotOf, reliefs }, giants) {
   const arrays = {
     uBodyPlace: new Float32Array(MAX_BODIES * 4),
     uBodyOccluder: new Float32Array(MAX_BODIES * 4),
@@ -500,9 +501,10 @@ function bodyArrays(shown, mapRelief, giants) {
     const angularRadius = Math.asin(Math.min(1, body.radiusKm / distance));
     const direction = offsetKm.map((value) => value / distance);
     const star = body.kind === 'star';
-    const relief = mapRelief[body.mapLayer] ?? 0;
+    const slot = body.map && !body.invented ? slotOf(body.name) : -1;
+    const mapped = slot >= 0;
+    const relief = mapped ? reliefs[slot] : 0;
     const giantFaces = body.kind === 'giant' ? giants.facesOf(body.name) : null;
-    const mapped = body.mapLayer >= 0 && mapRelief[body.mapLayer] !== undefined;
     arrays.uBodyPlace.set([...direction, angularRadius], i * 4);
     arrays.uBodyOccluder.set([...direction, star || body.shades || edgeOn(body, direction) ? 0 : angularRadius], i * 4);
     arrays.uBodySun.set([...body.sunward, body.sunAngularRadius], i * 4);
@@ -520,7 +522,7 @@ function bodyArrays(shown, mapRelief, giants) {
       arrays.uBodyOtherSun.set([...toward.map((value) => value * visualShare), kelvin], (i * OTHER_SUNS_PER_BODY + k) * 4));
     arrays.uBodyClouds.set([body.invented?.cloudMap ?? EARTH_CLOUDS, body.cloudTurn ?? 0, body.invented?.cloudiness ?? body.invented?.terrain?.cloudiness ?? 1, body.tideLocked ? 1 : 0], i * 4);
     arrays.uBodyMap.set([
-      mapped ? body.mapLayer : -1,
+      slot,
       giantFaces ? giantFaces.now : body.invented?.seed ?? relief,
       giantFaces ? giantFaces.next : body.invented?.kelvin ?? body.measured?.kelvin ?? body.roughness ?? 0,
       shownAsPoint(body) ? flashingBrightness(pointMagnitude(body, offsetKm), flash) : 0,
@@ -570,7 +572,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   const bakeMapEdges = createMapEdges(gl, emptyVao, BODY_MAP_SIZE);
   const giants = createGiantPainter(gl, emptyVao);
   const blackHoleView = createBlackHoleView(gl, emptyVao, { latticeUnit: LATTICE_UNIT });
-  const inventedGround = createInventedGround(gl, { emptyVao, latticeUnit: LATTICE_UNIT, colourUnit: INVENTED_COLOUR_UNIT, landUnit: INVENTED_LAND_UNIT, heightUnit: BODY_HEIGHT_UNIT, heightLayerOf: (name) => MAPPED_BODIES.findIndex((mapped) => mapped.name === name), heightRangeOf: (layer) => mapRanges[layer] });
+  const inventedGround = createInventedGround(gl, { emptyVao, latticeUnit: LATTICE_UNIT, colourUnit: INVENTED_COLOUR_UNIT, landUnit: INVENTED_LAND_UNIT, heightUnit: BODY_HEIGHT_UNIT, heightLayerOf: (name) => mapSlotOf(name), heightRangeOf: (slot) => mapRanges[slot] });
   const {
     skyProgram, skyFromCubeProgram, eyeProgram, surfacesProgram, inventedSurfacesProgram, bodiesProgram, groundSkyProgram, cloudProgram, cloudNearbyProgram, cloudBillowsProgram, patchProgram, riverProgram, shadowProgram,
     eyeStarProgram, cameraStarProgram, developProgram, sampleProgram, meterProgram,
@@ -656,7 +658,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     const texture = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, format, ...BODY_MAP_SIZE, layersPerMap * Math.max(1, MAPPED_BODIES.length));
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, format, ...BODY_MAP_SIZE, layersPerMap * MAP_SLOTS);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
@@ -668,17 +670,29 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   const bodyHeightMaps = createBodyMaps(BODY_HEIGHT_UNIT, gl.R8);
   const mapRelief = [];
   const mapRanges = [];
+  const mapSlots = new Map();
 
-  function loadBodyMap(layer, { colour, heights, relief, ground }) {
+  function loadBodyMap(slot, name, { colour, heights, relief, ground }) {
     gl.activeTexture(gl.TEXTURE0 + BODY_HEIGHT_UNIT);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, bodyHeightMaps);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, ...BODY_MAP_SIZE, 1, gl.RED, gl.UNSIGNED_BYTE, heights.values);
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, slot, ...BODY_MAP_SIZE, 1, gl.RED, gl.UNSIGNED_BYTE, heights.values);
     gl.activeTexture(gl.TEXTURE0);
-    bakeMapEdges(bodyColourMaps, layer, MAPPED_BODIES.length, colour);
-    mapRelief[layer] = relief;
-    mapRanges[layer] = ground;
+    bakeMapEdges(bodyColourMaps, slot, MAP_SLOTS, colour);
+    mapRelief[slot] = relief;
+    mapRanges[slot] = ground;
+    mapSlots.set(name, slot);
   }
+
+  function releaseBodyMap(name) {
+    const slot = mapSlots.get(name);
+    if (slot === undefined) return;
+    mapSlots.delete(name);
+    delete mapRelief[slot];
+    delete mapRanges[slot];
+  }
+
+  const mapSlotOf = (name) => mapSlots.get(name) ?? -1;
 
   const cloudMap = gl.createTexture();
   let cloudMapOn = false;
@@ -787,7 +801,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
       gl.uniform1i(program.uniforms.uCityLights, CITY_LIGHTS_UNIT);
       useCityLights(program, shown);
     }
-    const { arrays, count, rings } = bodyArrays(shown, mapRelief, giants);
+    const { arrays, count, rings } = bodyArrays(shown, { slotOf: mapSlotOf, reliefs: mapRelief }, giants);
     const groundValues = groundUniforms(ground, shown);
     setUniforms(gl, program, groundValues);
     if (groundValues.uGround.int >= 0 && program.uniforms.uGroundAnchor) gl.uniform3iv(program.uniforms.uGroundAnchor, ground.frame.anchor);
@@ -1718,5 +1732,5 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     return pixels;
   }
 
-  return { renderEye, exposeCamera, developCamera, captureSkyCube, loadWarpTable, loadMappedDust, loadRingProfile, loadBodyMap, loadCloudMap, loadSimulatedClouds, loadCityLights, widestTexture: gl.getParameter(gl.MAX_TEXTURE_SIZE), inventGround: inventedGround.groundOf, releasePatch, releaseDetails, releaseRibbon };
+  return { renderEye, exposeCamera, developCamera, captureSkyCube, loadWarpTable, loadMappedDust, loadRingProfile, loadBodyMap, releaseBodyMap, loadCloudMap, loadSimulatedClouds, loadCityLights, widestTexture: gl.getParameter(gl.MAX_TEXTURE_SIZE), inventGround: inventedGround.groundOf, releasePatch, releaseDetails, releaseRibbon };
 }

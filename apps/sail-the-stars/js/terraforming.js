@@ -124,7 +124,6 @@ const swarm = (name, offsetKm, venus, radiusKm, shape) => ({
   tint: [0.75, 0.77, 0.8],
   magnitude: FULL_SHADE_SHEEN_MAGNITUDE - 5 * Math.log10(radiusKm / SHADE_RADIUS_KM),
   fromSunKm: add(venus.fromSunKm, offsetKm),
-  mapLayer: -1,
   ...shape,
 });
 

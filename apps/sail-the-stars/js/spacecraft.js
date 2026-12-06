@@ -116,6 +116,7 @@ function headingOf(from, to, reversed) {
 }
 
 function surfaceLocalKm(ground, radiusKm, direction) {
+  if (!ground) return scale(direction, radiusKm);
   const { up, anchor, surfaceOffset } = groundFrame(scale(direction, radiusKm), radiusKm);
   return scale(direction, radiusKm + groundHeightMetres(ground, up, anchor, surfaceOffset, GROUND_FOOTPRINT_METRES).height / 1000);
 }
@@ -143,8 +144,8 @@ function standingPlace(craft, body, ground, stop) {
 
 function landed(craft, ms, bodies) {
   const body = bodyNamed(bodies, craft.on);
+  if (!body.ground) return null;
   const ground = groundOf(body);
-  if (!ground) return null;
   const stop = stopAt(craft.stops, ms);
   const { localKm, north, meridian } = standingPlace(craft, body, ground, stop);
   const bodyEast = cross(body.north, body.meridian);
