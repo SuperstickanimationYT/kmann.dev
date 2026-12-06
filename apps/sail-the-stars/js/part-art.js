@@ -1,0 +1,130 @@
+export const OUTLINES = {
+  capsule: [[0, 1], [0.32, 0], [0.68, 0], [1, 1]],
+  parachute: [[0.1, 1], [0.1, 0.4], [0.5, 0], [0.9, 0.4], [0.9, 1]],
+  heatShield: [[0, 0], [1, 0], [0.94, 1], [0.06, 1]],
+  tank: [[0, 0], [1, 0], [1, 1], [0, 1]],
+  engine: [[0.28, 0], [0.72, 0], [0.72, 0.3], [1, 1], [0, 1], [0.28, 0.3]],
+  separator: [[0, 0], [1, 0], [1, 1], [0, 1]],
+  sideSeparator: [[0, 0], [1, 0], [1, 1], [0, 1]],
+  legs: [[0, 0], [0.3, 0], [1, 0.9], [1, 1], [0.6, 1], [0.6, 0.9], [0, 0.2]],
+};
+
+const PAINT = {
+  capsule: [214, 219, 224],
+  parachute: [200, 205, 211],
+  heatShield: [96, 64, 44],
+  tank: [232, 235, 238],
+  engine: [92, 95, 102],
+  separator: [148, 154, 162],
+  sideSeparator: [148, 154, 162],
+  legs: [112, 118, 126],
+};
+const CHUTE_ORANGE = [232, 118, 44];
+const STEEL = [150, 156, 163];
+const PUMP_GREY = [126, 132, 140];
+const WINDOW = '#16212d';
+const SEAM = 'rgba(0, 0, 0, 0.18)';
+const STRINGER = 'rgba(0, 0, 0, 0.06)';
+const BOLT = 'rgba(20, 24, 30, 0.7)';
+const EDGE = 'rgba(4, 12, 24, 0.85)';
+const CHAR_SPOTS = 40;
+
+const tone = (rgb, light) => `rgb(${rgb.map((value) => Math.round(Math.min(255, value * light))).join(', ')})`;
+
+function litRound(context, left, width, rgb) {
+  const gradient = context.createLinearGradient(left, 0, left + width, 0);
+  gradient.addColorStop(0, tone(rgb, 0.5));
+  gradient.addColorStop(0.3, tone(rgb, 1.16));
+  gradient.addColorStop(0.55, tone(rgb, 1));
+  gradient.addColorStop(1, tone(rgb, 0.4));
+  return gradient;
+}
+
+const spread = (k, salt) => {
+  const value = Math.sin(k * 127.1 + salt * 311.7) * 43758.5453;
+  return value - Math.floor(value);
+};
+
+function band(context, box, rgb, fromV, toV) {
+  context.fillStyle = litRound(context, box.left, box.width, rgb);
+  context.fillRect(box.left, box.top + fromV * box.height, box.width, (toV - fromV) * box.height);
+}
+
+function line(context, box, from, to, style, width = 1) {
+  context.strokeStyle = style;
+  context.lineWidth = width;
+  context.beginPath();
+  context.moveTo(...box.at(from));
+  context.lineTo(...box.at(to));
+  context.stroke();
+}
+
+function bolts(context, box, spots) {
+  const radius = Math.max(0.8, Math.min(box.width, box.height) * 0.12);
+  context.fillStyle = BOLT;
+  for (const spot of spots) {
+    context.beginPath();
+    context.arc(...box.at(spot), radius, 0, 2 * Math.PI);
+    context.fill();
+  }
+}
+
+const DETAILS = {
+  capsule(context, box) {
+    context.fillStyle = WINDOW;
+    context.fillRect(box.left + 0.43 * box.width, box.top + 0.32 * box.height, 0.14 * box.width, 0.16 * box.height);
+    for (const v of [0.62, 0.84]) line(context, box, [0, v], [1, v], SEAM);
+  },
+  parachute(context, box) {
+    band(context, box, CHUTE_ORANGE, 0.55, 0.8);
+  },
+  heatShield(context, box) {
+    context.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    const radius = Math.max(0.6, box.width * 0.008);
+    for (let k = 0; k < CHAR_SPOTS; k++) {
+      context.beginPath();
+      context.arc(...box.at([spread(k, 1), spread(k, 2)]), radius * (1 + spread(k, 3)), 0, 2 * Math.PI);
+      context.fill();
+    }
+  },
+  tank(context, box) {
+    for (let u = 0.1; u < 1; u += 0.1) line(context, box, [u, 0], [u, 1], STRINGER);
+    band(context, box, STEEL, 0, 0.06);
+    band(context, box, STEEL, 0.94, 1);
+  },
+  engine(context, box) {
+    band(context, box, PUMP_GREY, 0, 0.3);
+    for (let v = 0.38; v < 1; v += 0.08) line(context, box, [0, v], [1, v], 'rgba(255, 255, 255, 0.07)');
+    line(context, box, [0, 0.985], [1, 0.985], 'rgba(255, 255, 255, 0.35)', 1.5);
+  },
+  separator(context, box) {
+    bolts(context, box, [0.1, 0.3, 0.5, 0.7, 0.9].map((u) => [u, 0.5]));
+  },
+  sideSeparator(context, box) {
+    bolts(context, box, [0.2, 0.5, 0.8].map((v) => [0.5, v]));
+  },
+};
+
+export function tracePart(context, type, box) {
+  context.beginPath();
+  OUTLINES[type].forEach((corner, k) => context[k ? 'lineTo' : 'moveTo'](...box.at(corner)));
+  context.closePath();
+}
+
+export function partBox(left, top, width, height, mirrored = false) {
+  return { left, top, width, height, at: ([u, v]) => [left + (mirrored ? 1 - u : u) * width, top + v * height] };
+}
+
+export function paintPart(context, type, box, { outline = EDGE, outlineWidth = 1 } = {}) {
+  context.save();
+  tracePart(context, type, box);
+  context.fillStyle = litRound(context, box.left, box.width, PAINT[type]);
+  context.fill();
+  context.clip();
+  DETAILS[type]?.(context, box);
+  context.restore();
+  tracePart(context, type, box);
+  context.strokeStyle = outline;
+  context.lineWidth = outlineWidth;
+  context.stroke();
+}

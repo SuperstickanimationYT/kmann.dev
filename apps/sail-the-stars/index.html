@@ -164,10 +164,16 @@
     <h2 id="fh-editor-title">Build a rocket</h2>
     <button type="button" class="fh-close" data-editor-close aria-label="Close the editor">&times;</button>
     <div class="fh-editor-parts" data-editor-parts role="group" aria-label="Parts: drag onto the grid, or click to stack on top"></div>
-    <canvas class="fh-editor-grid" data-editor-grid aria-label="Blueprint grid, 1 m squares. Drag a part to move it, or off the grid to remove it."></canvas>
+    <div class="fh-editor-stage">
+      <canvas class="fh-editor-grid" data-editor-grid aria-label="Blueprint grid, 1 m squares. Drag a part to move it, or off the grid to remove it. Drag empty space to pan; scroll or pinch to zoom."></canvas>
+      <div class="fh-editor-tools" role="toolbar" aria-label="Blueprint view">
+        <button type="button" class="fh-editor-symmetry" data-editor-symmetry></button>
+        <button type="button" data-editor-zoom-out aria-label="Zoom out">&minus;</button>
+        <button type="button" data-editor-zoom-in aria-label="Zoom in">+</button>
+        <button type="button" data-editor-fit aria-label="Fit the rocket in view">Fit</button>
+      </div>
+    </div>
     <div class="fh-editor-side">
-      <p>Side parts go around the rocket</p>
-      <div class="fh-editor-symmetry" data-editor-symmetry role="group" aria-label="Copies around the rocket"></div>
       <p class="fh-editor-note" data-editor-note aria-live="polite"></p>
       <h3>Stages, first to fire on top</h3>
       <ol class="fh-editor-stages" data-editor-stages></ol>
