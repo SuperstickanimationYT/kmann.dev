@@ -1492,7 +1492,8 @@ function turnWithSpin(before, after) {
   const spin = Math.hypot(...subtract(after.meridian, before.meridian));
   if (!spin) return;
   game.ship = orthonormal(carried(game.ship.forward), carried(game.ship.up));
-  game.basis = viewBasis(game.ship, game.head);
+  agency.turnChaseCameraWith(carried);
+  game.basis = agency.outside() ? agency.outsideBasis() : viewBasis(game.ship, game.head);
   spinSinceSharpSky += spin;
   const seenSpin = SPIN_SEEN_PIXELS * (fieldHeight / view.height);
   if (spin * SPIN_FRAMES_TO_SHARPEN > seenSpin) viewChanged();
