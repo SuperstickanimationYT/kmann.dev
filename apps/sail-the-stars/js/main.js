@@ -8,6 +8,7 @@ import { AU_PER_LY, buildArmMap, DEGREES, equatorialToFrame, LY_PER_PC, position
 import { describePick } from './picking.js';
 import { pickMenuScene, turnedApart } from './menu-scene.js';
 import { DEFAULT_MODE, MENU_SCENE, MODES, modeFromName } from './modes.js';
+import { canLineUp, LINEUP_FIELD_HEIGHT, lineUp, lineupInView, ORBIT_SAMPLE_MS } from './lineup.js';
 import { KOTO_GARDEN } from './music/koto-garden.js';
 import { createMusicPlayer } from './music/player.js';
 import { NEBULAE } from './nebulae.js';
@@ -589,6 +590,43 @@ function setOrbits(shown) {
   clearGuides();
 }
 
+const lineupButton = $('[data-lineup]');
+let lineup = null;
+let lineupSeen = null;
+
+function setLineup(shown) {
+  if (shown && !lineup) {
+    const fieldBefore = fieldHeight;
+    setField(LINEUP_FIELD_HEIGHT);
+    lineup = { system, fieldBefore, room: lineupRoom(), ...lineUp(solarBodies, system.place(simNow() + ORBIT_SAMPLE_MS)) };
+  } else if (!shown && lineup) {
+    setField(lineup.fieldBefore);
+    lineup = null;
+    lineupSeen = null;
+  }
+  lineupButton.setAttribute('aria-pressed', String(Boolean(lineup)));
+  clearGuides();
+}
+
+const hud = $('.fh-hud');
+const touchControls = $('[data-touch]');
+
+function lineupRoom() {
+  const box = stage.getBoundingClientRect();
+  const touchTop = touchControls.getClientRects().length ? touchControls.getBoundingClientRect().top : Infinity;
+  const top = hud.getBoundingClientRect().bottom - box.top;
+  const bottom = Math.min(dock.getBoundingClientRect().top, touchTop) - box.top;
+  return { left: -1, right: 1, top: 1 - (2 * top) / box.height, bottom: 1 - (2 * bottom) / box.height };
+}
+
+const lineupLeftBehind = () => lineup && (lineup.system !== system || !solarFrame || warp || menu || intro);
+
+function lineupShown() {
+  lineupSeen = lineupInView(lineup, bodyNamed, { basis: game.basis, tanHalf: eyeTanHalf(), room: lineup.room });
+  const shown = lineupSeen.seen.map(({ body, offsetKm }) => ({ body, offsetKm })).sort((a, b) => Math.hypot(...a.offsetKm) - Math.hypot(...b.offsetKm));
+  return atmospheresToggle.checked ? shown : shown.map((entry) => ({ ...entry, body: bodyWithoutAir(entry.body) }));
+}
+
 function guideScene(width, height) {
   const seen = bodiesInView();
   if (!seen) return null;
@@ -679,6 +717,8 @@ function showCompanionButtons() {
   burnButton.hidden = !rocketAboard();
   if (burnButton.hidden && !burnPanel.hidden) showBurnPanel(false);
   rotateButton.hidden = !near || holder.kind === 'wormhole';
+  const lineupHidden = !game.mode.solarSystem || !solarFrame || rocketAboard() || !canLineUp(solarBodies);
+  if (lineupButton.hidden !== lineupHidden) lineupButton.hidden = lineupHidden;
   if (!near) return;
   const name = spokenName(holder);
   const label = (button, text, on) => {
@@ -2490,6 +2530,11 @@ function hostEyeStar() {
   return star >= 0 ? { star, offsetPc: scale(seenFromCamera([host])[0].offsetKm, 1 / KM_PER_PC) } : null;
 }
 
+function hostBehindLineup() {
+  const host = hostEyeStar();
+  return host && { ...host, offsetPc: scale(lineupSeen.starOffsetKm, 1 / KM_PER_PC) };
+}
+
 function flashingEyeStar() {
   const [flashing] = flashesNow;
   const star = flashing && Array.prototype.indexOf.call(eyeStars.names, flashing.system.catalogueStar.name);
@@ -2619,9 +2664,10 @@ function frame(now) {
   inventGroundBelow();
   refreshEyeStars(now);
   refreshFlashes();
+  if (lineupLeftBehind() || (lineup && lineupButton.hidden)) setLineup(false);
   if (eyeStars) {
     frameSeed = (frameSeed + 1) >>> 0;
-    const ground = groundInView();
+    const ground = lineup ? null : groundInView();
     renderer.renderEye({
       view: eyeView(),
       nebulae,
@@ -2631,12 +2677,12 @@ function frame(now) {
       ...nextSkyRedraw(),
       cockpit: { ...cockpitUniforms(game.ship), enabled: game.mode.cockpit && !rocketOutside() },
       planet: intro?.planet ?? null,
-      bodies: bodiesShown(),
+      bodies: lineup ? lineupShown() : bodiesShown(),
       atmospheres: atmospheresToggle.checked,
       flash: flashingEyeStar(),
-      host: hostEyeStar(),
-      beyond: seenThroughMouth(),
-      craft: [...craftInView(), ...rocketInView()],
+      host: lineup ? hostBehindLineup() : hostEyeStar(),
+      beyond: lineup ? null : seenThroughMouth(),
+      craft: lineup ? [] : [...craftInView(), ...rocketInView()],
       starlight: system.light,
       cloudSeconds: paused() || prefersStillness.matches ? 0 : seconds,
       ground,
@@ -2648,7 +2694,7 @@ function frame(now) {
     eyeStarsChanged = false;
     wentThrough = false;
   }
-  if (labelsShown() || selection || orbitsShown() || rocket) refreshGuides(now);
+  if (labelsShown() || selection || orbitsShown() || rocket || lineup) refreshGuides(now);
   pulsarSound.hear(heardPulsars());
   placeCrosshair();
   $('[data-clock]').textContent = game.mode.scored ? formatClock(game.clock) : '';
@@ -2689,6 +2735,7 @@ function refreshGuides(now) {
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
   context.clearRect(0, 0, width, height);
   if (photo || warp || !atlasFrame.hidden) return;
+  if (lineupSeen) return drawLineupNames(context);
   if (orbitsShown()) drawOrbitLines(context, width, height);
   if (labelsShown()) drawGuides(context, { camera: game.camera, basis: game.basis, tanHalf: eyeTanHalf(), width, height, bottom: aboveDock(height), nebulae, galaxies });
   if (selection) followSelection(context, now);
@@ -2855,6 +2902,34 @@ const SELECTION_RING_PX = 12;
 const SELECTION_COLOUR = '#9fd4ff';
 const SELECTION_REFRESH_MS = 250;
 const SELECTION_FONT = '13px "Trebuchet MS", sans-serif';
+const LINEUP_NAME_GAP_PX = 6;
+const LINEUP_NAME_LINE_PX = 16;
+const LINEUP_NAME_SPACING_PX = 8;
+
+function drawLineupNames(context) {
+  const { seen, upright } = lineupSeen;
+  context.save();
+  context.font = SELECTION_FONT;
+  context.fillStyle = SELECTION_COLOUR;
+  context.textAlign = upright ? 'left' : 'center';
+  context.textBaseline = upright ? 'middle' : 'top';
+  const placed = [];
+  for (const { body, nameAtKm } of seen) {
+    const spot = nameAtKm && spotOnStage(nameAtKm);
+    if (!spot) continue;
+    const text = body.iauName ?? body.name;
+    const width = context.measureText(text).width;
+    const box = upright ? { left: spot.x + LINEUP_NAME_GAP_PX, middle: spot.y, width } : { left: spot.x - width / 2, middle: spot.y + LINEUP_NAME_GAP_PX + LINEUP_NAME_LINE_PX / 2, width };
+    const clashes = () => placed.some((other) => other.left < box.left + box.width + LINEUP_NAME_SPACING_PX && box.left < other.left + other.width + LINEUP_NAME_SPACING_PX && Math.abs(other.middle - box.middle) < LINEUP_NAME_LINE_PX);
+    while (clashes()) {
+      if (upright) box.left += LINEUP_NAME_SPACING_PX;
+      else box.middle += LINEUP_NAME_LINE_PX;
+    }
+    placed.push(box);
+    context.fillText(text, upright ? box.left : box.left + width / 2, upright ? box.middle : box.middle - LINEUP_NAME_LINE_PX / 2);
+  }
+  context.restore();
+}
 const SUN_COLOUR_INDEX = 0.65;
 const pickPanel = $('[data-pick]');
 let selection = null;
@@ -3203,6 +3278,7 @@ window.addEventListener('keydown', (event) => {
   else if (event.code === 'Period' && game.mode.solarSystem) changeTime(faster);
   else if (event.code === 'Slash' && game.mode.solarSystem) changeTime(togglePause);
   else if (event.code === 'KeyO' && game.mode.solarSystem) setOrbits(!orbitsShown());
+  else if (event.code === 'KeyU' && !lineupButton.hidden) setLineup(!lineup);
   else if (event.code === 'KeyV' && rocketAboard()) nextRocketView();
   else if (event.code === 'KeyB' && rocketAboard()) toggleBurnPanel();
   else if (event.code === 'KeyG' && rocketAboard()) openEditor();
@@ -3270,6 +3346,10 @@ giveUpButton.addEventListener('click', () => {
 });
 $('[data-jump]').addEventListener('click', jump);
 orbitsButton.addEventListener('click', () => setOrbits(!orbitsShown()));
+lineupButton.addEventListener('click', () => setLineup(!lineup));
+window.addEventListener('resize', () => {
+  if (lineup) lineup.room = lineupRoom();
+});
 followButton.addEventListener('click', () => setFollowing(!following));
 rocketViewButton.addEventListener('click', nextRocketView);
 stageButton.addEventListener('click', dropStage);
