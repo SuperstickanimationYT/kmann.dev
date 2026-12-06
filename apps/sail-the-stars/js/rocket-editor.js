@@ -11,7 +11,13 @@ const PART_NAMES = {
   sideSeparator: 'Side separator',
   legs: 'Landing legs',
 };
-const PALETTE = Object.keys(PART_NAMES);
+const PART_GROUPS = [
+  { name: 'Command', types: ['capsule'] },
+  { name: 'Recovery', types: ['parachute', 'heatShield', 'legs'] },
+  { name: 'Fuel tanks', types: ['tank'] },
+  { name: 'Engines', types: ['engine'] },
+  { name: 'Separators', types: ['separator', 'sideSeparator'] },
+];
 
 const BLUEPRINT = {
   paper: '#0a2c52',
@@ -117,6 +123,8 @@ const formatTonnes = (kg) => `${(kg / 1000).toFixed(kg < 10000 ? 1 : 0)} t`;
 export function createRocketEditor(panel, { onDone }) {
   const grid = panel.querySelector('[data-editor-grid]');
   const partsList = panel.querySelector('[data-editor-parts]');
+  const groupButton = panel.querySelector('[data-editor-group]');
+  const groupMenu = panel.querySelector('[data-editor-groups]');
   const symmetryButton = panel.querySelector('[data-editor-symmetry]');
   const note = panel.querySelector('[data-editor-note]');
   const stagesList = panel.querySelector('[data-editor-stages]');
@@ -364,7 +372,7 @@ export function createRocketEditor(panel, { onDone }) {
     drag = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, moved: false, place: null, grabX: 0, grabY: 0, ...fields };
   }
 
-  for (const type of PALETTE) {
+  function partButton(type) {
     const button = document.createElement('button');
     button.type = 'button';
     const { kg, fuelKg = 0 } = PARTS[type];
@@ -373,8 +381,61 @@ export function createRocketEditor(panel, { onDone }) {
     button.append(paletteIcon(type), label);
     button.addEventListener('pointerdown', (event) => startDrag(event, { type, copies: symmetry, from: null, grabY: PARTS[type].heightM / 2 }));
     button.addEventListener('keydown', (event) => (event.key === 'Enter' || event.key === ' ') && (event.preventDefault(), stackOnTop(type)));
-    partsList.append(button);
+    return button;
   }
+
+  const groupItems = PART_GROUPS.map((group) => {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.setAttribute('role', 'menuitemradio');
+    item.append(paletteIcon(group.types[0]), group.name);
+    item.addEventListener('click', () => {
+      showGroup(group);
+      openGroupMenu(false);
+      groupButton.focus();
+    });
+    groupMenu.append(item);
+    return item;
+  });
+
+  function showGroup(group) {
+    partsList.replaceChildren(...group.types.map(partButton));
+    partsList.setAttribute('aria-label', `${group.name}: drag onto the grid, or click to stack on top`);
+    groupButton.replaceChildren(paletteIcon(group.types[0]), Object.assign(document.createElement('span'), { textContent: group.name }));
+    groupButton.setAttribute('aria-label', `Part group: ${group.name}. Press to switch group.`);
+    PART_GROUPS.forEach((other, k) => groupItems[k].setAttribute('aria-checked', String(other === group)));
+  }
+
+  function openGroupMenu(open) {
+    groupMenu.hidden = !open;
+    groupButton.setAttribute('aria-expanded', String(open));
+    if (open) groupMenu.querySelector('[aria-checked="true"]').focus();
+  }
+
+  function moveMenuFocus(step) {
+    const at = groupItems.indexOf(document.activeElement);
+    groupItems[(at + step + groupItems.length) % groupItems.length].focus();
+  }
+
+  const MENU_KEYS = {
+    Escape: () => (openGroupMenu(false), groupButton.focus()),
+    ArrowDown: () => moveMenuFocus(1),
+    ArrowUp: () => moveMenuFocus(-1),
+    Home: () => groupItems[0].focus(),
+    End: () => groupItems.at(-1).focus(),
+  };
+
+  groupButton.addEventListener('click', () => openGroupMenu(groupMenu.hidden));
+  groupMenu.addEventListener('keydown', (event) => {
+    if (!MENU_KEYS[event.key]) return;
+    event.preventDefault();
+    event.stopPropagation();
+    MENU_KEYS[event.key]();
+  });
+  panel.addEventListener('pointerdown', (event) => {
+    if (!groupMenu.hidden && !event.target.closest('[data-editor-group], [data-editor-groups]')) openGroupMenu(false);
+  });
+  showGroup(PART_GROUPS[0]);
   partsList.addEventListener('pointermove', moveDrag);
   partsList.addEventListener('pointerup', endDrag);
   partsList.addEventListener('pointercancel', endDrag);
@@ -531,6 +592,7 @@ export function createRocketEditor(panel, { onDone }) {
         return false;
       }
       panel.hidden = true;
+      openGroupMenu(false);
       drag = null;
       pan = null;
       pinch = null;
