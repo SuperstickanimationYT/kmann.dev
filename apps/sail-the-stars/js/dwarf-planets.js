@@ -5,7 +5,7 @@ const OBLIQUITY = 23.43928 * DEGREES;
 const turnsEvery = (hours) => [0, (360 * 24) / hours];
 export const ICE_BLOCKS = { cover: [0.015, 0.01, 0.004, 0.0015], sharpness: 12, flatness: 0.75, tint: [1.12, 1.12, 1.14] };
 const coldIce = (seed) => ({ seed, kelvin: 40 });
-export const semiAxesKm = (longest, middle, shortest) => ({ radiusKm: Math.cbrt(longest * middle * shortest), flattening: 1 - shortest / longest, narrowing: 1 - middle / longest });
+const semiAxesKm = (longest, middle, shortest) => ({ radiusKm: Math.cbrt(longest * middle * shortest), flattening: 1 - shortest / longest, narrowing: 1 - middle / longest });
 
 function poleOfOrbit(inclinationDegrees, nodeDegrees) {
   const [inclination, node] = [inclinationDegrees * DEGREES, nodeDegrees * DEGREES];

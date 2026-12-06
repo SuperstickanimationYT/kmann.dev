@@ -193,9 +193,11 @@ function riversideTexture(anchor, offset, footprint) {
   return RIVERSIDE_TEXTURE.reduce((sum, [octave, metres], k) => sum + metres * (groundNoise(anchor, offset, octave, RIVERSIDE_SEED + k) - 0.5), 0);
 }
 
+export const mappedHeightKm = (ground, up) => ground.lowKm + sampleMapSmoothly(ground.heights, mapCoordinates(up)) * ground.rangeKm;
+
 export function groundHeightMetres(ground, up, anchor, offset, footprint, near = null) {
   const uv = mapCoordinates(up);
-  const mapped = (ground.lowKm + sampleMapSmoothly(ground.heights, uv) * ground.rangeKm) * 1000;
+  const mapped = mappedHeightKm(ground, up) * 1000;
   const land = ground.land ? landShare(ground.land, uv, anchor, offset, footprint) : 1;
   const detail = groundDetailMetres(anchor, offset, footprint, ground);
   const coast = ground.land ? (land - 0.5) * COAST_DROP_METRES : 0;

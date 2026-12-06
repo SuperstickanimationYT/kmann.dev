@@ -1,7 +1,7 @@
 import { unpackRivers } from './rivers.js';
 import { cloudTurn } from './clouds.js';
 import { orbitAxes, orbitPoint, pointAtEccentricAnomaly, solveKepler } from './kepler.js';
-import { DWARF_ORBITS, DWARF_PLANETS, DWARF_SATELLITE_ORBITS, ICE_BLOCKS, semiAxesKm } from './dwarf-planets.js';
+import { DWARF_ORBITS, DWARF_PLANETS, DWARF_SATELLITE_ORBITS, ICE_BLOCKS } from './dwarf-planets.js';
 import { DEGREES, equatorialToFrame, SUN_POSITION } from './milky-way.js';
 import { settlementOf } from './settlements.js';
 import { firstCraterOctave } from './terrain.js';
@@ -304,8 +304,8 @@ export const BODIES = [
   { name: 'Uranus', kind: 'giant', radiusKm: 25362, flattening: 0.02293, pole: [257.311, -15.175], spin: [203.81, -501.1600928], tint: [0.66, 0.85, 0.88], magnitude: -7.19 },
   { name: 'Titan', kind: 'hazy', parent: 'Saturn', radiusKm: 2574.76, pole: [39.4827, 83.4279], spin: [186.5855, 22.5769768], tint: [0.8, 0.56, 0.3], magnitude: -1.28, map: 'titan', mapKmPerPixel: 15.8, roughness: 0, haze: { gas: { depth: [0, 0, 0], scaleKm: 45 }, dust: { depth: [2, 2.4, 3.2], light: [2.9, 1.8, 0.85], scaleKm: 45, forwardness: 0.3, sunDimming: 0.1 }, layer: { light: [0.0022, 0.0027, 0.0042], heightKm: 450, thicknessKm: 30 } }, ground: { roughness: 0.03, craters: 0.1, viewFromKm: 120, rocks: { cover: [0.1, 0.055, 0, 0], sharpness: 3, flatness: 0.55, tint: [1.3, 1.3, 1.35] }, air: { tint: [0.5, 0.33, 0.15], scaleKm: 21, glow: [0.6, 0.42, 0.2], hazeKm: 8, sunset: [0.4, 0.22, 0.08], overcast: 0.9 } } },
   { name: 'Neptune', kind: 'giant', radiusKm: 24622, flattening: 0.01708, pole: [299.36, 43.46], spin: [249.978, 541.1397757], tint: [0.51, 0.69, 0.79], magnitude: -6.87 },
-  { name: 'Phobos', kind: 'rocky', parent: 'Mars', synchronous: true, ...semiAxesKm(12.95, 11.3, 9.16), tint: [0.42, 0.4, 0.38], magnitude: 11.8 },
-  { name: 'Deimos', kind: 'rocky', parent: 'Mars', synchronous: true, ...semiAxesKm(8.04, 5.89, 5.11), tint: [0.48, 0.45, 0.42], magnitude: 12.89 },
+  { name: 'Phobos', kind: 'rocky', parent: 'Mars', synchronous: true, radiusKm: 11.08, tint: [0.42, 0.4, 0.38], magnitude: 11.8, map: 'phobos', mapKmPerPixel: 0.07, shapedByMap: true, roughness: 0.5, ground: { roughness: 0.06, craters: 1, rocks: REGOLITH_ROCKS } },
+  { name: 'Deimos', kind: 'rocky', parent: 'Mars', synchronous: true, radiusKm: 6.27, tint: [0.48, 0.45, 0.42], magnitude: 12.89, map: 'deimos', mapKmPerPixel: 0.04, shapedByMap: true, roughness: 0.5, ground: { roughness: 0.06, craters: 1, rocks: REGOLITH_ROCKS } },
   { name: 'Io', kind: 'rocky', parent: 'Jupiter', synchronous: true, radiusKm: 1821.49, tint: [0.9, 0.82, 0.45], magnitude: -1.68, map: 'io', mapKmPerPixel: 11.2, roughness: 0.2, ground: { roughness: 0.04, craters: 0, rocks: REGOLITH_ROCKS } },
   { name: 'Europa', kind: 'rocky', parent: 'Jupiter', synchronous: true, radiusKm: 1560.8, tint: [0.85, 0.8, 0.72], magnitude: -1.41, map: 'europa', mapKmPerPixel: 9.6, roughness: 0.15, ground: { roughness: 0.04, craters: 0.1, rocks: ICE_BLOCKS } },
   { name: 'Ganymede', kind: 'rocky', parent: 'Jupiter', synchronous: true, radiusKm: 2631.2, tint: [0.62, 0.58, 0.53], magnitude: -2.09, map: 'ganymede', mapKmPerPixel: 16.1, roughness: 0.35, ground: { roughness: 0.05, craters: 0.6, rocks: ICE_BLOCKS } },
@@ -668,17 +668,18 @@ export function arrivalNear(body, from) {
   return add(body.centre, scale(side, 3 * body.radius));
 }
 
-function pixelsThrough(bitmap, valueOf) {
+function pixelsThrough(bitmap, valueOf, Values = Uint8Array) {
   const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
   const context = canvas.getContext('2d', { willReadFrequently: true });
   context.drawImage(bitmap, 0, 0);
   const rgba = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
-  const values = new Uint8Array(bitmap.width * bitmap.height);
+  const values = new Values(bitmap.width * bitmap.height);
   for (let i = 0; i < values.length; i++) values[i] = valueOf(rgba, i * 4);
   return { width: bitmap.width, height: bitmap.height, values };
 }
 
 const pixelsOf = (bitmap, channel) => pixelsThrough(bitmap, (rgba, pixel) => rgba[pixel + channel]);
+const sixteenBitPixelsOf = (bitmap) => pixelsThrough(bitmap, (rgba, pixel) => ((rgba[pixel] * 256 + rgba[pixel + 1]) * 255) / 65535, Float32Array);
 
 const DRIEST_GREEN_OVER_RED = 0.74;
 const LUSH_GREEN_OVER_RED = 1.05;
@@ -725,12 +726,13 @@ export async function fetchBodyMaps(folder, name) {
     mapImage(new URL(`${body.map}-height.webp`, folder), { colorSpaceConversion: 'none' }),
     body.ground?.rivers ? fetch(new URL(body.ground.rivers, folder)).then((response) => response.arrayBuffer()).then(unpackRivers) : null,
   ]);
-  const { lowKm, highKm, datumKm = 0 } = ranges[body.name];
-  const heights = pixelsOf(height, 0);
+  const { lowKm, highKm, datumKm = 0, bits = 8 } = ranges[body.name];
+  const heights = bits === 16 ? sixteenBitPixelsOf(height) : pixelsOf(height, 0);
   return {
     colour,
     heights,
     relief: (highKm - lowKm) / body.radiusKm,
+    shape: body.shapedByMap ? { lowestShare: 1 + (lowKm - datumKm) / body.radiusKm, rangeShare: (highKm - lowKm) / body.radiusKm } : null,
     ground: body.ground && {
       ...body.ground,
       firstCraterOctave: firstCraterOctave(body.radiusKm),

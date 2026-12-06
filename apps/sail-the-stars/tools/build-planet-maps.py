@@ -33,13 +33,18 @@ Raw downloads (all NASA, public domain):
   PIA18437.jpg                                            NASA Photojournal, Cassini colour map of Mimas, 0-360 E
   PIA18436.jpg                                            NASA Photojournal, Cassini colour map of Iapetus, 0-360 E
                                                           (USGS's Iapetus mosaic has its two-tone albedo flattened out)
+  phobos_g_073m_spc_obj_0000n00000_v004.obj               JHU APL Small Body Mapping Tool shared files, Ernst et al. 2023
+  deimos_g_041m_spc_obj_0000n00000_v002.obj               shape models, km in the IAU body frame (+x at 0 E, +z north)
 
 The grey heights carry no scale: PLUTO_GREY_M and CHARON_GREY_M are set so that Sputnik Planitia
 lies about 3 km below its surroundings and Charon's relief spans about 19 km. Mercury's greys run
 linearly between the DEM's published extremes (MERCURY_RELIEF_M, Becker et al. 2016).
+Phobos and Deimos have no colour maps: their height maps hold the distance from the centre to the
+surface of the shape model, less the published mean radius, in 16 bits (red the high byte, green the
+low) though only 4096 levels apart, and their colour is the body's flat tint.
 Colour maps of moons keep only brightness, scaled to the body's tint in js/solar-system.js, except Io,
 whose merged mosaic is close to natural colour. Ground no spacecraft saw is borrowed from the other hemisphere.
-To rebuild only the dwarf planets or the moons and Mercury: python tools/build-planet-maps.py <folder> dwarfs|moons
+To rebuild only the dwarf planets, the moons and Mercury, or Phobos and Deimos: python tools/build-planet-maps.py <folder> dwarfs|moons|shaped
 """
 
 import json
@@ -95,6 +100,12 @@ MAPPED_MOONS = {
     'triton': ('triton_voyager2_clrmosaic_1024.jpg', False, (0.8, 0.75, 0.72), False),
 }
 MERCURY_HEIGHTS = 'mercury_messenger_dem_global_665m_1024.jpg'
+SHAPED_MOONS = {
+    'phobos': ('phobos_g_073m_spc_obj_0000n00000_v004.obj', 11.08, (0.42, 0.4, 0.38)),
+    'deimos': ('deimos_g_041m_spc_obj_0000n00000_v002.obj', 6.27, (0.48, 0.45, 0.42)),
+}
+SAMPLES_ALONG_FACET_EDGE = 16
+SHAPE_HEIGHT_LEVELS = 4096
 BRIGHTEST_KEPT_PERCENTILE = 99.5
 LEAST_CONTRAST_KEPT = 0.5
 LIGHTS_SIZE = (8192, 3072)
@@ -163,6 +174,15 @@ def save_height(metres, name, datum_metres=0.0):
     scaled = np.round((metres - low) / (high - low) * 255).astype(np.uint8)
     Image.fromarray(scaled, 'L').resize((WIDTH, HEIGHT), Image.LANCZOS).save(OUT / f'{name}-height.webp', lossless=True, method=6)
     return {'lowKm': round(low / 1000, 3), 'highKm': round(high / 1000, 3), 'datumKm': round(datum_metres / 1000, 3)}
+
+
+def save_fine_height(metres, name):
+    low, high = float(metres.min()), float(metres.max())
+    levels = np.round((metres - low) / (high - low) * (SHAPE_HEIGHT_LEVELS - 1))
+    steps = np.round(levels * 65535 / (SHAPE_HEIGHT_LEVELS - 1)).astype(np.uint16)
+    rgb = np.stack([steps >> 8, steps & 255, np.zeros_like(steps)], axis=2).astype(np.uint8)
+    Image.fromarray(rgb, 'RGB').save(OUT / f'{name}-height.webp', lossless=True, method=6)
+    return {'lowKm': round(low / 1000, 4), 'highKm': round(high / 1000, 4), 'datumKm': 0.0, 'bits': 16}
 
 
 def uncompressed_int16_tiff(path):
@@ -379,13 +399,64 @@ def build_moons(raw, ranges):
     ranges['Mercury'] = save_height(mercury, 'mercury', datum_metres=area_weighted_mean(mercury))
 
 
+def shape_model(path):
+    vertices, facets = [], []
+    with open(path) as lines:
+        for line in lines:
+            if line.startswith('v '):
+                vertices.append(line[2:])
+            elif line.startswith('f '):
+                facets.append(line[2:])
+    corners = np.array(' '.join(vertices).split(), dtype=np.float64).reshape(-1, 3)
+    return corners, np.array(' '.join(facets).split(), dtype=np.int64).reshape(-1, 3) - 1
+
+
+def surface_radii(corners, facets):
+    a, b, c = (corners[facets[:, k]] for k in range(3))
+    total = np.zeros((HEIGHT, WIDTH))
+    count = np.zeros((HEIGHT, WIDTH))
+    steps = SAMPLES_ALONG_FACET_EDGE + 1
+    for i in range(steps):
+        for j in range(steps - i):
+            point = a + (b - a) * ((i + 1 / 3) / steps) + (c - a) * ((j + 1 / 3) / steps)
+            radius = np.linalg.norm(point, axis=1)
+            longitude = np.arctan2(point[:, 1], point[:, 0])
+            latitude = np.arcsin(point[:, 2] / radius)
+            column = np.clip(((longitude / (2 * np.pi) + 0.5) * WIDTH).astype(int), 0, WIDTH - 1)
+            row = np.clip(((0.5 - latitude / np.pi) * HEIGHT).astype(int), 0, HEIGHT - 1)
+            np.add.at(total, (row, column), radius)
+            np.add.at(count, (row, column), 1)
+    return polar_gaps_filled_along_rows(np.where(count > 0, total / np.maximum(count, 1), np.nan))
+
+
+def polar_gaps_filled_along_rows(radii):
+    columns = np.arange(WIDTH)
+    filled = radii.copy()
+    for row in np.flatnonzero(np.isnan(radii).any(axis=1)):
+        known = ~np.isnan(radii[row])
+        filled[row] = np.interp(columns, columns[known], radii[row, known], period=WIDTH)
+    return filled
+
+
+def volume_radius_km(radii):
+    return float(np.cbrt((radii ** 3 * area_weights()).sum() / area_weights().sum()))
+
+
+def build_shaped_moons(raw, ranges):
+    for name, (source, mean_radius_km, tint) in SHAPED_MOONS.items():
+        radii = surface_radii(*shape_model(raw / source))
+        print(f'{name}: {radii.min():.2f} to {radii.max():.2f} km from centre, volume radius {volume_radius_km(radii):.2f} km (published mean {mean_radius_km} km)')
+        save_flat_colour(tuple(round(255 * value) for value in tint), name)
+        ranges[name.capitalize()] = save_fine_height((radii - mean_radius_km) * 1000, name)
+
+
 def write_ranges(ranges):
     (OUT / 'maps.json').write_text(json.dumps(ranges, indent=2) + '\n')
     for path in sorted(OUT.iterdir()):
         print(f'{path.name}: {path.stat().st_size / 1024:.0f} KB')
 
 
-PARTIAL_BUILDS = {'dwarfs': build_dwarfs, 'moons': build_moons}
+PARTIAL_BUILDS = {'dwarfs': build_dwarfs, 'moons': build_moons, 'shaped': build_shaped_moons}
 
 
 def rebuild_in_place(raw, build):
@@ -426,6 +497,7 @@ def main(raw):
 
     build_dwarfs(raw, ranges)
     build_moons(raw, ranges)
+    build_shaped_moons(raw, ranges)
     write_ranges(ranges)
 
 

@@ -1,5 +1,5 @@
 {
-  "bytes": 10724019,
+  "bytes": 11146536,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -32,6 +32,8 @@
     "data/planets/ceres-height.webp",
     "data/planets/charon-colour.webp",
     "data/planets/charon-height.webp",
+    "data/planets/deimos-colour.webp",
+    "data/planets/deimos-height.webp",
     "data/planets/dione-colour.webp",
     "data/planets/dione-height.webp",
     "data/planets/earth-cloud-tops.webp",
@@ -59,6 +61,8 @@
     "data/planets/mimas-height.webp",
     "data/planets/moon-colour.webp",
     "data/planets/moon-height.webp",
+    "data/planets/phobos-colour.webp",
+    "data/planets/phobos-height.webp",
     "data/planets/pluto-colour.webp",
     "data/planets/pluto-height.webp",
     "data/planets/rhea-colour.webp",

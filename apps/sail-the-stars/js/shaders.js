@@ -1196,6 +1196,7 @@ uniform float uBodyReach[${MAX_BODIES}];
 uniform vec3 uBodyNorth[${MAX_BODIES}];
 uniform float uBodyFlattening[${MAX_BODIES}];
 uniform vec4 uBodyNarrowing[${MAX_BODIES}];
+uniform vec2 uBodyShape[${MAX_BODIES}];
 uniform vec3 uBodyMeridian[${MAX_BODIES}];
 uniform vec4 uBodyLook[${MAX_BODIES}];
 uniform vec4 uBodyMap[${MAX_BODIES}];
@@ -1907,6 +1908,28 @@ float mapHeight(float layer, vec2 uv) {
   return smoothMapTexel(uBodyHeight, uv, layer).r;
 }
 
+bool shapedByMap(int i) {
+  return uBodyShape[i].y > 0.0;
+}
+
+BodyFrame frameOf(int i) {
+  return BodyFrame(uBodyNorth[i], uBodyMeridian[i], cross(uBodyNorth[i], uBodyMeridian[i]));
+}
+
+vec3 shapeNormal(int i, vec3 fromCentre, float radius) {
+  BodyFrame frame = frameOf(i);
+  vec3 radial = normalize(fromCentre);
+  vec2 uv = mapCoordinates(radial, frame);
+  float latitudeCos = max(sqrt(1.0 - dot(radial, frame.north) * dot(radial, frame.north)), 0.05);
+  vec2 texel = vec2(1.0 / MAP_WIDTH, 1.0 / MAP_HEIGHT);
+  float perRadius = uBodyShape[i].y * radius / length(fromCentre);
+  float eastSlope = perRadius * (mapHeight(uBodyMap[i].x, uv + vec2(texel.x, 0.0)) - mapHeight(uBodyMap[i].x, uv - vec2(texel.x, 0.0))) / (2.0 * 6.2831853 * texel.x * latitudeCos);
+  float northSlope = perRadius * (mapHeight(uBodyMap[i].x, uv - vec2(0.0, texel.y)) - mapHeight(uBodyMap[i].x, uv + vec2(0.0, texel.y))) / (2.0 * 3.1415927 * texel.y);
+  vec3 eastward = cross(frame.north, radial) / latitudeCos;
+  vec3 northward = cross(radial, eastward);
+  return normalize(radial - eastSlope * eastward - northSlope * northward);
+}
+
 float discOverlapShare(float sunRadius, float coverRadius, float apart) {
   if (apart >= sunRadius + coverRadius) return 0.0;
   if (apart <= abs(sunRadius - coverRadius)) {
@@ -2489,15 +2512,17 @@ vec3 shadeBody(int i, vec3 direction, float hit, float radius) {
   vec4 place = uBodyPlace[i];
   vec4 look = uBodyLook[i];
   vec4 map = uBodyMap[i];
-  vec3 normal = surfaceNormal(i, direction * hit - place.xyz);
+  vec3 radial = normalize(direction * hit - place.xyz);
+  vec3 normal = shapedByMap(i) ? shapeNormal(i, direction * hit - place.xyz, radius) : surfaceNormal(i, direction * hit - place.xyz);
   float mu = max(dot(normal, -direction), 0.0);
   if (look.w == BODY_STAR) return look.rgb * (0.4 + 0.6 * mu);
   bool invented = INVENTED_PASS == 1;
   bool wet = invented && uBodySurface[i].x > 0.5;
 
-  BodyFrame frame = BodyFrame(uBodyNorth[i], uBodyMeridian[i], cross(uBodyNorth[i], uBodyMeridian[i]));
-  vec3 local = bodyLocal(normal, frame);
-  vec2 uv = mapCoordinates(normal, frame);
+  BodyFrame frame = frameOf(i);
+  vec3 onMap = shapedByMap(i) ? radial : normal;
+  vec3 local = bodyLocal(onMap, frame);
+  vec2 uv = mapCoordinates(onMap, frame);
   bool mapped = map.x >= 0.0;
   vec4 surface = mapped ? vec4(smoothMapTexel(uBodyColour, uv, map.x).rgb, texture(uBodyColour, vec3(uv, map.x)).a) : vec4(invented ? look.rgb : placeholderAlbedo(look, local), 1.0);
   vec3 albedo = surface.rgb;
@@ -2526,12 +2551,14 @@ vec3 shadeBody(int i, vec3 direction, float hit, float radius) {
 #if INVENTED_PASS == 0
   if (mapped && look.w != BODY_CLOUDED && look.w != BODY_HAZY) {
     float latitudeCos = max(sqrt(1.0 - local.z * local.z), 0.05);
-    vec2 texel = vec2(1.0 / MAP_WIDTH, 1.0 / MAP_HEIGHT);
-    float eastSlope = (mapHeight(map.x, uv + vec2(texel.x, 0.0)) - mapHeight(map.x, uv - vec2(texel.x, 0.0))) / (2.0 * 6.2831853 * texel.x * latitudeCos);
-    float northSlope = (mapHeight(map.x, uv - vec2(0.0, texel.y)) - mapHeight(map.x, uv + vec2(0.0, texel.y))) / (2.0 * 3.1415927 * texel.y);
     vec3 eastward = cross(frame.north, normal) / latitudeCos;
     vec3 northward = cross(normal, eastward);
-    shaded = normalize(normal - land * map.y * (eastSlope * eastward + northSlope * northward));
+    if (map.y > 0.0) {
+      vec2 texel = vec2(1.0 / MAP_WIDTH, 1.0 / MAP_HEIGHT);
+      float eastSlope = (mapHeight(map.x, uv + vec2(texel.x, 0.0)) - mapHeight(map.x, uv - vec2(texel.x, 0.0))) / (2.0 * 6.2831853 * texel.x * latitudeCos);
+      float northSlope = (mapHeight(map.x, uv - vec2(0.0, texel.y)) - mapHeight(map.x, uv + vec2(0.0, texel.y))) / (2.0 * 3.1415927 * texel.y);
+      shaded = normalize(normal - land * map.y * (eastSlope * eastward + northSlope * northward));
+    }
     float craterShare = uBodySurface[i].y;
     float noiseShare = 1.0 - craterShare;
     if (octaves > 0.0 && land > 0.0 && noiseShare > 0.0) {
@@ -2545,8 +2572,7 @@ vec3 shadeBody(int i, vec3 direction, float hit, float radius) {
     }
     if (craterShare > 0.0 && land > 0.0) {
       float radiusMetres = 1000.0 * uBodySurface[i].w;
-      vec3 radial = bodyLocal(normalize(direction * hit - place.xyz), frame);
-      vec4 cratered = farCraters(radial * radiusMetres, footprint * radiusMetres, firstCraterOctave(uBodySurface[i].w));
+      vec4 cratered = farCraters(bodyLocal(radial, frame) * radiusMetres, footprint * radiusMetres, firstCraterOctave(uBodySurface[i].w));
       vec3 craterSlope = cratered.x * frame.meridian + cratered.y * frame.east + cratered.z * frame.north;
       shaded = normalize(shaded - land * craterShare * (craterSlope - normal * dot(craterSlope, normal)));
       albedo *= 1.0 + land * craterShare * cratered.w;
@@ -2907,9 +2933,56 @@ struct BodyHit {
   float along;
   float miss;
   float radius;
-  float stretch;
   float cover;
+  float hit;
 };
+
+const int SHAPE_MARCH_LIMIT = 160;
+const int SHAPE_REFINE_STEPS = 6;
+const float SHAPE_STEP_PER_GAP = 0.8;
+const float SHAPE_SHORTEST_STEP_PIXELS = 0.5;
+
+float depthInShape(int i, vec3 direction, float along, float radius) {
+  vec3 fromCentre = direction * along - uBodyPlace[i].xyz;
+  float distance = length(fromCentre);
+  vec2 uv = mapCoordinates(fromCentre / distance, frameOf(i));
+  return radius * (uBodyShape[i].x + uBodyShape[i].y * textureLod(uBodyHeight, vec3(uv, uBodyMap[i].x), 0.0).r) - distance;
+}
+
+BodyHit shapeHit(int i, vec3 direction, float along, float miss, float radius) {
+  float top = radius * (uBodyShape[i].x + uBodyShape[i].y);
+  if (along <= 0.0 || miss >= top) return BodyHit(along, miss, radius, 0.0, along);
+  float halfChord = sqrt(top * top - miss * miss);
+  float end = along + halfChord;
+  float at = max(along - halfChord, 0.0);
+  float before = at;
+  float fullCoverDepth = 0.5 * uPixelAngle;
+  float deepest = -top;
+  float deepestAt = along;
+  float hit = -1.0;
+  for (int s = 0; s < SHAPE_MARCH_LIMIT; s++) {
+    float depth = depthInShape(i, direction, at, radius);
+    if (depth > deepest) {
+      deepest = depth;
+      deepestAt = at;
+    }
+    if (depth > 0.0 && hit < 0.0) {
+      float outside = before;
+      float inside = at;
+      for (int r = 0; r < SHAPE_REFINE_STEPS; r++) {
+        float middle = 0.5 * (outside + inside);
+        if (depthInShape(i, direction, middle, radius) > 0.0) inside = middle;
+        else outside = middle;
+      }
+      hit = inside;
+    }
+    if (deepest >= fullCoverDepth || at >= end) break;
+    before = at;
+    at = min(at + max(SHAPE_STEP_PER_GAP * abs(depth), SHAPE_SHORTEST_STEP_PIXELS * uPixelAngle * at), end);
+  }
+  float cover = clamp(deepest / uPixelAngle + 0.5, 0.0, 1.0);
+  return BodyHit(along, miss, radius, cover, hit >= 0.0 ? hit : deepestAt);
+}
 
 BodyHit bodyHit(int i, vec3 direction) {
   vec4 place = uBodyPlace[i];
@@ -2921,13 +2994,10 @@ BodyHit bodyHit(int i, vec3 direction) {
   vec3 centre = oblate ? rounded(i, place.xyz) : place.xyz;
   float along = dot(ray, centre);
   float miss = length(ray * along - centre);
+  if (shapedByMap(i)) return shapeHit(i, direction, along, miss, radius);
   float cover = along > 0.0 ? clamp((radius - miss) / uPixelAngle + 0.5, 0.0, 1.0) : 0.0;
-  return BodyHit(along, miss, radius, stretch, cover);
-}
-
-float hitDistance(BodyHit seen) {
-  float inside = min(seen.miss, seen.radius * 0.9999);
-  return (seen.along - sqrt(seen.radius * seen.radius - inside * inside)) / seen.stretch;
+  float inside = min(miss, radius * 0.9999);
+  return BodyHit(along, miss, radius, cover, (along - sqrt(radius * radius - inside * inside)) / stretch);
 }
 
 bool bodyOutOfSight(int i, vec3 direction) {
@@ -2998,7 +3068,7 @@ vec4 bodiesColour(vec3 direction) {
       if (ring.a > 0.0) return throughHaze(vec4(ring.rgb + points, ring.a), haze);
       continue;
     }
-    strike = Strike(i, hitDistance(seen), radius, cover, ring, ringHit);
+    strike = Strike(i, seen.hit, radius, cover, ring, ringHit);
     break;
   }
   vec4 seen = strike.body < 0 ? vec4(points, 0.0) : strikeColour(strike, direction, points);
@@ -4559,10 +4629,10 @@ void main() {
   outColour = vec4(0.0);
   if (bentAroundHole(unbent)) return;
   for (int i = 0; i < uBodyCount; i++) {
-    if (bodyOutOfSight(i, unbent) || uBodyLook[i].w == BODY_MIRROR) continue;
+    if (bodyOutOfSight(i, unbent) || uBodyLook[i].w == BODY_MIRROR || (INVENTED_PASS == 1 && shapedByMap(i))) continue;
     BodyHit seen = bodyHit(i, unbent);
     if (seen.cover <= 0.0) continue;
-    if ((uBodyLook[i].w == BODY_INVENTED) == (INVENTED_PASS == 1)) outColour = vec4(shadeBody(i, unbent, hitDistance(seen), seen.radius), 1.0);
+    if ((uBodyLook[i].w == BODY_INVENTED) == (INVENTED_PASS == 1)) outColour = vec4(shadeBody(i, unbent, seen.hit, seen.radius), 1.0);
     return;
   }
 }`;

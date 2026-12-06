@@ -50,7 +50,7 @@ import { cruiseOf, cruisePoint, flightDates, isOut, loadSpacecraft, placeSpacecr
 import { createPathTracer } from './craft-path-line.js';
 import { offsetInStretch } from './spacecraft-paths.js';
 import { backToNow, borrowClock, capRate, capRateWithin, describeRate, EARLIEST_MS, faster, hitTimeLimit, jumpTo, LATEST_MS, ownSimNow, paused, playFrom, realTime, returnClock, simNow, simYearsSinceJ2000, slower, togglePause } from './sim-clock.js';
-import { EYE_HEIGHT_METRES, groundFrame, groundHeightMetres } from './terrain.js';
+import { EYE_HEIGHT_METRES, groundFrame, groundHeightMetres, mappedHeightKm } from './terrain.js';
 import { createGroundPatches } from './ground-patches.js';
 import { createSpeedDial, createThumbStick, createTwoFingerGesture, touchScreen } from './touch-controls.js';
 import { drainageOf } from './river-ribbons.js';
@@ -2503,9 +2503,10 @@ function groundInView() {
   const cameraLocalKm = solarFrame.coRotating && body === holder ? solarFrame.localKm : toBodyLocal(body, subtract(cameraFromSunKm(), body.fromSunKm));
   const frame = groundFrame(cameraLocalKm, body.radiusKm);
   const highest = settings.viewFromKm ?? Math.min(GROUND_VIEW_SHARE_OF_RADIUS * body.radiusKm, GROUND_VIEW_HIGHEST_KM);
-  if (frame.altitudeKm > highest) return null;
+  const altitudeKm = frame.altitudeKm - mappedHeightKm(settings, frame.up);
+  if (altitudeKm > highest) return null;
   const fullyGround = highest * GROUND_VIEW_FULL_SHARE_OF_HIGHEST;
-  const blend = Math.min(1, Math.max(0, (highest - frame.altitudeKm) / (highest - fullyGround)));
+  const blend = Math.min(1, Math.max(0, (highest - altitudeKm) / (highest - fullyGround)));
   const aboveGroundKm = Math.max(0, Math.hypot(...cameraLocalKm) - lowestDistanceKm(body, fromBodyLocal(body, cameraLocalKm)));
   const seen = { body, settings, cameraLocalKm, frame, aboveGroundKm, blend: blend * blend * (3 - 2 * blend) };
   const { tanHalf, pixelAngle } = eyeView();
