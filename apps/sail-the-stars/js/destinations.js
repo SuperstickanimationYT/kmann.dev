@@ -78,6 +78,7 @@ function groupOf(body) {
   if (body.kind === 'wormhole') return `Made-up wormhole at ${spokenHost(body.host)}`;
   if (body.kind === 'mirror') return `Made-up mirrors of ${body.parent}`;
   if (body.pulsar) return 'Pulsars';
+  if (body.host && body.parent) return `Procedurally generated moon of ${body.parent}`;
   if (body.host) return `${body.madeUp ? 'Procedurally generated planet' : 'Planet'} of ${body.host}`;
   if (body.dwarf) return DWARF_GROUPS[body.dwarf];
   return body.parent ? `Moon of ${body.parent}` : 'Planets';
@@ -195,7 +196,7 @@ export function listDestinations({ nearby, nebulae, galaxies, speculative, neare
     ...nearestBlackHoleDestinations(nearestHole),
     ...(speculationShown() ? [nearestCivilizationDestination(nearestCivilization)] : []),
     ...[...stars.values()].sort((a, b) => a.name.localeCompare(b.name)),
-    ...otherSystems().flatMap(({ planets }) => planets.map(bodyDestination)),
+    ...otherSystems().flatMap(({ planets, moons }) => [...planets, ...moons].map(bodyDestination)),
     ...nebulae.filter((nebula) => !/^G\d/.test(nebula.name)).map(nebulaDestination),
     ...galaxies.map(galaxyDestination),
   ];
