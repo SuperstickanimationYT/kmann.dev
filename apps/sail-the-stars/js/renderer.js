@@ -28,6 +28,7 @@ import { MAP_SLOTS } from './map-slots.js';
 import { createMotionBlur } from './motion-blur.js';
 import { createPhotoMeter } from './photo-meter.js';
 import { createGiantPainter } from './giant-painter.js';
+import { createSharpeningPace } from './sharpening-pace.js';
 import { grassMesh, MESH_FLOATS, ROCK_SHAPES, rockMesh } from './detail-meshes.js';
 import { createBlackHoleView } from './black-hole-view.js';
 import { SHADOW_MAP_SIZE } from './ground-patches.js';
@@ -233,7 +234,6 @@ const KEPT_SKY_TILE_COUNT = 6 * KEPT_SKY_TILES_ACROSS ** 2;
 const KEPT_SKY_DRIFT_PC = 0.01;
 const KEPT_SKY_REACH_CHANGE = 0.02;
 const KEPT_SKY_COARSEST = 1.5;
-const SKY_PIXELS_PER_FRAME = 32768;
 const SKY_CUBE_UNIT = 3;
 const SKY_DISTANCE_AND_GAS_UNIT = 22;
 const SKY_LAYERS = 2;
@@ -1120,13 +1120,16 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.drawBuffers(Array.from({ length: SKY_LAYERS }, (_, i) => gl.COLOR_ATTACHMENT0 + i));
   }
 
+  const sharpeningPace = createSharpeningPace(gl);
+
   function sharpenSky(view, place) {
     if (!sharpening) return;
     const { resolution, seed, rows } = sharpening;
-    const rowsNow = Math.max(1, Math.ceil(SKY_PIXELS_PER_FRAME / shownSky.width));
+    const rowsNow = Math.min(shownSky.height - rows, Math.max(1, Math.round(sharpeningPace.slicePixels() / shownSky.width)));
     gl.bindFramebuffer(gl.FRAMEBUFFER, shownSky.framebuffer);
     gl.viewport(0, 0, shownSky.width, shownSky.height);
-    scissored(0, rows, shownSky.width, rowsNow, () => drawSky({ ...view, pixelAngle: view.pixelAngle / resolution }, place.nebulae, place.stars.reaches, 1, seed));
+    sharpeningPace.drawTimed(rowsNow * shownSky.width, () =>
+      scissored(0, rows, shownSky.width, rowsNow, () => drawSky({ ...view, pixelAngle: view.pixelAngle / resolution }, place.nebulae, place.stars.reaches, 1, seed)));
     sharpening.rows += rowsNow;
     if (sharpening.rows >= shownSky.height) sharpening = null;
   }
