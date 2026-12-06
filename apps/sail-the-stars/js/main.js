@@ -8,6 +8,7 @@ import { AU_PER_LY, buildArmMap, DEGREES, equatorialToFrame, LY_PER_PC, position
 import { describePick } from './picking.js';
 import { pickMenuScene, turnedApart } from './menu-scene.js';
 import { DEFAULT_MODE, MENU_SCENE, MODES, modeFromName } from './modes.js';
+import { plumeClock } from './enceladus-plumes.js';
 import { canLineUp, LINEUP_FIELD_HEIGHT, lineUp, lineupInView, ORBIT_SAMPLE_MS } from './lineup.js';
 import { KOTO_GARDEN } from './music/koto-garden.js';
 import { createMusicPlayer } from './music/player.js';
@@ -2684,6 +2685,7 @@ function frame(now) {
       beyond: lineup ? null : seenThroughMouth(),
       craft: lineup ? [] : [...craftInView(), ...rocketInView()],
       starlight: system.light,
+      plumes: lineup ? null : plumeClock(simNow()),
       cloudSeconds: paused() || prefersStillness.matches ? 0 : seconds,
       ground,
       warp: warpView,
