@@ -196,6 +196,7 @@
     <p class="fh-menu-title">Sail the Stars</p>
     <button type="button" data-menu-resume hidden><strong>Continue</strong></button>
     <button type="button" data-menu-mode="explore"><strong>Explore</strong><span>Fly anywhere, no goal</span></button>
+    <button type="button" data-menu-mode="spaceAgency"><strong>Space Agency</strong><span>Build a rocket and fly it under real gravity</span></button>
     <button type="button" data-menu-mode="mission"><strong>Mission</strong><span>Lost outside the galaxy: find the Sun, scored</span></button>
     <button type="button" data-menu-mode="practice"><strong>Practice</strong><span>The same search, labels on, Sun marked</span></button>
   </nav>
@@ -212,7 +213,10 @@
     <div class="fh-panel">
       <p class="fh-brief" data-explore-brief>
         Fly anywhere, from the surface of a moon to the far side of the Milky Way. Tap or click anything in view, or type a
-        name under Select, then press Warp. For a challenge, switch the mode to Mission.
+        name under Select, then press Warp. For a challenge, switch the mode to Mission; for rockets, to Space Agency.
+      </p>
+      <p class="fh-brief" data-space-agency-brief hidden>
+        Real gravity and a two-stage rocket built from real parts. Started near Earth or out between the planets, it stands on Launch Complex 39A at Kennedy Space Center, Florida, where launching east borrows about 0.4 km/s from Earth's spin; near another world it starts there instead. Its engines are like SpaceX's Merlin: thrust and fuel use change with air pressure, so they push about 10% harder in vacuum than at sea level and cannot fire at all in Venus's thick air. It weighs 334 t on the pad and has about 9.8 km/s to spend in vacuum, enough for Earth orbit with some to spare. Build (<kbd>G</kbd>) designs your own on a blueprint grid. Once no stages are left, <kbd>Space</kbd> opens the parachute; it tears if the air pushes on it harder than 10 kPa, about 130 m/s at sea level. Touchdown is safe up to about 8 m/s on landing legs, 10 m/s under a full parachute and 3 m/s otherwise. The heat shield is for looks. Only the body whose sphere of influence you are in pulls on you. Air slows you on Venus, Earth, Mars, Titan, the giant planets and worlds with seas: drag grows with the air's real density and with how much of the rocket faces the wind, least nose first, most side on. It never burns up. Time runs at most 5&times; while the engine fires.
       </p>
       <p class="fh-brief" data-mission-brief hidden>
         A units bug in the navigation software sent humanity's first crewed warp ship 63,000 times too far, out past
@@ -224,6 +228,7 @@
         <span>Mode</span>
         <select data-mode>
           <option value="explore" selected>Explore: fly anywhere, no goal</option>
+          <option value="spaceAgency">Space Agency: rockets, real gravity</option>
           <option value="mission">Mission: unlabelled, scored</option>
           <option value="practice">Practice: labels, Sun marked</option>
         </select>
@@ -236,10 +241,6 @@
       <label class="fh-check" data-long-exposure-field hidden>
         <input type="checkbox" data-long-exposure>
         <span>Long-exposure view: colour, faint glow and stars down to magnitude 11.5, like a stacked photo <kbd>P</kbd></span>
-      </label>
-      <label class="fh-check" data-rocket-field hidden>
-        <input type="checkbox" data-rocket>
-        <span>Rocket: real gravity and a two-stage rocket built from real parts. Turned on near Earth or out between the planets, it stands on Launch Complex 39A at Kennedy Space Center, Florida, where launching east borrows about 0.4 km/s from Earth's spin; near another world it starts there instead. Its engines are like SpaceX's Merlin: thrust and fuel use change with air pressure, so they push about 10% harder in vacuum than at sea level and cannot fire at all in Venus's thick air. It weighs 334 t on the pad and has about 9.8 km/s to spend in vacuum, enough for Earth orbit with some to spare. Build (<kbd>G</kbd>) designs your own on a blueprint grid. Once no stages are left, <kbd>Space</kbd> opens the parachute; it tears if the air pushes on it harder than 10 kPa, about 130 m/s at sea level. Touchdown is safe up to about 8 m/s on landing legs, 10 m/s under a full parachute and 3 m/s otherwise. The heat shield is for looks. Only the body whose sphere of influence you are in pulls on you. Air slows you on Venus, Earth, Mars, Titan, the giant planets and worlds with seas: drag grows with the air's real density and with how much of the rocket faces the wind, least nose first, most side on. It never burns up. Time runs at most 5&times; while the engine fires.</span>
       </label>
       <label class="fh-check" data-unlimited-fuel-field hidden>
         <input type="checkbox" data-unlimited-fuel>
@@ -344,8 +345,8 @@
           <li><kbd>Drag</kbd> turn your head &middot; <kbd>&larr;&uarr;&rarr;&darr;</kbd> <kbd>Q</kbd><kbd>E</kbd> turn the ship</li>
           <li><kbd>C</kbd> point the ship where you look &middot; <kbd>J</kbd> jump</li>
           <li><kbd>W</kbd><kbd>S</kbd> thrust forward, back &middot; <kbd>A</kbd><kbd>D</kbd> sideways &middot; <kbd>R</kbd><kbd>F</kbd> up, down</li>
-          <li>Rocket: <kbd>W</kbd> main engines, the other flight keys small side thrusters &middot; <kbd>Z</kbd><kbd>X</kbd> throttle &middot; <kbd>Space</kbd> drop a stage or open the parachute &middot; <kbd>G</kbd> build a rocket &middot; <kbd>N</kbd> relaunch</li>
-          <li><kbd>Wheel</kbd> or <kbd>Z</kbd><kbd>X</kbd> thruster speed &middot; <kbd>T</kbd> start or stop exposure &middot; <kbd>M</kbd> atlas &middot; <kbd>O</kbd> orbits, <kbd>U</kbd> line up the planets, <kbd>,</kbd><kbd>.</kbd> time slower, faster, <kbd>/</kbd> pause time and <kbd>P</kbd> long-exposure view (Explore)</li>
+          <li>Space Agency: <kbd>W</kbd> main engines, the other flight keys small side thrusters &middot; <kbd>Z</kbd><kbd>X</kbd> throttle &middot; <kbd>Space</kbd> drop a stage or open the parachute &middot; <kbd>G</kbd> build a rocket &middot; <kbd>N</kbd> relaunch</li>
+          <li><kbd>Wheel</kbd> or <kbd>Z</kbd><kbd>X</kbd> thruster speed &middot; <kbd>T</kbd> start or stop exposure &middot; <kbd>M</kbd> atlas &middot; <kbd>O</kbd> orbits, <kbd>U</kbd> line up the planets, <kbd>,</kbd><kbd>.</kbd> time slower, faster, <kbd>/</kbd> pause time and <kbd>P</kbd> long-exposure view (Explore and Space Agency)</li>
           <li><kbd>+</kbd><kbd>&minus;</kbd> or <kbd>Ctrl</kbd> <kbd>Wheel</kbd> zoom &middot; <kbd>0</kbd> normal view</li>
           <li>Click a star through a window to claim it</li>
           <li>Touch: drag to look &middot; thumb stick to fly, farther is faster &middot; <kbd>Up</kbd><kbd>Down</kbd> to climb or sink &middot; slide the speed dial, or tap its top or bottom half &middot; pinch to zoom &middot; twist two fingers to roll &middot; <kbd>&#9776;</kbd> for everything else</li>
