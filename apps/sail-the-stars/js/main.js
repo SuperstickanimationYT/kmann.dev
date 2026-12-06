@@ -1459,6 +1459,7 @@ function followSolarSystem() {
   solarFrame ??= enterSolarFrame();
   if (!solarFrame) return;
   const previous = bodyNamed(solarFrame.holder) ?? solarFrame.body;
+  if (solarFrame.coRotating && rotatingWith === solarFrame.holder) turnWithSpin(solarFrame.body, previous);
   const carriedFrom = following ? previous.fromSunKm : solarFrame.body.fromSunKm;
   const framedFromSunKm = add(carriedFrom, frameOffsetKm(previous, solarFrame));
   const shipFromSunKm = agency.aboard() ? agency.fly(bodiesBefore, framedFromSunKm) : framedFromSunKm;
@@ -1478,7 +1479,6 @@ function followSolarSystem() {
   }
   game.camera = add(system.position, scale(add(holder.fromSunKm, offsetKm), 1 / KM_PER_PC));
   const coRotating = rotatingWith === holder.name;
-  if (coRotating && solarFrame.coRotating && solarFrame.holder === holder.name) turnWithSpin(solarFrame.body, holder);
   solarFrame = { holder: holder.name, offsetKm, coRotating, localKm: coRotating ? toBodyLocal(holder, offsetKm) : null, camera: game.camera, landed, landingArmed: landingArmed && !touchedDown, body: holder };
   agency.followCamera(shipFromSunKm, add(holder.fromSunKm, offsetKm));
   if (!withinSystem(system, game.camera)) solarFrame = null;
