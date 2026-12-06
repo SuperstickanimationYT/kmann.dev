@@ -29,6 +29,7 @@ import { createMotionBlur } from './motion-blur.js';
 import { createPhotoMeter } from './photo-meter.js';
 import { createGiantPainter } from './giant-painter.js';
 import { createSharpeningPace } from './sharpening-pace.js';
+import { createSkyTiles, SKY_CUBE_FACES } from './sky-tiles.js';
 import { grassMesh, MESH_FLOATS, ROCK_SHAPES, rockMesh } from './detail-meshes.js';
 import { createBlackHoleView } from './black-hole-view.js';
 import { SHADOW_MAP_SIZE } from './ground-patches.js';
@@ -242,14 +243,6 @@ const SUN_KELVIN = 5772;
 const BAND_MICRONS = [0.658, 0.551, 0.445];
 const SUN_BANDS = BAND_MICRONS.map((microns) => planckNanomaggies(microns, SUN_KELVIN));
 const BAND_TO_PHYSICAL = SUN_BANDS.map((flux, band) => flux / SUN_BANDS[1] / WHITE_BALANCE[band]);
-const CUBE_FACES = [
-  { forward: [1, 0, 0], right: [0, 0, -1], up: [0, -1, 0] },
-  { forward: [-1, 0, 0], right: [0, 0, 1], up: [0, -1, 0] },
-  { forward: [0, 1, 0], right: [1, 0, 0], up: [0, 0, 1] },
-  { forward: [0, -1, 0], right: [1, 0, 0], up: [0, 0, -1] },
-  { forward: [0, 0, 1], right: [1, 0, 0], up: [0, -1, 0] },
-  { forward: [0, 0, -1], right: [-1, 0, 0], up: [0, -1, 0] },
-];
 const BODY_COLOUR_UNIT = 5;
 const BODY_HEIGHT_UNIT = 6;
 const BODY_MAP_SIZE = [1024, 512];
@@ -930,12 +923,12 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, cube, 0);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, distanceAndGasCube, 0);
     gl.drawBuffers(distanceAndGasCube ? [gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1] : [gl.COLOR_ATTACHMENT0]);
-    drawSky({ camera, basis: CUBE_FACES[face], tanHalf: [1, 1], pixelAngle: Math.PI / 2 / size }, nebulae, stars.reaches, 1, 1);
+    drawSky({ camera, basis: SKY_CUBE_FACES[face], tanHalf: [1, 1], pixelAngle: Math.PI / 2 / size }, nebulae, stars.reaches, 1, 1);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
   function captureSkyCube(place) {
-    CUBE_FACES.forEach((_, face) => drawSkyCubeFace(skyCube, SKY_CUBE_SIZE, face, place));
+    SKY_CUBE_FACES.forEach((_, face) => drawSkyCubeFace(skyCube, SKY_CUBE_SIZE, face, place));
   }
 
   const skyStillMatches = ({ place: kept }, { camera, stars }) =>
@@ -1031,6 +1024,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     };
     keptSky.place = null;
     farSky.place = null;
+    tiledSky.place = null;
   }
 
   function drawSky(view, nebulae, reaches, outputScale, seed) {
@@ -1102,10 +1096,28 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
       sharpening = { resolution, seed, rows: 0 };
       return;
     }
+    movingResolution = resolution;
+    const tileLevel = tileLevelFor(pixelAngle);
+    if (tileLevel) skyTiles.fill(view, tileLevel);
     gl.bindFramebuffer(gl.FRAMEBUFFER, shownSky.framebuffer);
     gl.viewport(0, 0, shownSky.width, shownSky.height);
     if (keptSkyFineEnough(pixelAngle)) drawKeptSky(view);
+    else if (tileLevel) skyTiles.draw(view, tileLevel, { cubeUnit: keptSky.unit, distanceAndGasCube: keptSky.distanceAndGasCube, distanceAndGasUnit: SKY_DISTANCE_AND_GAS_UNIT });
     else drawSky({ ...view, pixelAngle }, place.nebulae, place.stars.reaches, 1, seed);
+  }
+
+  const tileLevelFor = (skyPixelAngle) => (keptSky.ready && !keptSkyFineEnough(skyPixelAngle) ? skyTiles.levelFor(skyPixelAngle, KEPT_SKY_COARSEST) : null);
+
+  function prefetchSkyTiles(view) {
+    const tileLevel = tileLevelFor(view.pixelAngle / movingResolution);
+    if (tileLevel) skyTiles.fill(view, tileLevel);
+  }
+
+  function followTiledSky(place) {
+    tiledSky.drawnFrom = place;
+    if (skyStillMatches(tiledSky, place)) return;
+    skyTiles.forget();
+    tiledSky.place = { camera: [...place.camera], reaches: [...place.stars.reaches] };
   }
 
   function copySky(from, to) {
@@ -1121,6 +1133,15 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   }
 
   const sharpeningPace = createSharpeningPace(gl);
+  const tiledSky = { place: null, drawnFrom: null };
+  let movingResolution = 1;
+  const skyTiles = createSkyTiles(gl, emptyVao, {
+    pace: sharpeningPace,
+    drawFace: (face, faceTexels) => {
+      const { camera, nebulae, stars } = tiledSky.drawnFrom;
+      drawSky({ camera, basis: SKY_CUBE_FACES[face], tanHalf: [1, 1], pixelAngle: Math.PI / 2 / faceTexels }, nebulae, stars.reaches, 1, 1);
+    },
+  });
 
   function sharpenSky(view, place) {
     if (!sharpening) return;
@@ -1580,9 +1601,11 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
       const place = { camera: view.camera, nebulae, stars };
       fillStarTrail.follow(view.camera);
       growKeptSky(place);
+      followTiledSky(place);
       if (beyond) growSky(farSky, { camera: beyond.camera, nebulae, stars: beyond.stars });
       if (skyResolution) startSky(view, place, skyResolution, skySharpening, seed);
       sharpenSky(view, place);
+      if (!skyResolution && !sharpening) prefetchSkyTiles(view);
     }
 
     giants.advance(bodies ?? [], view.pixelAngle, cloudSeconds);
