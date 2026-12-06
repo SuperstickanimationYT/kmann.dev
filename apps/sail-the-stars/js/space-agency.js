@@ -1,0 +1,1151 @@
+import { DEGREES } from './milky-way.js';
+import { drawEdgeArrow } from './practice.js';
+import { segmentPath } from './rocket-path.js';
+import { coast, createMotions, forecastPath, rangeOf } from './rocket-forecast.js';
+import { burnKmS, closestApproach, cutAtBurn, secondsToApsis, stateOnPath } from './rocket-burn.js';
+import { cameraBasis, cameraPole, swungAround } from './rocket-camera.js';
+import { modelNamed } from './spacecraft-models.js';
+import { CANOPY_STEPS, canopyModel, canopyTopZ, FEET_BELOW_ORIGIN_M, modelOfParts, nozzlesOf, podsOf } from './rocket-model.js';
+import { dropAway, FARTHEST_DROPPED_KM, MOST_DROPPED, stepDropped } from './dropped-stages.js';
+import { exhaustOf } from './rocket-exhaust.js';
+import { airAround, airVelocityKmS, dynamicPressurePa, fallThroughAir, insideAir, seaLevelsOfPressure } from './air-drag.js';
+import { assemble, attachedEntries, burn, deltaVLeftMS, DEFAULT_DESIGN, designFrom, firingEngines, lowestOf, massKg, PARTS, refuel, separate, shapeOf, stagesLeft, thrustOf } from './rocket-stages.js';
+import { createRocketEditor } from './rocket-editor.js';
+import { circularOrbit, FASTEST_BURN_RATE, flown, gravityWells, orbitalPlanePole, pullKmS2, relativeMotions, wellAround } from './rocket.js';
+import { KM_PER_AU, KM_PER_PC, sunShareVisible } from './solar-system.js';
+import { SYSTEM_REACH_PC } from './planetary-systems.js';
+import { drawRocketPath, rocketPathColour } from './orbits.js';
+import { capRate, capRateWithin, simNow } from './sim-clock.js';
+import { EYE_HEIGHT_METRES } from './terrain.js';
+import { touchScreen } from './touch-controls.js';
+import { add, cross, dot, normalize, orthonormal, rotateBasis, scale, subtract } from './vectors.js';
+
+const UNLIMITED_FUEL_STORAGE_KEY = 'sail-the-stars-unlimited-fuel';
+const ROCKET_DESIGN_STORAGE_KEY = 'sail-the-stars-rocket-design';
+const GROUND_SPIN_SAMPLE_MS = 1000;
+const LOW_START_SHARE_OF_RADIUS = 1.1;
+const ROCKET_AU_FROM_KM = 1e7;
+const SIDE_THRUSTERS_N = 6400;
+const THROTTLE_RANGE = [0.1, 1];
+const THROTTLE_STEP = 0.1;
+const CANOPY_OPENING_SECONDS = 8;
+const TRAIL_SLOWEST_KM_S = 0.002;
+const SAFE_LANDING_KM_S = { legs: 0.008, parachute: 0.01, bare: 0.003 };
+const LAUNCH_PAD = { world: 'Earth', name: 'Launch Complex 39A at Kennedy Space Center, Florida', latitude: 28.6083 * DEGREES, longitude: -80.6041 * DEGREES };
+const OUTSIDE_VIEW_PATH_SHARE = 3;
+const OUTSIDE_VIEW_NEAREST_RADII = 1;
+const OUTSIDE_VIEW_SYSTEM_SHARE = 0.3;
+const OUTSIDE_VIEW_TILT_RADIANS = (20 * Math.PI) / 180;
+const ROCKET_NAME = 'Your rocket';
+const DROPPED_NAME = 'Dropped stage';
+const CANOPY_NAME = 'Parachute';
+const EXHAUST_GROUND_CHECK_METRES = 60;
+const CHASE_VIEW_KM = 0.045;
+const CHASE_VIEW_LENGTHS = 2.2;
+const CHASE_VIEW_RISE_RADIANS = (25 * Math.PI) / 180;
+const LEVEL_ENOUGH = 0.3;
+const CAMERA_ZOOM_RANGE = [0.2, 500];
+const NEXT_ROCKET_VIEW = { chase: 'orbit', orbit: 'chase' };
+const ROCKET_VIEW_NEWS = {
+  chase: 'Chase view: drag to swing the camera, the arrows and Q/E turn the rocket, the wheel zooms. W fires the engines, the other flight keys small side thrusters; Z and X set the throttle, Space drops a stage or opens the parachute, G builds a new rocket, N relaunches it whole.',
+  chaseByTouch: 'Chase view: drag to swing the camera, pinch to zoom. Tap Turn to steer the rocket with the stick.',
+  orbit: 'Orbit view: the whole path, from above the orbit. Zoom stays fixed as the path changes; the wheel or a pinch changes it.',
+};
+const FORECAST_EVERY_MS = { burning: 200, coasting: 2000 };
+const MOTIONS_LAST_SIM_MS = 86400000;
+const MOST_PATH_LEGS = 6;
+const BURN_AXES = ['prograde', 'normal', 'radial'];
+const BURN_DV_STEP_KMS = 0.001;
+const BURN_DV_STEP_MOST_KMS = 0.2;
+const BURN_TIME_STEP_SHARE = 1 / 720;
+const BURN_TIME_STEP_MOST_SHARE = 1 / 12;
+const NUDGE_GROWTH = 1.12;
+const NUDGE_REPEAT_MS = { first: 350, then: 60 };
+const FIRST_BURN_SECONDS = 600;
+const BURN_WINDOW_PAD_SECONDS = 60;
+const BURN_DONE_KMS = 0.0005;
+const BURN_CLOSE_ENOUGH_KMS = 0.001;
+const BURN_TURN_RADIANS_PER_S = 0.6;
+const AUTOPILOT_ALIGNED_RADIANS = (2 * Math.PI) / 180;
+const AUTOPILOT_LEAD_REAL_SECONDS = 4;
+const BURN_RGB = '120, 200, 255';
+const BURN_MARKER_PX = 9;
+const BURN_KEYS = new Map([
+  ['BracketLeft', ['time', -1]],
+  ['BracketRight', ['time', 1]],
+  ['Digit1', ['prograde', -1]],
+  ['Digit2', ['prograde', 1]],
+  ['Digit3', ['normal', -1]],
+  ['Digit4', ['normal', 1]],
+  ['Digit5', ['radial', -1]],
+  ['Digit6', ['radial', 1]],
+]);
+const HEADING_RGB = '235, 215, 90';
+const HEADING_MARKER_PX = 8;
+const SURFACE_SPEED_BELOW_RADII = 0.05;
+
+export function createSpaceAgency(host) {
+  const { aboveDock, aimView, bodyNamed, clearGuides, edgeDirection, faceDirection, frameOffsetKm, fromBodyLocal, groundFor, groundUnderKm, guideScene, letGo, lowestDistanceKm, setRotatingWith, setTray, showSpeedOnDial, showStatus, spokenName, spotOnStage, toBodyLocal, GROUND_CHECK_KM, LANDER_MARK_RAISED_RADII, SELECTION_FONT, timeButton, timePanel, view } = host;
+
+  const $ = (selector) => document.querySelector(selector);
+  const rocketViewButton = $('[data-rocket-view]');
+  const stageButton = $('[data-drop-stage]');
+  const buildButton = $('[data-build]');
+  const editorPanel = $('[data-editor]');
+  const enginesField = $('[data-engines-field]');
+  const enginesReadout = $('[data-engines]');
+  const rocketTurnButton = $('[data-rocket-turn]');
+  const burnButton = $('[data-burn-open]');
+  const burnPanel = $('[data-burn]');
+  const burnPointButton = $('[data-burn-point]');
+  const burnAutopilotButton = $('[data-burn-autopilot]');
+  const unlimitedFuelField = $('[data-unlimited-fuel-field]');
+  const unlimitedFuelToggle = $('[data-unlimited-fuel]');
+  let rocketDesign = recallDesign();
+  const editor = createRocketEditor(editorPanel, { onDone: useDesign });
+
+  function recallDesign() {
+    try {
+      return designFrom(JSON.parse(localStorage.getItem(ROCKET_DESIGN_STORAGE_KEY))) ?? DEFAULT_DESIGN;
+    } catch {
+      return DEFAULT_DESIGN;
+    }
+  }
+
+  function useDesign(design) {
+    rocketDesign = design;
+    try {
+      localStorage.setItem(ROCKET_DESIGN_STORAGE_KEY, JSON.stringify(design));
+    } catch {}
+    if (!rocket?.vehicle) return;
+    rebuildRocket(design);
+    rocket.warnedDry = false;
+    showStatus('New rocket built, tanks full.');
+  }
+
+  function recallUnlimitedFuel() {
+    try {
+      unlimitedFuelToggle.checked = localStorage.getItem(UNLIMITED_FUEL_STORAGE_KEY) === 'on';
+    } catch {}
+  }
+
+  function unlimitedFuelChanged() {
+    if (unlimitedFuelToggle.checked && rocket?.vehicle) refuel(rocket.vehicle);
+    try {
+      localStorage.setItem(UNLIMITED_FUEL_STORAGE_KEY, unlimitedFuelToggle.checked ? 'on' : 'off');
+    } catch {}
+  }
+
+  let rocket = null;
+
+  const rocketAboard = () => Boolean(rocket) && host.game.mode.solarSystem && !host.controlsTaken();
+  const rocketOutside = () => rocketAboard() && rocket.view !== 'inside';
+
+  function setRocket(on) {
+    if (rocket && rocket.view !== 'inside') backInsideRocket();
+    editorPanel.hidden = true;
+    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], parachutes: [], hasLegs: false, chute: { state: 'packed', openedMs: 0 }, trail: null, launch: null, throttle: 1, seaLevels: 0, warnedDry: false, readout: '', engines: '', path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, turning: false, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null } : null;
+    showBurnPanel(false);
+    unlimitedFuelField.hidden = !on;
+    rocketViewButton.setAttribute('aria-pressed', 'false');
+    document.body.classList.toggle('fh-rocket', on);
+    clearGuides();
+    if (on) showStatus(`Space Agency: gravity is real now. ${ROCKET_VIEW_NEWS[touchScreen.matches ? 'chaseByTouch' : 'chase']}`);
+  }
+
+  function idleEngines() {
+    rocket.push = [0, 0, 0];
+    rocket.firing = 0;
+    rocket.jets = null;
+  }
+
+  const kmS2From = (newtons) => newtons / massKg(rocket.vehicle) / 1000;
+
+  function fire(throttle, jets) {
+    const engines = thrustOf(rocket.vehicle, rocket.seaLevels);
+    rocket.firing = engines.thrustN ? throttle : 0;
+    rocket.jets = jets;
+    rocket.push = add(scale(host.game.ship.forward, kmS2From(engines.thrustN * rocket.firing)), jets ? scale(jets, kmS2From(SIDE_THRUSTERS_N)) : [0, 0, 0]);
+    if (throttle && !rocket.firing && !rocket.warnedDry) showStatus(whyEnginesCannotFire(engines), 6);
+    rocket.warnedDry = throttle > 0 && !rocket.firing;
+  }
+
+  function whyEnginesCannotFire({ engines }) {
+    if (engines) return 'The air is too thick here for the engines to fire.';
+    return stagesLeft(rocket.vehicle) ? 'No engine can fire: tanks empty or a part under the nozzle. Space drops a stage.' : 'Out of fuel.';
+  }
+
+  function aimRocket(move) {
+    if (!rocket.vehicle) return;
+    const main = Math.min(1, Math.max(0, move[2]));
+    const sideways = add(add(scale(host.game.ship.right, move[0]), scale(host.game.ship.up, move[1])), scale(host.game.ship.forward, Math.min(0, move[2])));
+    if (!main && !sideways.some(Boolean)) return;
+    if (capRate(FASTEST_BURN_RATE)) {
+      showStatus(`Time slowed to ${FASTEST_BURN_RATE}× while the engine fires.`);
+      return;
+    }
+    fire(main * rocket.throttle, sideways.some(Boolean) ? normalize(sideways) : null);
+  }
+
+  function setThrottle(throttle) {
+    rocket.throttle = Math.min(THROTTLE_RANGE[1], Math.max(THROTTLE_RANGE[0], throttle));
+  }
+
+  function stepThrottle(steps) {
+    setThrottle(Math.round(rocket.throttle / THROTTLE_STEP + steps) * THROTTLE_STEP);
+  }
+
+  function rebuildRocket(design) {
+    rocket.vehicle = assemble(design);
+    rocket.chute = { state: 'packed', openedMs: 0 };
+    rocket.trail = null;
+    refreshRocketLook();
+  }
+
+  function refreshRocketLook() {
+    const parts = attachedEntries(rocket.vehicle);
+    rocket.bottomM = lowestOf(parts);
+    rocket.model = modelOfParts(parts, rocket.bottomM);
+    rocket.pods = podsOf(rocket.vehicle.entries[rocket.vehicle.root], rocket.bottomM);
+    rocket.lengthM = shapeOf(rocket.vehicle).lengthM;
+    rocket.parachutes = parts.filter(({ type }) => type === 'parachute');
+    rocket.hasLegs = parts.some(({ type }) => type === 'legs');
+  }
+
+  const canopies = () => rocket.parachutes.reduce((sum, { copies }) => sum + copies, 0);
+  const parachutePacked = () => rocket.chute.state === 'packed' && rocket.parachutes.length > 0;
+  const canopyShare = () => (rocket.chute.state === 'open' ? Math.min(1, Math.max(0, (rocket.ms - rocket.chute.openedMs) / 1000 / CANOPY_OPENING_SECONDS)) : 0);
+  const tearingKPa = () => PARTS.parachute.tearsAtPa / 1000;
+
+  function openParachute() {
+    if (rocket.state.landedKm) {
+      showStatus('The parachute needs to be falling through air to open.');
+      return;
+    }
+    rocket.chute = { state: 'open', openedMs: rocket.ms };
+    const air = rocketAir(bodyNamed(rocket.state.holder));
+    showStatus(insideAir(air, rocket.state.positionKm) ? 'Parachute opening.' : 'Parachute out, but there is no air here for it to catch.');
+  }
+
+  function watchParachute(body) {
+    if (rocket.chute.state !== 'open') return;
+    if (rocket.state.landedKm) {
+      rocket.chute.state = 'spent';
+      rocket.trail = null;
+      return;
+    }
+    const air = rocketAir(body);
+    const throughAirKmS = airVelocityKmS(air, rocket.state);
+    const speedKmS = Math.hypot(...throughAirKmS);
+    rocket.trail = speedKmS > TRAIL_SLOWEST_KM_S && insideAir(air, rocket.state.positionKm) ? scale(throughAirKmS, -1 / speedKmS) : null;
+    const pushPa = dynamicPressurePa(air, rocket.state);
+    if (pushPa <= PARTS.parachute.tearsAtPa) return;
+    rocket.chute.state = 'torn';
+    rocket.trail = null;
+    showStatus(`Parachute torn away: the air pushed on it at ${Math.round(pushPa / 1000)} kPa. It holds ${tearingKPa()} kPa, about 130 m/s at sea level.`, 8);
+  }
+
+  function safeLanding() {
+    if (rocket.hasLegs) return { kmS: SAFE_LANDING_KM_S.legs, what: 'landing legs' };
+    if (canopyShare() >= 1) return { kmS: SAFE_LANDING_KM_S.parachute, what: 'a capsule under its parachute' };
+    return { kmS: SAFE_LANDING_KM_S.bare, what: 'a rocket without legs' };
+  }
+
+  function dropStage() {
+    if (!rocketAboard() || !rocket.vehicle) return;
+    const before = massKg(rocket.vehicle);
+    const bottomM = rocket.bottomM;
+    const dropped = separate(rocket.vehicle);
+    if (!dropped.length) {
+      if (parachutePacked()) openParachute();
+      else showStatus('Nothing left to drop or open.');
+      return;
+    }
+    rocket.warnedDry = false;
+    refreshRocketLook();
+    rocket.dropped = [...rocket.dropped, dropAway(dropped, { state: rocket.state, basis: host.game.ship, model: modelOfParts(dropped, bottomM) })].slice(-MOST_DROPPED);
+    if (rocket.state.positionKm) rocket.state = { ...rocket.state, positionKm: add(rocket.state.positionKm, scale(host.game.ship.forward, (rocket.bottomM - bottomM) / 1000)) };
+    const left = stagesLeft(rocket.vehicle);
+    showStatus(`Stage dropped: ${Math.round((before - massKg(rocket.vehicle)) / 1000)} t gone, ${left ? `${left} more to drop` : 'last stage now'}.`);
+  }
+
+  const rocketCraft = () => ({ noseward: host.game.ship.forward, ...shapeOf(rocket.vehicle), canopyDragAreaM2: canopyShare() * canopies() * PARTS.parachute.canopyDragAreaM2 });
+
+  function describeEngines() {
+    const throttle = `${Math.round(rocket.throttle * 100)}%`;
+    return unlimitedFuelToggle.checked ? `${throttle}, fuel unlimited` : `${throttle}, Δv ${formatRocketSpeed(deltaVLeftMS(rocket.vehicle) / 1000)}`;
+  }
+
+  function groundVelocityKmS(body, offsetKm, ms) {
+    const [then, later] = [ms, ms + GROUND_SPIN_SAMPLE_MS].map((when) => host.system.place(when).find(({ name }) => name === body.name));
+    return scale(subtract(fromBodyLocal(later, toBodyLocal(then, offsetKm)), offsetKm), 1000 / GROUND_SPIN_SAMPLE_MS);
+  }
+
+  const spinRates = new WeakMap();
+
+  function spinRadiansPerSecond(body) {
+    if (!spinRates.has(host.system)) spinRates.set(host.system, new Map());
+    const known = spinRates.get(host.system);
+    if (!known.has(body.name)) {
+      const east = cross(body.north, body.meridian);
+      known.set(body.name, dot(groundVelocityKmS(body, scale(body.meridian, body.radiusKm), simNow()), east) / body.radiusKm);
+    }
+    return known.get(body.name);
+  }
+
+  const rocketAir = (body) => airAround(body, spinRadiansPerSecond);
+
+  const groundMapPending = (body) => Boolean(body.ground) && !groundFor(body);
+
+  function seatedOnGround(body, offsetKm) {
+    const ground = lowestDistanceKm(body, offsetKm);
+    return { holder: body.name, landedKm: toBodyLocal(body, scale(offsetKm, ground / Math.hypot(...offsetKm))), beforeGroundMap: groundMapPending(body) };
+  }
+
+  function rocketStart(well, offsetKm, ms, wells) {
+    const distance = Math.hypot(...offsetKm);
+    if (distance <= lowestDistanceKm(well.body, offsetKm)) return seatedOnGround(well.body, offsetKm);
+    if (distance > LOW_START_SHARE_OF_RADIUS * well.body.radiusKm) return circularOrbit(well, offsetKm, orbitalPlanePole(wells, well.body.name, host.system.place, ms));
+    return { holder: well.body.name, positionKm: offsetKm, velocityKmS: groundVelocityKmS(well.body, offsetKm, ms) };
+  }
+
+  function padStart(wells, startWell, ms) {
+    const earth = wells.get(LAUNCH_PAD.world);
+    if (!earth || ![earth, wells.get(earth.parent)].includes(startWell)) return null;
+    const { latitude, longitude } = LAUNCH_PAD;
+    const up = fromBodyLocal(earth.body, [Math.cos(latitude) * Math.cos(longitude), Math.cos(latitude) * Math.sin(longitude), Math.sin(latitude)]);
+    faceDirection(up, earth.body.north);
+    setRotatingWith(LAUNCH_PAD.world);
+    showStatus(`Standing on ${LAUNCH_PAD.name}: gravity is real now. ${ROCKET_VIEW_NEWS[touchScreen.matches ? 'chaseByTouch' : 'chase']}`);
+    return rocketStart(earth, up, ms, wells);
+  }
+
+  function liftOff(well, ms, seconds) {
+    const offsetKm = fromBodyLocal(well.body, rocket.state.landedKm);
+    const up = normalize(offsetKm);
+    if (seconds <= 0 || dot(rocket.push, up) <= pullKmS2(well, Math.hypot(...offsetKm))) return;
+    rocket.state = { holder: well.body.name, positionKm: offsetKm, velocityKmS: add(groundVelocityKmS(well.body, offsetKm, ms), scale(rocket.push, seconds)) };
+    setRotatingWith(null);
+  }
+
+  function touchDown(well, ms) {
+    const { positionKm, velocityKmS } = rocket.state;
+    const offsetKm = scale(positionKm, lowestDistanceKm(well.body, positionKm) / Math.hypot(...positionKm));
+    const hitKmS = Math.hypot(...subtract(velocityKmS, groundVelocityKmS(well.body, offsetKm, ms)));
+    rocket.state = { holder: well.body.name, landedKm: toBodyLocal(well.body, offsetKm) };
+    const name = spokenName(well.body);
+    const safe = safeLanding();
+    showStatus(hitKmS <= safe.kmS ? `Touched down on ${name} at ${Math.round(hitKmS * 1000)} m/s.` : `Hit ${name} at ${formatRocketSpeed(hitKmS)}. A real ship would not survive that: ${safe.what} can take about ${Math.round(safe.kmS * 1000)} m/s.`, 6);
+    if (well.body.kind !== 'star') setRotatingWith(well.body.name);
+  }
+
+  function flyRocket(bodiesBefore, framedFromSunKm) {
+    const ms = simNow();
+    const { star, wells } = gravityWells(host.solarBodies);
+    const fresh = !rocket.state || rocket.camera !== host.game.camera || rocket.system !== host.system || !wells.has(rocket.state.holder);
+    if (fresh) {
+      if (rocket.plan) endPlan();
+      const firstStart = !rocket.state;
+      rebuildRocket(rocketDesign);
+      rocket.dropped = [];
+      const well = wellAround(wells, star, framedFromSunKm);
+      rocket.state = (firstStart && padStart(wells, well, ms)) || rocketStart(well, subtract(framedFromSunKm, well.body.fromSunKm), ms, wells);
+      if (rocket.view === 'orbit') rocket.away = awayAboveOrbit() ?? rocket.away;
+      rocket.launch = { state: rocket.state, ship: host.game.ship };
+    } else if (rocket.state.landedKm) {
+      const { body } = wells.get(rocket.state.holder);
+      if (rocket.state.beforeGroundMap && !groundMapPending(body)) rocket.state = seatedOnGround(body, fromBodyLocal(body, rocket.state.landedKm));
+      liftOff(wells.get(rocket.state.holder), ms, (ms - rocket.ms) / 1000);
+    } else {
+      const flight = flown(rocket.state, { wells, before: bodiesBefore ?? host.solarBodies, now: host.solarBodies, fromMs: rocket.ms, toMs: ms, pushKmS2: rocket.push, placeAt: host.system.place, groundKm: lowestDistanceKm, drag: { airOf: rocketAir, craft: rocketCraft() } });
+      rocket.state = flight.state;
+      if (flight.landed) touchDown(wells.get(flight.state.holder), flight.ms);
+    }
+    if (!fresh) stepDroppedStages(wells, bodiesBefore, ms);
+    if (!fresh) watchParachute(wells.get(rocket.state.holder).body);
+    rocket.stepSeconds = fresh ? 0 : (ms - rocket.ms) / 1000;
+    if (rocket.firing && rocket.stepSeconds > 0 && !unlimitedFuelToggle.checked) burn(rocket.vehicle, rocket.stepSeconds, rocket.firing);
+    rocket.ms = ms;
+    rocket.system = host.system;
+    const well = wells.get(rocket.state.holder);
+    const offsetKm = rocket.state.landedKm ? fromBodyLocal(well.body, rocket.state.landedKm) : rocket.state.positionKm;
+    rocket.path = rocket.state.landedKm ? null : rocketForecast(wells, ms);
+    if (rocket.plan) followPlan(wells, ms);
+    rocket.readout = rocketReadout(well, offsetKm);
+    rocket.seaLevels = seaLevelsOfPressure(rocketAir(well.body), offsetKm);
+    rocket.engines = describeEngines();
+    return add(well.body.fromSunKm, offsetKm);
+  }
+
+  function relaunch() {
+    if (!rocketAboard() || !rocket.launch) return;
+    if (rocket.plan) endPlan();
+    idleEngines();
+    rebuildRocket(rocketDesign);
+    rocket.dropped = [];
+    rocket.warnedDry = false;
+    rocket.state = rocket.launch.state;
+    host.game.ship = rocket.launch.ship;
+    const { holder, landedKm } = rocket.state;
+    if (landedKm) {
+      faceDirection(fromBodyLocal(bodyNamed(holder), landedKm), bodyNamed(holder).north);
+      setRotatingWith(holder);
+    }
+    showStatus('Relaunched: the whole rocket again, tanks full, back where it started.');
+  }
+
+  function offsetOf(state) {
+    return state.landedKm ? fromBodyLocal(bodyNamed(state.holder), state.landedKm) : state.positionKm;
+  }
+
+  function stepDroppedStages(wells, bodiesBefore, ms) {
+    const settle = (state) => {
+      const { body } = wells.get(state.holder);
+      return { holder: state.holder, landedKm: toBodyLocal(body, scale(state.positionKm, lowestDistanceKm(body, state.positionKm) / Math.hypot(...state.positionKm))) };
+    };
+    const flight = { wells, before: bodiesBefore ?? host.solarBodies, now: host.solarBodies, fromMs: rocket.ms, toMs: ms, placeAt: host.system.place, groundKm: lowestDistanceKm, airOf: rocketAir, settle };
+    const rocketKm = offsetOf(rocket.state);
+    rocket.dropped = rocket.dropped
+      .map((stage) => stepDropped(stage, flight))
+      .filter(({ state }) => state.holder === rocket.state.holder && Math.hypot(...subtract(offsetOf(state), rocketKm)) < FARTHEST_DROPPED_KM);
+  }
+
+  const systemEdgeKm = () => SYSTEM_REACH_PC * KM_PER_PC;
+
+  function rocketInView() {
+    if (!rocketOutside() || !rocket.shipFromSunKm) return [];
+    const here = rocket.shipFromSunKm;
+    const eyeFromSunKm = subtract(here, rocket.shipFromEyeKm);
+    const star = host.solarBodies.find(({ kind }) => kind === 'star');
+    const craftBody = (name, model, fromSunKm, state, basis) => ({
+      name,
+      kind: 'craft',
+      model,
+      radiusKm: modelNamed(model).radiusMetres / 1000,
+      parent: state.holder,
+      landed: Boolean(state.landedKm),
+      fromSunKm,
+      north: basis.forward,
+      meridian: basis.up,
+      sunward: normalize(subtract(star.fromSunKm, fromSunKm)),
+      sunlitShare: sunShareVisible(host.solarBodies.map((other) => ({ body: other, offsetKm: subtract(other.fromSunKm, fromSunKm) })), name),
+    });
+    const body = craftBody(ROCKET_NAME, rocket.model, here, rocket.state, host.game.ship);
+    body.exhaust = rocketExhaust(body);
+    const dropped = rocket.dropped.map((stage, k) => {
+      const fromSunKm = add(bodyNamed(stage.state.holder).fromSunKm, offsetOf(stage.state));
+      return { body: craftBody(`${DROPPED_NAME} ${k + 1}`, stage.model, fromSunKm, stage.state, stage.basis), offsetKm: subtract(fromSunKm, eyeFromSunKm) };
+    });
+    return [{ body, offsetKm: rocket.shipFromEyeKm }, ...canopyInView(here, craftBody), ...dropped];
+  }
+
+  function canopyInView(here, craftBody) {
+    if (rocket.chute.state !== 'open' || rocket.state.landedKm) return [];
+    const trail = rocket.trail ?? host.game.ship.forward;
+    const basis = orthonormal(trail, Math.abs(dot(trail, host.game.ship.up)) < 0.95 ? host.game.ship.up : host.game.ship.right);
+    const attachKm = scale(host.game.ship.forward, canopyTopZ(rocket.parachutes, rocket.bottomM) / 1000);
+    const model = canopyModel(canopies(), Math.max(1, Math.ceil(canopyShare() * CANOPY_STEPS)));
+    return [{ body: craftBody(CANOPY_NAME, model, add(here, attachKm), rocket.state, basis), offsetKm: add(rocket.shipFromEyeKm, attachKm) }];
+  }
+
+  function rocketExhaust(body) {
+    if (!rocket.firing && !rocket.jets) return null;
+    const axes = [body.meridian, cross(body.north, body.meridian), body.north];
+    const inModel = (vector) => axes.map((axis) => dot(axis, vector));
+    const holder = bodyNamed(rocket.state.holder);
+    const offsetKm = offsetOf(rocket.state);
+    const distanceKm = Math.hypot(...offsetKm);
+    const nearGround = holder.kind !== 'craft' && distanceKm - holder.radiusKm < EXHAUST_GROUND_CHECK_METRES / 1000 + GROUND_CHECK_KM;
+    const groundMetres = nearGround ? (distanceKm - lowestDistanceKm(holder, offsetKm)) * 1000 + EYE_HEIGHT_METRES : Infinity;
+    const touching = groundMetres < EXHAUST_GROUND_CHECK_METRES;
+    return exhaustOf({
+      pushInModel: inModel(add(scale(host.game.ship.forward, rocket.firing), rocket.jets ?? [0, 0, 0])),
+      groundUpInModel: touching ? inModel(normalize(offsetKm)) : null,
+      groundMetres,
+      nozzles: rocket.firing ? nozzlesOf(firingEngines(rocket.vehicle), rocket.bottomM) : [],
+      pods: rocket.pods,
+    });
+  }
+
+  function pathFramingKm() {
+    const { state, path } = rocket;
+    const nearestKm = OUTSIDE_VIEW_NEAREST_RADII * bodyNamed(state.holder).radiusKm;
+    const farthestKm = path ? Math.max(...path.segments[0].pointsKm.map((pointKm) => Math.hypot(...subtract(pointKm, state.positionKm)))) : 0;
+    return Math.min(Math.max(OUTSIDE_VIEW_PATH_SHARE * farthestKm, nearestKm), OUTSIDE_VIEW_SYSTEM_SHARE * systemEdgeKm());
+  }
+
+  const chaseViewKm = () => Math.max(CHASE_VIEW_KM, (CHASE_VIEW_LENGTHS * rocket.lengthM) / 1000);
+  const rocketMiddleKm = () => (rocket.lengthM / 2 - FEET_BELOW_ORIGIN_M) / 1000;
+
+  function awayAboveOrbit() {
+    const { positionKm, velocityKmS } = rocket.state;
+    if (!velocityKmS) return null;
+    const momentum = cross(positionKm, velocityKmS);
+    if (!Math.hypot(...momentum)) return null;
+    return add(scale(normalize(momentum), Math.cos(OUTSIDE_VIEW_TILT_RADIANS)), scale(normalize(positionKm), Math.sin(OUTSIDE_VIEW_TILT_RADIANS)));
+  }
+
+  function awayBehindRocket() {
+    const level = (direction) => subtract(direction, scale(rocket.outward, dot(direction, rocket.outward)));
+    const behind = level(scale(host.game.ship.forward, -1));
+    const across = Math.hypot(...behind) > LEVEL_ENOUGH ? behind : level(scale(host.game.ship.up, -1));
+    return add(scale(normalize(across), Math.cos(CHASE_VIEW_RISE_RADIANS)), scale(rocket.outward, Math.sin(CHASE_VIEW_RISE_RADIANS)));
+  }
+
+  function rocketEyeFromSunKm(shipFromSunKm) {
+    const chasing = rocket.view === 'chase';
+    const aimedAt = chasing ? add(shipFromSunKm, scale(host.game.ship.forward, rocketMiddleKm())) : shipFromSunKm;
+    const distanceKm = Math.min((chasing ? chaseViewKm() : rocket.orbitViewKm) * rocket.zoom, OUTSIDE_VIEW_SYSTEM_SHARE * systemEdgeKm());
+    return add(aimedAt, scale(rocket.away, distanceKm));
+  }
+
+  function rocketCameraPole() {
+    const { state } = rocket;
+    if (!state || state.landedKm) return rocket.outward;
+    const holder = bodyNamed(state.holder);
+    return cameraPole(rocket.outward, state, Math.hypot(...state.positionKm) - holder.radiusKm, holder.north ?? [0, 0, 1]);
+  }
+
+  function zoomRocketCamera(factor) {
+    rocket.zoom = Math.min(CAMERA_ZOOM_RANGE[1], Math.max(CAMERA_ZOOM_RANGE[0], rocket.zoom * factor));
+  }
+
+  function swingRocketCamera(across, down) {
+    rocket.away = swungAround(rocket.away, rocketCameraPole(), across, down);
+    aimView();
+  }
+
+  function backInsideRocket() {
+    if (host.solarFrame) {
+      const body = bodyNamed(host.solarFrame.holder) ?? host.solarFrame.body;
+      const offsetKm = add(frameOffsetKm(body, host.solarFrame), rocket.shipFromEyeKm);
+      host.solarFrame = { ...host.solarFrame, offsetKm, localKm: host.solarFrame.coRotating ? toBodyLocal(body, offsetKm) : null };
+    }
+    rocket.view = 'inside';
+    setRocketTurning(false);
+    rocketViewButton.setAttribute('aria-pressed', 'false');
+    aimView();
+    clearGuides();
+  }
+
+  function setRocketTurning(on) {
+    rocket.turning = on;
+    rocketTurnButton.setAttribute('aria-pressed', String(on));
+  }
+
+  function showRocketView(view) {
+    rocket.away = view === 'chase' ? awayBehindRocket() : awayAboveOrbit() ?? rocket.away;
+    rocket.zoom = 1;
+    rocket.orbitViewKm = pathFramingKm();
+    rocket.view = view;
+    rocketViewButton.setAttribute('aria-pressed', String(view === 'orbit'));
+    aimView();
+    clearGuides();
+  }
+
+  function nextRocketView() {
+    if (!rocketAboard()) return;
+    const view = NEXT_ROCKET_VIEW[rocket.view] ?? 'chase';
+    showRocketView(view);
+    showStatus(ROCKET_VIEW_NEWS[view === 'chase' && touchScreen.matches ? 'chaseByTouch' : view], 6);
+  }
+
+  function rocketTarget(wells) {
+    const subject = host.selection?.destination?.subject;
+    const name = subject?.kind === 'body' ? subject.body.name : null;
+    return name && wells.get(name)?.parent ? name : null;
+  }
+
+  const latestBurnMs = (segments) => (['orbit', 'horizon'].includes(segments.at(-1).end) ? Infinity : segments.at(-1).toMs - 1000);
+  const withPaths = (segments) => segments.map((segment) => (segment.pointsKm ? segment : { ...segment, ...segmentPath(segment, segment.groundKm) }));
+
+  function airTopKm(body) {
+    const air = rocketAir(body);
+    return air ? air.radiusKm + air.topKm : 0;
+  }
+
+  function forecastFromAir(state, fromMs, met, options) {
+    const legs = [];
+    let current = state;
+    let ms = fromMs;
+    let currentMet = met;
+    while (legs.length < MOST_PATH_LEGS) {
+      const holder = options.wells.get(current.holder);
+      const groundKm = Math.min(lowestDistanceKm(holder.body, current.positionKm), Math.hypot(...current.positionKm));
+      const fall = fallThroughAir(current, { air: rocketAir(holder.body), gm: holder.gm, craft: rocketCraft(), groundKm });
+      const toMs = ms + fall.seconds * 1000;
+      legs.push({ holder: current.holder, fromMs: ms, toMs, start: current, finish: fall.state, end: fall.end, next: null, met: currentMet, gm: holder.gm, groundKm, wholeTurn: false, pointsKm: fall.pointsKm, marks: [] });
+      if (fall.end !== 'out of air') break;
+      const onward = forecastPath(fall.state, { ...options, fromMs: toMs });
+      legs.push(...onward);
+      const last = onward.at(-1);
+      if (last.end !== 'air') break;
+      current = { holder: last.holder, positionKm: last.finish.positionKm, velocityKmS: last.finish.velocityKmS };
+      ms = last.toMs;
+      currentMet = last.met;
+    }
+    return legs;
+  }
+
+  function throughAir(segments, options) {
+    const last = segments.at(-1);
+    if (last?.end !== 'air') return segments;
+    return [...segments, ...forecastFromAir({ holder: last.holder, positionKm: last.finish.positionKm, velocityKmS: last.finish.velocityKmS }, last.toMs, last.met, options)];
+  }
+
+  function rocketForecast(wells, ms) {
+    const now = performance.now();
+    const kept = rocket.path;
+    const { plan } = rocket;
+    const target = rocketTarget(wells);
+    const inAir = insideAir(rocketAir(wells.get(rocket.state.holder).body), rocket.state.positionKm);
+    const everyMs = rocket.push.some(Boolean) || inAir ? FORECAST_EVERY_MS.burning : FORECAST_EVERY_MS.coasting;
+    const same = kept && kept.holder === rocket.state.holder && kept.system === host.system && kept.planVersion === plan?.version && kept.target === target;
+    if (same && ms >= kept.fromMs && ms < kept.staleMs && now - kept.madeAt < everyMs) return kept;
+    if (rocket.motions?.system !== host.system || Math.abs(ms - rocket.motions.ms) > MOTIONS_LAST_SIM_MS) rocket.motions = { system: host.system, ms, motions: createMotions(wells, relativeMotions(host.system.place, ms, wells), ms) };
+    const { motions } = rocket.motions;
+    const options = { wells, motions, groundKm: (body) => body.radiusKm, airKm: airTopKm, edgeKm: systemEdgeKm() };
+    const ahead = !inAir && Boolean(plan) && plan.ms > ms;
+    const forecast = forecastPath(rocket.state, { ...options, fromMs: ms, atLeastMs: ahead ? plan.ms : ms });
+    let segments = forecast;
+    let planned = [];
+    let burn = null;
+    if (ahead) {
+      plan.ms = Math.min(plan.ms, latestBurnMs(forecast));
+      const node = stateOnPath(forecast, plan.ms);
+      if (!plan.started) {
+        plan.holder = node.holder;
+        plan.kickKmS = burnKmS(node.state, plan.dvKmS);
+        plan.targetKmS = add(node.state.velocityKmS, plan.kickKmS);
+      }
+      const afterKmS = plan.holder === node.holder ? plan.targetKmS : add(node.state.velocityKmS, plan.kickKmS);
+      segments = cutAtBurn(forecast, node, plan.ms);
+      planned = forecastPath({ holder: node.holder, positionKm: node.state.positionKm, velocityKmS: afterKmS }, { ...options, fromMs: plan.ms });
+      burn = { index: node.index, pointKm: node.state.positionKm };
+    }
+    const approach = target && !inAir ? closestApproach([...segments, ...planned], target, motions) : null;
+    const shown = inAir ? forecastFromAir(rocket.state, ms, null, options) : throughAir(segments, options);
+    return { madeAt: now, holder: rocket.state.holder, system: host.system, fromMs: ms, staleMs: shown[0].toMs, planVersion: plan?.version, target, segments: withPaths(shown), planned: withPaths(throughAir(planned, options)), burn, approach };
+  }
+
+  let burnKeyStreak = 0;
+
+  function burnSeconds(plan) {
+    const { thrustN, flowKgS } = thrustOf(rocket.vehicle, rocket.seaLevels);
+    if (!flowKgS) return 0;
+    const exhaustKmS = thrustN / flowKgS / 1000;
+    return (massKg(rocket.vehicle) * -Math.expm1(-Math.hypot(...plan.kickKmS) / exhaustKmS)) / flowKgS;
+  }
+
+  const burnWindowSeconds = (plan) => burnSeconds(plan) + BURN_WINDOW_PAD_SECONDS;
+
+  function planBurn() {
+    const first = rocket.path?.segments[0];
+    if (!first) {
+      showStatus('Take off first: a burn needs a path to sit on.');
+      return false;
+    }
+    const lowest = secondsToApsis(rocket.state, first.gm, 'lowest');
+    const quarter = rangeOf(rocket.state, first.gm).periodSeconds / 4;
+    const pathSeconds = first.end === 'orbit' ? Infinity : (first.toMs - rocket.ms) / 2000;
+    const seconds = Math.min(lowest ?? (Number.isFinite(quarter) ? quarter : FIRST_BURN_SECONDS), pathSeconds);
+    rocket.plan = { ms: rocket.ms + Math.max(1, seconds) * 1000, dvKmS: [0, 0, 0], version: 0, holder: first.holder, kickKmS: [0, 0, 0], targetKmS: null, started: false, autopilot: false };
+    return true;
+  }
+
+  function replanBurn() {
+    rocket.plan.version += 1;
+    rocket.plan.started = false;
+  }
+
+  function nudgeBurn(what, sign, streak) {
+    const plan = rocket?.plan;
+    if (!plan || !rocketAboard()) return;
+    const growth = NUDGE_GROWTH ** streak;
+    if (what === 'time') {
+      const leg = rocket.path?.segments.at(-1);
+      const periodSeconds = leg ? rangeOf(leg.start, leg.gm).periodSeconds : Infinity;
+      const spanSeconds = Number.isFinite(periodSeconds) ? periodSeconds : Math.max(leg ? (leg.toMs - leg.fromMs) / 1000 : 0, FIRST_BURN_SECONDS);
+      const stepSeconds = Math.min(spanSeconds * BURN_TIME_STEP_MOST_SHARE, Math.max(1, spanSeconds * BURN_TIME_STEP_SHARE * growth));
+      plan.ms = Math.max(rocket.ms + 1000, plan.ms + sign * stepSeconds * 1000);
+    } else {
+      const axis = BURN_AXES.indexOf(what);
+      const stepKmS = Math.min(BURN_DV_STEP_MOST_KMS, BURN_DV_STEP_KMS * growth);
+      plan.dvKmS = plan.dvKmS.map((value, k) => (k === axis ? Math.round((value + sign * stepKmS) / BURN_DV_STEP_KMS) * BURN_DV_STEP_KMS : value));
+    }
+    replanBurn();
+  }
+
+  function burnAtApsis(kind) {
+    const { plan, path } = rocket;
+    const leg = path?.burn ? path.segments.at(-1) : null;
+    const seconds = leg ? secondsToApsis(leg.finish, leg.gm, kind) : null;
+    if (!(seconds >= 1)) {
+      showStatus(kind === 'lowest' ? 'No lowest point ahead on this part of the path.' : 'No highest point: this part of the path never comes back.');
+      return;
+    }
+    plan.ms += seconds * 1000;
+    replanBurn();
+  }
+
+  function followPlan(wells, ms) {
+    const { plan, state } = rocket;
+    if (state.landedKm) {
+      endPlan();
+      return;
+    }
+    if (!plan.targetKmS) return;
+    const left = plan.started && state.holder === plan.holder ? subtract(plan.targetKmS, coast(state, wells.get(plan.holder).gm, (plan.ms - ms) / 1000).velocityKmS) : plan.kickKmS;
+    const leftKmS = Math.hypot(...left);
+    rocket.burnLeftKmS = left;
+    if (plan.started && (leftKmS < BURN_DONE_KMS || dot(left, plan.kickKmS) <= 0)) endPlan(leftKmS < BURN_CLOSE_ENOUGH_KMS ? 'Burn done.' : `Burn done, ${formatRocketSpeed(leftKmS)} off the plan.`);
+    else if (!plan.started && (ms - plan.ms) / 1000 > burnWindowSeconds(plan)) endPlan('Missed the planned burn.');
+  }
+
+  function endPlan(news) {
+    rocket.plan = null;
+    rocket.burnLeftKmS = null;
+    setBurnPointing(false);
+    showBurnPanel(false);
+    if (news) showStatus(news, 6);
+  }
+
+  function setBurnPointing(on) {
+    if (rocket) rocket.pointing = on;
+    burnPointButton.setAttribute('aria-pressed', String(on));
+  }
+
+  function setAutopilot(on, news) {
+    rocket.plan.autopilot = on;
+    burnAutopilotButton.setAttribute('aria-pressed', String(on));
+    showStatus(news, 6);
+  }
+
+  function turnToward(direction, seconds) {
+    const angle = Math.acos(Math.min(1, Math.max(-1, dot(host.game.ship.forward, direction))));
+    if (!angle) return 0;
+    const across = cross(host.game.ship.forward, direction);
+    const axis = Math.hypot(...across) > Number.EPSILON ? normalize(across) : host.game.ship.up;
+    const turned = Math.min(angle, BURN_TURN_RADIANS_PER_S * seconds);
+    const basis = rotateBasis(host.game.ship, axis, turned);
+    host.game.ship = orthonormal(basis.forward, basis.up);
+    aimView();
+    return angle - turned;
+  }
+
+  function steerToBurn(seconds, thrusted, turned) {
+    const { plan } = rocket;
+    if ((thrusted || turned) && plan.autopilot) setAutopilot(false, 'Autopilot off: you have the controls.');
+    if (turned && rocket.pointing) setBurnPointing(false);
+    const left = rocket.burnLeftKmS;
+    const leftKmS = left ? Math.hypot(...left) : 0;
+    if (leftKmS && (plan.autopilot || rocket.pointing)) {
+      const angleLeft = turnToward(scale(left, 1 / leftKmS), seconds);
+      if (plan.autopilot) flyBurn(leftKmS, angleLeft);
+    }
+    if (!plan.started && rocket.push.some(Boolean) && Math.hypot(...plan.kickKmS) && Math.abs(rocket.ms - plan.ms) / 1000 < burnWindowSeconds(plan)) plan.started = true;
+  }
+
+  function flyBurn(leftKmS, angleLeft) {
+    const { plan } = rocket;
+    const startSeconds = (plan.ms - rocket.ms) / 1000 - burnSeconds(plan) / 2;
+    if (startSeconds > 0) {
+      if (capRateWithin(startSeconds, AUTOPILOT_LEAD_REAL_SECONDS, FASTEST_BURN_RATE)) showStatus('Autopilot slowed time for the burn.');
+      return;
+    }
+    if (angleLeft > AUTOPILOT_ALIGNED_RADIANS) return;
+    if (capRate(FASTEST_BURN_RATE)) {
+      showStatus(`Time slowed to ${FASTEST_BURN_RATE}× while the engine fires.`);
+      return;
+    }
+    const fullStepKmS = kmS2From(thrustOf(rocket.vehicle, rocket.seaLevels).thrustN) * Math.max(rocket.stepSeconds, Number.EPSILON);
+    fire(fullStepKmS ? Math.min(1, leftKmS / fullStepKmS) : 1, null);
+  }
+
+  function showBurnPanel(open) {
+    burnPanel.hidden = !open;
+    burnButton.setAttribute('aria-pressed', String(open));
+    if (open) refreshBurnPanel();
+  }
+
+  function toggleBurnPanel() {
+    if (!rocketAboard()) return;
+    setTray(false);
+    if (!burnPanel.hidden) {
+      showBurnPanel(false);
+      return;
+    }
+    if (!rocket.plan && !planBurn()) return;
+    timePanel.hidden = true;
+    timeButton.setAttribute('aria-pressed', 'false');
+    showBurnPanel(true);
+  }
+
+  const writeText = (element, text) => element.textContent !== text && (element.textContent = text);
+  const formatBurnSpeed = (kmS) => (kmS ? `${kmS > 0 ? '+' : '−'}${formatRocketSpeed(Math.abs(kmS))}` : '0 m/s');
+
+  function approachNews(path) {
+    if (!path?.target) return 'Select a planet or moon to see how close the path comes to it.';
+    const { approach } = path;
+    if (!approach) return '';
+    const body = bodyNamed(path.target);
+    const name = nameOfWell(body);
+    const wait = formatWait(approach.ms - rocket.ms);
+    const heightKm = approach.apartKm - body.radiusKm;
+    if (heightKm <= 0) return `Hits ${name} in ${wait}.`;
+    return `Closest to ${name}: ${formatRocketDistance(heightKm)} up, in ${wait}, passing at ${formatRocketSpeed(approach.speedKmS)}.`;
+  }
+
+  function refreshBurnPanel() {
+    const { plan } = rocket;
+    if (!plan) return;
+    const untilMs = plan.ms - rocket.ms;
+    writeText(burnPanel.querySelector('[data-burn-value="time"]'), untilMs > 0 ? formatWait(untilMs) : 'now');
+    BURN_AXES.forEach((axis, k) => writeText(burnPanel.querySelector(`[data-burn-value="${axis}"]`), formatBurnSpeed(plan.dvKmS[k])));
+    const plannedKmS = Math.hypot(...plan.kickKmS);
+    const total = plan.started ? `Left to burn: ${formatRocketSpeed(Math.hypot(...(rocket.burnLeftKmS ?? plan.kickKmS)))}` : plannedKmS ? `Total ${formatRocketSpeed(plannedKmS)}: ${formatWait(burnSeconds(plan) * 1000)} of engine.` : 'Add speed with + and − to shape the path after the burn.';
+    writeText(burnPanel.querySelector('[data-burn-total]'), total);
+    writeText(burnPanel.querySelector('[data-burn-closest]'), approachNews(rocket.path));
+    burnAutopilotButton.setAttribute('aria-pressed', String(plan.autopilot));
+  }
+
+  function drawBurnMarker(context, width, height) {
+    const left = rocket.burnLeftKmS;
+    const leftKmS = left ? Math.hypot(...left) : 0;
+    if (!leftKmS) return;
+    const direction = scale(left, 1 / leftKmS);
+    const label = `Burn ${formatRocketSpeed(leftKmS)}`;
+    const spot = spotOnStage(direction);
+    context.save();
+    context.strokeStyle = `rgb(${BURN_RGB})`;
+    context.fillStyle = `rgb(${BURN_RGB})`;
+    context.font = SELECTION_FONT;
+    context.lineWidth = 1.5;
+    const bottom = aboveDock(height);
+    if (!spot || spot.x < 0 || spot.x > width || spot.y < 0 || spot.y > bottom) drawEdgeArrow(context, { direction: edgeDirection(direction) }, width, height, label, bottom);
+    else {
+      context.beginPath();
+      context.arc(spot.x, spot.y, BURN_MARKER_PX, 0, 2 * Math.PI);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        context.moveTo(spot.x + dx * BURN_MARKER_PX, spot.y + dy * BURN_MARKER_PX);
+        context.lineTo(spot.x + dx * (BURN_MARKER_PX + 5), spot.y + dy * (BURN_MARKER_PX + 5));
+      }
+      context.stroke();
+      context.textBaseline = 'middle';
+      context.fillText(label, spot.x + BURN_MARKER_PX + 8, spot.y);
+    }
+    context.restore();
+  }
+
+  function headingOverGround() {
+    const { state } = rocket;
+    if (!state.velocityKmS) return null;
+    const body = bodyNamed(state.holder);
+    const altitudeKm = Math.hypot(...state.positionKm) - body.radiusKm;
+    const surface = body.kind !== 'star' && altitudeKm < Math.max(airTopKm(body) - body.radiusKm, SURFACE_SPEED_BELOW_RADII * body.radiusKm);
+    const velocityKmS = surface ? subtract(state.velocityKmS, cross(scale(body.north, spinRadiansPerSecond(body)), state.positionKm)) : state.velocityKmS;
+    const speedKmS = Math.hypot(...velocityKmS);
+    return speedKmS ? { direction: scale(velocityKmS, 1 / speedKmS), speedKmS, surface } : null;
+  }
+
+  function drawHeadingMarker(context, spot, label, crossed) {
+    const r = HEADING_MARKER_PX;
+    context.beginPath();
+    context.arc(spot.x, spot.y, r, 0, 2 * Math.PI);
+    for (const [dx, dy] of [[0, -1], [-1, 0], [1, 0]]) {
+      context.moveTo(spot.x + dx * r, spot.y + dy * r);
+      context.lineTo(spot.x + dx * (r + 6), spot.y + dy * (r + 6));
+    }
+    if (crossed) {
+      const d = r * 0.6;
+      context.moveTo(spot.x - d, spot.y - d);
+      context.lineTo(spot.x + d, spot.y + d);
+      context.moveTo(spot.x + d, spot.y - d);
+      context.lineTo(spot.x - d, spot.y + d);
+    }
+    context.stroke();
+    if (!crossed) {
+      context.beginPath();
+      context.arc(spot.x, spot.y, 1.8, 0, 2 * Math.PI);
+      context.fill();
+    }
+    context.fillText(label, spot.x + r + 10, spot.y);
+  }
+
+  function drawHeadingMarkers(context, width, height) {
+    const heading = headingOverGround();
+    if (!heading) return;
+    const bottom = aboveDock(height);
+    context.save();
+    context.strokeStyle = `rgb(${HEADING_RGB})`;
+    context.fillStyle = `rgb(${HEADING_RGB})`;
+    context.font = SELECTION_FONT;
+    context.lineWidth = 1.5;
+    context.shadowColor = 'rgba(0, 0, 0, 0.9)';
+    context.shadowBlur = 4;
+    context.textBaseline = 'middle';
+    const frame = heading.surface ? 'over the ground' : 'in orbit';
+    for (const [sign, label, crossed] of [[1, `Prograde ${formatRocketSpeed(heading.speedKmS)} ${frame}`, false], [-1, 'Retrograde', true]]) {
+      const spot = spotOnStage(scale(heading.direction, sign));
+      if (spot && spot.x >= 0 && spot.x <= width && spot.y >= 0 && spot.y <= bottom) drawHeadingMarker(context, spot, label, crossed);
+    }
+    context.restore();
+  }
+
+  function formatWait(ms) {
+    const seconds = ms / 1000;
+    if (seconds < 90) return `${Math.max(1, Math.round(seconds))} s`;
+    const hours = seconds / 3600;
+    if (hours < 1) return `${Math.round(hours * 60)} min`;
+    if (hours < 48) return `${Math.round(hours)} h`;
+    const days = hours / 24;
+    if (days < 730) return `${days < 10 ? days.toFixed(1) : Math.round(days)} days`;
+    return `${Math.round(days / 365.25)} years`;
+  }
+
+  function pathMarkLabel(body, groundKm, { kind, distanceKm }, aside) {
+    const over = aside ? ` over ${nameOfWell(body)}` : '';
+    if (body.kind === 'star') return `${kind === 'lowest' ? 'Closest' : 'Farthest'} ${formatRocketDistance(distanceKm)}${aside ? ` from ${nameOfWell(body)}` : ''}`;
+    return `${kind === 'lowest' ? 'Lowest' : 'Highest'} ${formatRocketDistance(Math.max(0, distanceKm - groundKm))}${over}`;
+  }
+
+  function segmentEndLabel({ end, holder, next, toMs }) {
+    const wait = formatWait(toMs - rocket.ms);
+    if (end === 'enters') return `Into ${nameOfWell(bodyNamed(next))}'s pull in ${wait}`;
+    if (end === 'leaves') return `Out of ${nameOfWell(bodyNamed(holder))}'s pull in ${wait}`;
+    if (end === 'ground') return `Hits ${nameOfWell(bodyNamed(holder))} in ${wait}`;
+    if (end === 'air') return `Into ${nameOfWell(bodyNamed(holder))}'s air in ${wait}`;
+    if (end === 'out of air') return `Out of ${nameOfWell(bodyNamed(holder))}'s air in ${wait}`;
+    return null;
+  }
+
+  function drawRocketLine(context, width, height) {
+    const scene = guideScene(width, height);
+    if (!scene) return;
+    const body = bodyNamed(rocket.state.holder);
+    const up = normalize(subtract(rocket.shipFromEyeKm, scene.offsetOf(body.name)));
+    const raisedKm = rocket.state.landedKm ? LANDER_MARK_RAISED_RADII * body.radiusKm : 0;
+    const ships = rocket.view === 'orbit' ? [{ pointKm: add(rocket.shipFromEyeKm, scale(up, raisedKm)), label: 'Rocket', side: 'left', rgb: rocketPathColour(0) }] : [];
+    if (!rocket.path) {
+      drawRocketPath(context, { ...scene, lines: [], marks: ships });
+      return;
+    }
+    const { segments, planned, burn, approach, target } = rocket.path;
+    const takeoffGroundKm = segments[0]?.groundKm ?? body.radiusKm;
+    const hiders = scene.bodies.map((seen) => (seen.name === body.name ? { ...seen, radiusKm: Math.min(seen.radiusKm, takeoffGroundKm) } : seen));
+    const anchors = new Map([[rocket.state.holder, subtract(rocket.shipFromEyeKm, rocket.state.positionKm)]]);
+    const legAnchors = [];
+    const lines = [];
+    const marks = [...ships];
+    const drawLegs = (legs, plannedLegs) => legs.forEach((segment) => {
+      const index = legAnchors.length;
+      const anchorOf = (name) => anchors.get(name) ?? scene.offsetOf(name);
+      const anchor = segment.met ? add(anchorOf(segment.met.parent), segment.met.offsetKm) : anchorOf(segment.holder);
+      anchors.set(segment.holder, anchor);
+      legAnchors.push(anchor);
+      const rgb = rocketPathColour(index);
+      const holder = bodyNamed(segment.holder);
+      const fromEye = (pointKm) => add(anchor, pointKm);
+      lines.push({ pointsKm: segment.pointsKm.map(fromEye), rgb, planned: plannedLegs });
+      for (const mark of segment.marks) marks.push({ pointKm: fromEye(mark.pointKm), label: pathMarkLabel(holder, groundUnderKm(holder, mark.pointKm), mark, index > 0), rgb });
+      if (segment.met) marks.push({ pointKm: anchor, label: `${holder.name} then`, rgb, hollow: true, side: 'left' });
+      const label = segmentEndLabel(segment);
+      if (label) marks.push({ pointKm: fromEye(segment.finish.positionKm), label, rgb });
+    });
+    drawLegs(segments, false);
+    if (burn) marks.push({ pointKm: add(legAnchors[burn.index], burn.pointKm), label: rocket.plan && rocket.plan.ms > rocket.ms ? `Burn in ${formatWait(rocket.plan.ms - rocket.ms)}` : 'Burn now', rgb: BURN_RGB, hollow: true });
+    drawLegs(planned, true);
+    if (approach && approach.holder !== target) {
+      const anchor = legAnchors[approach.index];
+      const body = bodyNamed(target);
+      const heightKm = approach.apartKm - body.radiusKm;
+      const rgb = rocketPathColour(approach.index);
+      marks.push({ pointKm: add(anchor, approach.pointKm), label: heightKm > 0 ? `Closest to ${nameOfWell(body)}: ${formatRocketDistance(heightKm)}` : `Hits ${nameOfWell(body)}`, rgb });
+      marks.push({ pointKm: add(anchor, approach.targetKm), label: `${body.name} then`, rgb, hollow: true, side: 'left' });
+    }
+    drawRocketPath(context, { ...scene, bodies: hiders, lines, marks });
+  }
+
+  const nameOfWell = (body) => (body.kind === 'star' && body.name === 'Sun' ? 'the Sun' : spokenName(body));
+
+  function formatRocketSpeed(kmS) {
+    if (kmS < 1) return `${Math.round(kmS * 1000).toLocaleString('en')} m/s`;
+    return `${kmS.toFixed(kmS < 100 ? 2 : 0)} km/s`;
+  }
+
+  function formatRocketDistance(km) {
+    if (km < 1) return `${Math.round(km * 1000).toLocaleString('en')} m`;
+    return km < ROCKET_AU_FROM_KM ? `${Math.round(km).toLocaleString('en')} km` : `${(km / KM_PER_AU).toFixed(2)} AU`;
+  }
+
+  function rocketReadout(well, offsetKm) {
+    const name = nameOfWell(well.body);
+    if (rocket.state.landedKm) return `landed on ${name}`;
+    const heading = headingOverGround();
+    const speed = formatRocketSpeed(heading?.speedKmS ?? 0);
+    const motion = heading?.surface ? 'over' : 'around';
+    const { plan } = rocket;
+    const burnNews = !plan ? '' : plan.ms > rocket.ms ? `, burn in ${formatWait(plan.ms - rocket.ms)}` : ', burn now';
+    if (well.body.kind === 'star') return `${speed} around ${name}, ${formatRocketDistance(Math.hypot(...offsetKm))} out${burnNews}`;
+    return `${speed} ${motion} ${name}, ${formatRocketDistance(Math.max(0, Math.hypot(...offsetKm) - groundUnderKm(well.body, offsetKm)))} up${burnNews}`;
+  }
+
+  function openEditor() {
+    if (!rocketAboard()) return;
+    letGo();
+    showBurnPanel(false);
+    setTray(false);
+    editor.open(rocketDesign);
+  }
+
+  function closeEditor() {
+    if (editor.finish()) view.focus();
+  }
+
+  const ROCKET_KEYS = new Map([
+    ['KeyZ', () => stepThrottle(-1)],
+    ['KeyX', () => stepThrottle(1)],
+    ['Space', () => dropStage()],
+    ['KeyV', () => nextRocketView()],
+    ['KeyB', () => toggleBurnPanel()],
+    ['KeyG', () => openEditor()],
+    ['KeyN', () => relaunch()],
+  ]);
+
+  function pressKey(event) {
+    if (BURN_KEYS.has(event.code) && rocket?.plan) {
+      burnKeyStreak = event.repeat ? burnKeyStreak + 1 : 0;
+      nudgeBurn(...BURN_KEYS.get(event.code), burnKeyStreak);
+      return true;
+    }
+    if (!rocketAboard() || !ROCKET_KEYS.has(event.code)) return false;
+    if (event.code === 'Space') event.preventDefault();
+    ROCKET_KEYS.get(event.code)();
+    return true;
+  }
+
+  function idle() {
+    if (rocket) idleEngines();
+  }
+
+  function holdCourse(seconds, thrusting, turned) {
+    if (rocket?.plan && rocketAboard() && host.solarFrame) steerToBurn(seconds, thrusting, turned);
+    else if (rocket?.trail && rocketAboard() && !turned) turnToward(rocket.trail, seconds);
+  }
+
+  function returnInsideWhenIdle() {
+    if (rocket && rocket.view !== 'inside' && !rocketAboard()) backInsideRocket();
+  }
+
+  function fly(bodiesBefore, framedFromSunKm) {
+    const shipFromSunKm = flyRocket(bodiesBefore, framedFromSunKm);
+    rocket.outward = normalize(subtract(shipFromSunKm, bodyNamed(rocket.state.holder).fromSunKm));
+    if (rocket.view === 'inside') showRocketView('chase');
+    return shipFromSunKm;
+  }
+
+  const outsideBasis = () => cameraBasis(rocket.away, rocketCameraPole());
+
+  function followCamera(shipFromSunKm, eyeFromSunKm) {
+    if (!rocket) return;
+    rocket.camera = rocketAboard() ? host.game.camera : null;
+    rocket.shipFromEyeKm = subtract(shipFromSunKm, eyeFromSunKm);
+    rocket.shipFromSunKm = shipFromSunKm;
+    if (rocketOutside()) host.game.basis = outsideBasis();
+  }
+
+  function showInstruments() {
+    const flying = Boolean(rocketAboard() && host.solarFrame);
+    enginesField.hidden = !flying;
+    if (rocket?.plan && !burnPanel.hidden) refreshBurnPanel();
+    if (!flying) return false;
+    $('[data-speed-label]').textContent = 'Rocket';
+    $('[data-speed]').textContent = rocket.readout;
+    enginesReadout.textContent = rocket.engines;
+    if (touchScreen.matches) showSpeedOnDial(rocket.throttle, { slowest: THROTTLE_RANGE[0], top: THROTTLE_RANGE[1], label: `${Math.round(rocket.throttle * 100)}% thrust` });
+    return true;
+  }
+
+  function drawRocketGuides(context, width, height) {
+    if (!host.solarFrame) return;
+    if (rocketOutside() && rocket.view === 'orbit') drawRocketLine(context, width, height);
+    if (rocket?.plan && rocketAboard()) drawBurnMarker(context, width, height);
+    if (rocketOutside() && rocket.view === 'chase') drawHeadingMarkers(context, width, height);
+  }
+
+  function showButtons() {
+    rocketViewButton.hidden = !rocketAboard();
+    stageButton.hidden = !rocketAboard() || !rocket.vehicle || !(stagesLeft(rocket.vehicle) || parachutePacked());
+    buildButton.hidden = !rocketAboard();
+    rocketTurnButton.hidden = !rocketOutside();
+    burnButton.hidden = !rocketAboard();
+    if (burnButton.hidden && !burnPanel.hidden) showBurnPanel(false);
+  }
+
+  rocketViewButton.addEventListener('click', nextRocketView);
+  stageButton.addEventListener('click', dropStage);
+  buildButton.addEventListener('click', openEditor);
+  for (const button of editorPanel.querySelectorAll('[data-editor-done], [data-editor-close]')) button.addEventListener('click', closeEditor);
+  editorPanel.querySelector('[data-editor-relaunch]').addEventListener('click', () => {
+    if (!editor.finish()) return;
+    view.focus();
+    relaunch();
+  });
+  rocketTurnButton.addEventListener('click', () => rocket && setRocketTurning(!rocket.turning));
+  burnButton.addEventListener('click', toggleBurnPanel);
+  $('[data-burn-close]').addEventListener('click', () => showBurnPanel(false));
+  $('[data-burn-delete]').addEventListener('click', () => rocket?.plan && endPlan('Burn plan deleted.'));
+  burnPointButton.addEventListener('click', () => rocket?.plan && setBurnPointing(!rocket.pointing));
+  burnAutopilotButton.addEventListener('click', () => {
+    if (!rocket?.plan) return;
+    const on = !rocket.plan.autopilot;
+    setAutopilot(on, on ? 'Autopilot on: it turns the rocket, slows time and fires the engine for the planned burn.' : 'Autopilot off.');
+  });
+  for (const button of burnPanel.querySelectorAll('[data-burn-apsis]')) button.addEventListener('click', () => rocket?.plan && burnAtApsis(button.dataset.burnApsis));
+  for (const button of burnPanel.querySelectorAll('[data-burn-nudge]')) {
+    const nudge = (streak) => nudgeBurn(button.dataset.burnNudge, Number(button.dataset.sign), streak);
+    let repeating = null;
+    const stop = () => clearTimeout(repeating);
+    button.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      button.setPointerCapture(event.pointerId);
+      let streak = 0;
+      const again = () => {
+        nudge(streak);
+        repeating = setTimeout(again, streak++ ? NUDGE_REPEAT_MS.then : NUDGE_REPEAT_MS.first);
+      };
+      again();
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(type, stop);
+    button.addEventListener('click', (event) => event.detail === 0 && nudge(0));
+  }
+  recallUnlimitedFuel();
+  unlimitedFuelToggle.addEventListener('change', unlimitedFuelChanged);
+
+  return {
+    rocketOn: () => Boolean(rocket),
+    aboard: rocketAboard,
+    outside: rocketOutside,
+    stickTurnsRocket: () => rocketOutside() && rocket.turning,
+    editing: () => !editorPanel.hidden,
+    setRocket,
+    idle,
+    aimRocket,
+    holdCourse,
+    returnInsideWhenIdle,
+    fly,
+    eyeFromSunKm: rocketEyeFromSunKm,
+    followCamera,
+    outsideBasis,
+    inView: rocketInView,
+    showInstruments,
+    drawGuides: drawRocketGuides,
+    showButtons,
+    zoomCamera: zoomRocketCamera,
+    swingCamera: swingRocketCamera,
+    throttleBy: (factor) => setThrottle(rocket.throttle * factor),
+    pressKey,
+    closeEditor,
+    closeBurnPanel: () => showBurnPanel(false),
+  };
+}

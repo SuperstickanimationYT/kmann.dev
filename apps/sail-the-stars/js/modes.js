@@ -22,6 +22,7 @@ export const MODES = {
     glideWarp: false,
     dragSteersShip: false,
     picking: false,
+    rocket: false,
     greeting: () => null,
   },
   practice: {
@@ -41,6 +42,7 @@ export const MODES = {
     glideWarp: false,
     dragSteersShip: false,
     picking: false,
+    rocket: false,
     greeting: (labelsOn) =>
       labelsOn ? 'Practice: labels on. Tap or click any star to identify it.' : 'Practice: labels hidden. Tap or click a star to check whether it is the Sun.',
   },
@@ -61,7 +63,28 @@ export const MODES = {
     glideWarp: true,
     dragSteersShip: true,
     picking: true,
+    rocket: false,
     greeting: () => 'Explore: no goal, no fuel limit. Thrusters go from 1 m/s to a million ly/s. Tap or click anything in view, or type a name under Select, then press Warp to fly there.',
+  },
+  spaceAgency: {
+    scored: false,
+    labels: false,
+    selecting: true,
+    longExposure: true,
+    clockLabel: 'Space Agency',
+    sunButton: 'Face the Sun',
+    sunIcon: 'sun',
+    sunHint: 'Turn to look at the Sun',
+    restartButton: 'Random start',
+    topSpeed: EXPLORE_TOP_SPEED,
+    slowestSpeed: EXPLORE_SLOWEST_SPEED,
+    solarSystem: true,
+    cockpit: false,
+    glideWarp: true,
+    dragSteersShip: true,
+    picking: true,
+    rocket: true,
+    greeting: () => null,
   },
 };
 
@@ -77,6 +100,7 @@ export const MENU_SCENE = {
   glideWarp: false,
   dragSteersShip: false,
   picking: false,
+  rocket: false,
   greeting: () => null,
 };
 
