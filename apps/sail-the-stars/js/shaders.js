@@ -1133,6 +1133,23 @@ vec3 blueshifted(vec3 bands, float shift) {
 export const GROUND_DETAIL_PERIOD_CELLS = 8;
 export const GROUND_DETAIL_SLOPE_RANGE = 2;
 
+function turnAbout(axis, radians) {
+  const length = Math.hypot(...axis);
+  const [x, y, z] = axis.map((value) => value / length);
+  const c = Math.cos(radians);
+  const s = Math.sin(radians);
+  const t = 1 - c;
+  return [
+    t * x * x + c, t * x * y + s * z, t * x * z - s * y,
+    t * x * y - s * z, t * y * y + c, t * y * z + s * x,
+    t * x * z + s * y, t * y * z - s * x, t * z * z + c,
+  ];
+}
+
+const GRAIN_LATTICE_TURNS = [turnAbout([1, 2, 3], 1.1), turnAbout([3, -1, 2], 2.3), turnAbout([-2, 3, 1], 0.7)]
+  .map((turn) => `mat3(${turn.map((value) => value.toFixed(6)).join(', ')})`)
+  .join(', ');
+
 const EYE_SHARED = `
 precision highp float;
 precision highp int;
@@ -3176,7 +3193,10 @@ const float SKY_VEIL_GAIN = 2.5;
 const float CLEAR_SKY_LIGHT = 0.3;
 const float OVERCAST_SKY_LIGHT = 0.9;
 const float OVERCAST_VEIL_GAIN = 2.0;
-const float GROUND_GRAIN = 0.25;
+const float GROUND_GRAIN = 0.35;
+const int GRAIN_COARSEST_OCTAVE = 7;
+const int GRAIN_FINEST_OCTAVE = 12;
+const float GRAIN_PERSISTENCE = 0.75;
 const int GROUND_OCTAVES = ${GROUND_OCTAVES};
 
 ivec3 octaveCells(int octave) {
@@ -3194,6 +3214,27 @@ vec4 groundDetail(int octave, vec3 offset, float cell, int seed) {
 
 float octaveFade(float cell, float footprint) {
   return clamp(log2(cell / footprint) - 1.0, 0.0, 1.0);
+}
+
+const mat3 GRAIN_LATTICE_TURNS[3] = mat3[3](${GRAIN_LATTICE_TURNS});
+
+float valueOnTurnedLattice(mat3 turn, int octave, vec3 offset, float cell, int seed) {
+  vec3 anchorCells = mod(turn * vec3(octaveCells(octave)), ${GROUND_DETAIL_PERIOD_CELLS}.0);
+  vec3 shifted = anchorCells + turn * offset / cell + fract(float(seed + 1) * vec3(0.618034, 0.414214, 0.732051)) * ${GROUND_DETAIL_PERIOD_CELLS}.0;
+  return textureLod(uGroundDetail, fract(shifted / ${GROUND_DETAIL_PERIOD_CELLS}.0), 0.0).a;
+}
+
+float grainAt(vec3 offset, float footprint) {
+  float total = 0.0;
+  float weight = 1.0;
+  float weightSquares = 0.0;
+  for (int octave = GRAIN_COARSEST_OCTAVE; octave <= GRAIN_FINEST_OCTAVE; octave++) {
+    float cell = ANCHOR_METRES / float(2 << octave);
+    total += weight * octaveFade(cell, footprint) * (valueOnTurnedLattice(GRAIN_LATTICE_TURNS[octave % 3], octave, offset, cell, 900 + octave) - 0.5);
+    weightSquares += weight * weight;
+    weight *= GRAIN_PERSISTENCE;
+  }
+  return total / sqrt(weightSquares);
 }
 
 vec3 onGroundSphere(vec3 offset) {
@@ -3776,11 +3817,7 @@ vec3 shadeGround(vec3 up, vec3 offset, vec3 normal, bool water, float t, float f
   else if (!water) albedo *= (1.0 + freshCraterLight(offset, footprint)) * (1.0 + mottleSeenFromAfar(up, footprint));
   vec3 seaAlbedo = invented ? INVENTED_OCEAN : OCEAN_ALBEDO;
   if (freshWater.x >= 0.0) seaAlbedo = mix(seaAlbedo, freshWater, smoothstep(0.0, RIVER_MEETS_SEA_METRES, riverLevel));
-  float fineCell = ANCHOR_METRES / float(2 << 12);
-  float coarseCell = ANCHOR_METRES / float(2 << 7);
-  float grain = octaveFade(fineCell, footprint) * (groundDetail(12, offset, fineCell, 900).w - 0.5)
-    + octaveFade(coarseCell, footprint) * (groundDetail(7, offset, coarseCell, 901).w - 0.5);
-  albedo *= 1.0 + GROUND_GRAIN * grain;
+  albedo *= 1.0 + GROUND_GRAIN * grainAt(offset, footprint);
   albedo = mix(albedo, vec3(dot(albedo, vec3(0.3, 0.5, 0.2))), surfaceTint.a) * surfaceTint.rgb;
   vec3 sunlight = sunlightThroughAir(sun, up) * uSunVisible;
   float sunHeight = dot(sun, up);
