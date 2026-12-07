@@ -1,6 +1,6 @@
 const TIP_EDGE_PX = 8;
 const TIP_LIFT_PX = 14;
-const BUTTONS = 'button:not([data-tray])';
+const BUTTONS = 'button:not([data-tray], [data-recent] button)';
 
 export function nameButton(button, name, icon) {
   const label = button.querySelector('.fh-name');

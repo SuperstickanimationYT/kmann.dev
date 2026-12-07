@@ -291,6 +291,7 @@ function addStarsOfGalaxies(collector, galaxies, camera, reach, bin, binIndex) {
 }
 
 const driftingNow = (present, velocity) => driftingInPlace(present, velocity, 0, starYears());
+export const revivedStar = (saved) => (saved.kind === KIND.galaxy ? { ...saved, placeAt: driftingNow } : saved);
 
 export function galaxyStarSeenAt(seen, absolute, galaxies) {
   const binIndex = nearestBinIndex(absolute);

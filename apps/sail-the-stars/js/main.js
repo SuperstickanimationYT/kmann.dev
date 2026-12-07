@@ -6,6 +6,7 @@ import { bodyDestination, craftDestination, craftNow, galaxyDestination, isSpecu
 import { GALAXIES, placeGalaxies } from './galaxies.js';
 import { AU_PER_LY, buildArmMap, DEGREES, equatorialToFrame, LY_PER_PC, positionSeenAt, setStarYears, starYears, SUN_POSITION } from './milky-way.js';
 import { describePick } from './picking.js';
+import { recentSelections, rememberSelection } from './recent-selections.js';
 import { pickMenuScene, turnedApart } from './menu-scene.js';
 import { DEFAULT_MODE, MENU_SCENE, MODES, modeFromName } from './modes.js';
 import { plumeClock } from './enceladus-plumes.js';
@@ -45,7 +46,7 @@ import { drainageOf } from './river-ribbons.js';
 import { riversNear } from './rivers.js';
 import { cockpitUniforms, OVERSHOOT_LY, SHIP, throughWindow, viewBasis } from './ship.js';
 import { createStarGatherer } from './star-gatherer.js';
-import { fieldStarSeenAt, galaxyStarSeenAt, gatherStars, KIND, loadNearbyStars, PHOTO_DEPTH_MAGNITUDES, placeNebulae, STAR_DISTANCE, STAR_FLOATS, starOffsetAt, starsOfBoth, starsWithin, SUN_ABSOLUTE } from './stars.js';
+import { fieldStarSeenAt, galaxyStarSeenAt, gatherStars, KIND, loadNearbyStars, PHOTO_DEPTH_MAGNITUDES, placeNebulae, revivedStar, STAR_DISTANCE, STAR_FLOATS, starOffsetAt, starsOfBoth, starsWithin, SUN_ABSOLUTE } from './stars.js';
 import { add, cross, dot, normalize, orthonormal, rotateAbout, rotateBasis, scale, subtract } from './vectors.js';
 import { otherEnd, spokenHost, throughThroat, travel } from './wormholes.js';
 import { createSpaceAgency } from './space-agency.js';
@@ -1091,9 +1092,13 @@ function selectNamed(name) {
     showStatus(`Nowhere called "${name}" on the list.`);
     return false;
   }
-  selection = pickFor(destination);
-  selectionShownAt = -Infinity;
+  choose(pickFor(destination));
   return true;
+}
+
+function choose(pick) {
+  selection = pick;
+  selectionShownAt = -Infinity;
 }
 
 const shortDate = (ms) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -2049,7 +2054,12 @@ function clickedStarPick(star) {
   const position = add(game.camera, star.offset);
   const found = starFrom({ ...star, position });
   if (found) return hostPick(systemAround(found).name);
-  return { ...star, locate: placedAt(position), destination: plainStarDestination({ name: 'an unnamed star', position }) };
+  return unnamedStarPick({ position, kind: star.kind, name: star.name, absolute: star.absolute, colour: star.colour, home: star.key?.home });
+}
+
+function unnamedStarPick(unnamed) {
+  const { position, kind, name, absolute, colour, home } = unnamed;
+  return { kind, name, absolute, colour, key: home && { home }, unnamed, locate: placedAt(position), destination: plainStarDestination({ name: 'an unnamed star', position }) };
 }
 
 function planetStandingInFor(body, pixelsPerKm) {
@@ -2098,8 +2108,7 @@ function pickableAt([x, y], reachPx) {
 }
 
 function selectInView(clientX, clientY, reachPx) {
-  selection = pickableAt(stagePoint(clientX, clientY), reachPx);
-  selectionShownAt = -Infinity;
+  choose(pickableAt(stagePoint(clientX, clientY), reachPx));
   if (!selection) clearSelection();
 }
 
@@ -2109,12 +2118,71 @@ function clearSelection() {
   clearGuides();
 }
 
+const recentButton = $('[data-recent-open]');
+const recentPanel = $('[data-recent]');
+const recentList = $('[data-recent-list]');
+let remembered = null;
+
+const plainData = (value) => JSON.parse(JSON.stringify(value));
+
+function hostStarOf({ subject }) {
+  const host = subject.body?.host ?? subject.star?.host;
+  return host && plainData(systemNamed(host).catalogueStar);
+}
+
+const recipeFor = (pick) => (pick.unnamed ? { unnamed: pick.unnamed } : { name: pick.destination.name, star: hostStarOf(pick.destination) });
+
+function rememberPick(pick, { title, kind }) {
+  remembered = pick;
+  const recipe = recipeFor(pick);
+  rememberSelection({ id: recipe.unnamed ? recipe.unnamed.position.join() : recipe.name, title, kind, recipe });
+  recentButton.disabled = false;
+}
+
+function pickFromRecipe({ name, star, unnamed }) {
+  if (unnamed) return unnamedStarPick(unnamed);
+  if (star) systemAround(revivedStar(star));
+  const destination = destinationNamed(name);
+  return destination && pickFor(destination);
+}
+
+function setRecentOpen(open) {
+  recentPanel.hidden = !open;
+  recentButton.setAttribute('aria-expanded', String(open));
+}
+
+function recentEntry(entry) {
+  const button = Object.assign(document.createElement('button'), { type: 'button' });
+  button.append(Object.assign(document.createElement('strong'), { textContent: entry.title }), Object.assign(document.createElement('span'), { textContent: entry.kind }));
+  button.addEventListener('click', () => selectRecent(entry));
+  const item = document.createElement('li');
+  item.append(button);
+  return item;
+}
+
+function toggleRecent() {
+  const opening = recentPanel.hidden;
+  if (opening) recentList.replaceChildren(...recentSelections().map(recentEntry));
+  setRecentOpen(opening);
+}
+
+function selectRecent({ title, recipe }) {
+  setRecentOpen(false);
+  let pick = null;
+  try {
+    pick = pickFromRecipe(recipe);
+  } catch {}
+  if (pick) choose(pick);
+  else showStatus(`Could not find ${title} again.`);
+}
+
 function togglePickDetails({ currentTarget }) {
   currentTarget.setAttribute('aria-expanded', currentTarget.getAttribute('aria-expanded') !== 'true');
 }
 
 function showSelectionFacts() {
   const { title, kind, facts, note } = describePick(selection);
+  if (selection !== remembered) rememberPick(selection, { title, kind });
   $('[data-pick-title]').textContent = title;
   $('[data-pick-kind]').textContent = kind;
   $('[data-pick-facts]').replaceChildren(
@@ -2506,6 +2574,8 @@ selectInput.addEventListener('input', (event) => {
   if (choseFromList && destinationNamed(selectInput.value)) selectNamed(selectInput.value);
 });
 $('[data-warp-selection]').addEventListener('click', warpToSelection);
+recentButton.disabled = !recentSelections().length;
+recentButton.addEventListener('click', toggleRecent);
 $('[data-pick-warp]').addEventListener('click', warpToSelection);
 missionStartButton.addEventListener('click', timewarpToMissionStart);
 labelsToggle.addEventListener('change', () => setLabels(labelsToggle.checked));
