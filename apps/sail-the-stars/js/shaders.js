@@ -1194,10 +1194,22 @@ uniform float uSunSeen;
 uniform float uCoronaShown;
 uniform float uBodyReach[${MAX_BODIES}];
 uniform vec3 uBodyNorth[${MAX_BODIES}];
-uniform vec3 uBodyFigure[${MAX_BODIES}];
+uniform vec4 uBodyFigure[${MAX_BODIES}];
 uniform vec4 uBodyNarrowing[${MAX_BODIES}];
 float flatteningOf(int i) { return uBodyFigure[i].x; }
 vec2 heightSpanOf(int i) { return uBodyFigure[i].yz; }
+bool lunarLambertOf(int i) { return uBodyFigure[i].w > 0.0; }
+
+const vec3 MCEWEN_LIMB_TERMS_PER_DEGREE = vec3(-0.019, 0.000242, -0.00000146);
+
+float reflectedTowardViewer(int i, vec3 normal, vec3 sun, vec3 viewer) {
+  float towardSun = max(dot(normal, sun), 0.0);
+  if (!lunarLambertOf(i)) return towardSun;
+  float phase = degrees(acos(clamp(dot(sun, viewer), -1.0, 1.0)));
+  float seeligerShare = clamp(1.0 + phase * (MCEWEN_LIMB_TERMS_PER_DEGREE.x + phase * (MCEWEN_LIMB_TERMS_PER_DEGREE.y + phase * MCEWEN_LIMB_TERMS_PER_DEGREE.z)), 0.0, 1.0);
+  float towardViewer = max(dot(normal, viewer), 0.0);
+  return mix(towardSun, 2.0 * towardSun / max(towardSun + towardViewer, 1e-4), seeligerShare);
+}
 uniform vec3 uBodyMeridian[${MAX_BODIES}];
 uniform vec4 uBodyLook[${MAX_BODIES}];
 uniform vec4 uBodyMap[${MAX_BODIES}];
@@ -2602,7 +2614,7 @@ vec3 shadeBody(int i, vec3 direction, float hit, float radius) {
 #endif
   float daylight = look.w == BODY_HAZY ? smoothstep(-HAZE_TWILIGHT, HAZE_TWILIGHT, dot(normal, sun)) : smoothstep(-0.02, 0.05, dot(normal, sun));
   float sunHeight = max(dot(normal, sun), 0.0);
-  float lighting = max(dot(shaded, sun), 0.0);
+  float lighting = reflectedTowardViewer(i, shaded, sun, -direction);
   if (look.w == BODY_CLOUDED || look.w == BODY_HAZY) lighting = mix(lighting, 2.0 * sunHeight / (sunHeight + mu + 1e-4), CLOUD_DECK_FLATNESS);
   vec3 lit = albedo * lighting * daylight;
   float cloudsOver = 0.0;
@@ -3783,7 +3795,7 @@ vec3 shadeGround(vec3 up, vec3 offset, vec3 normal, bool water, float t, float f
     vec3 skyInWater = groundSky(normalize(reflect(ray, normal) + normal * 0.02), sun, up);
     lit = seaAlbedo * (max(sunHeight, 0.0) * sunlight * shadow + ambient) * (1.0 - fresnel) + skyInWater * fresnel + sunlight * shadow * OCEAN_GLINT * pow(max(dot(normal, halfway), 0.0), OCEAN_SHININESS);
   } else {
-    lit = albedo * (max(dot(normal, sun), 0.0) * sunlight * shadow + ambient);
+    lit = albedo * (reflectedTowardViewer(uGround, normal, sun, -ray) * sunlight * shadow + ambient);
   }
   vec3 ownTint = ownSunTint(uGround);
   lit = lit * ownTint + (water ? seaAlbedo : albedo) * otherSunsOnGround(normal, up);
