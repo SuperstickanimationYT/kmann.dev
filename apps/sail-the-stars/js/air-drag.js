@@ -36,7 +36,7 @@ export const insideAir = (air, positionKm) => Boolean(air) && Math.hypot(...posi
 
 const scaleHeightsDown = (air, positionKm) => Math.min(DEEPEST_SCALE_HEIGHTS, (air.radiusKm - Math.hypot(...positionKm)) / air.scaleKm);
 
-const densityAt = (air, positionKm) => air.kgPerM3 * Math.exp(scaleHeightsDown(air, positionKm));
+export const densityAt = (air, positionKm) => air.kgPerM3 * Math.exp(scaleHeightsDown(air, positionKm));
 
 export const seaLevelsOfPressure = (air, positionKm) => (air ? (air.surfaceKPa * Math.exp(scaleHeightsDown(air, positionKm))) / SEA_LEVEL_KPA : 0);
 

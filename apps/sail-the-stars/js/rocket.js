@@ -201,6 +201,7 @@ export function flown(state, { wells, before, now, fromMs, toMs, pushKmS2, place
     if (inAir) current = dragged(current, air, drag.craft, seconds / 2);
     current = push ? kicked(coastFor(kicked(current, push, seconds), holder.gm, seconds * direction), push, seconds) : coastFor(current, holder.gm, seconds * direction);
     if (inAir) current = dragged(current, air, drag.craft, seconds / 2);
+    if (inAir) drag.throughAir?.(current, air, seconds);
     ms += seconds * 1000 * direction;
     const distance = Math.hypot(...current.positionKm);
     if (distance < GROUND_WATCH_SHARE * holder.body.radiusKm && fallingIn(current) && distance < groundKm(holder.body, current.positionKm)) return { state: current, ms, landed: true };

@@ -221,5 +221,11 @@ export function shapeOf(vehicle) {
     sideColumns.set(key, Math.max(sideColumns.get(key) ?? 0, entry.copies * Math.PI * ((right - left) / 2) ** 2));
   }
   const endAreaM2 = Math.PI * coreRadiusM ** 2 + [...sideColumns.values()].reduce((sum, area) => sum + area, 0);
-  return { kg: massKg(vehicle), endAreaM2, sideAreaM2: lengthM * 2 * outerM, lengthM };
+  return { kg: massKg(vehicle), endAreaM2, sideAreaM2: lengthM * 2 * outerM, lengthM, coreRadiusM, shieldedEnds: shieldedEnds(rects) };
+}
+
+function shieldedEnds(rects) {
+  const core = rects.filter(({ entry }) => entry.copies === 1);
+  const shieldAt = (end) => core.reduce((outer, rect) => (end === 'tail' ? rect.bottom < outer.bottom : rect.top > outer.top) ? rect : outer).entry.type === 'heatShield';
+  return core.length ? ['tail', 'nose'].filter(shieldAt) : [];
 }

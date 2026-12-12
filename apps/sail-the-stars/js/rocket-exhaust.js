@@ -106,7 +106,7 @@ void main() {
   gl_PointSize = clamp(sizeMetres / max(seen.z, 0.01) / uPixelAngle, 1.5, 96.0);
 }`;
 
-const EXHAUST_FRAGMENT = `#version 300 es
+export const GLOWING_POINTS_FRAGMENT = `#version 300 es
 precision highp float;
 in vec3 vColour;
 in float vSeenZ;
@@ -149,7 +149,7 @@ export function createExhaustView(gl, emptyVao) {
   let program = null;
 
   function draw(exhaust, { toCamera, offset, planes, view, groundOn, depthUnit }) {
-    program ??= createProgram(gl, EXHAUST_VERTEX, EXHAUST_FRAGMENT);
+    program ??= createProgram(gl, EXHAUST_VERTEX, GLOWING_POINTS_FRAGMENT);
     gl.useProgram(program.program);
     gl.uniformMatrix3fv(program.uniforms.uToCamera, false, toCamera);
     setUniforms(gl, program, {
