@@ -107,7 +107,7 @@ export function createSpaceAgency(host) {
   const unlimitedFuelField = $('[data-unlimited-fuel-field]');
   const unlimitedFuelToggle = $('[data-unlimited-fuel]');
   let rocketDesign = recallDesign();
-  const editor = createRocketEditor(editorPanel, { onDone: useDesign });
+  const editor = createRocketEditor(editorPanel);
 
   function recallDesign() {
     try {
@@ -117,15 +117,11 @@ export function createSpaceAgency(host) {
     }
   }
 
-  function useDesign(design) {
+  function keepDesign(design) {
     rocketDesign = design;
     try {
       localStorage.setItem(ROCKET_DESIGN_STORAGE_KEY, JSON.stringify(design));
     } catch {}
-    if (!rocket?.vehicle) return;
-    rebuildRocket(design);
-    rocket.warnedDry = false;
-    showStatus('New rocket built, tanks full.');
   }
 
   function recallUnlimitedFuel() {
@@ -148,7 +144,7 @@ export function createSpaceAgency(host) {
 
   function setRocket(on) {
     if (rocket && rocket.view !== 'inside') backInsideRocket();
-    editorPanel.hidden = true;
+    editor.leave();
     rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], parachutes: [], hasLegs: false, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), warnedHeat: false, trail: null, launch: null, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, readout: '', engines: '', path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, turning: false, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null } : null;
     showBurnPanel(false);
     unlimitedFuelField.hidden = !on;
@@ -418,7 +414,7 @@ export function createSpaceAgency(host) {
     return shielded ? `, heat shield taking ${formatHeating(wPerM2)}` : `, skin ${formatCelsius(skinK)}`;
   }
 
-  function relaunch() {
+  function relaunch(news = 'Relaunched: the whole rocket again, tanks full, back where it started.') {
     if (!rocketAboard() || !rocket.launch) return;
     if (rocket.plan) endPlan();
     idleEngines();
@@ -432,7 +428,7 @@ export function createSpaceAgency(host) {
       faceDirection(fromBodyLocal(bodyNamed(holder), landedKm), bodyNamed(holder).north);
       setRotatingWith(holder);
     }
-    showStatus('Relaunched: the whole rocket again, tanks full, back where it started.');
+    showStatus(news);
   }
 
   function offsetOf(state) {
@@ -1051,7 +1047,16 @@ export function createSpaceAgency(host) {
   }
 
   function closeEditor() {
-    if (editor.finish()) view.focus();
+    editor.leave();
+    view.focus();
+  }
+
+  function launchFromEditor() {
+    const design = editor.launch();
+    if (!design) return;
+    keepDesign(design);
+    view.focus();
+    relaunch('New rocket rolled out where this flight started, tanks full.');
   }
 
   const STAGING_KEYS = new Set(['Enter', 'NumpadEnter']);
@@ -1145,12 +1150,8 @@ export function createSpaceAgency(host) {
   rocketViewButton.addEventListener('click', nextRocketView);
   stageButton.addEventListener('click', fireNextStage);
   buildButton.addEventListener('click', openEditor);
-  for (const button of editorPanel.querySelectorAll('[data-editor-done], [data-editor-close]')) button.addEventListener('click', closeEditor);
-  editorPanel.querySelector('[data-editor-relaunch]').addEventListener('click', () => {
-    if (!editor.finish()) return;
-    view.focus();
-    relaunch();
-  });
+  editorPanel.querySelector('[data-editor-back]').addEventListener('click', closeEditor);
+  editorPanel.querySelector('[data-editor-launch]').addEventListener('click', launchFromEditor);
   rocketTurnButton.addEventListener('click', () => rocket && setRocketTurning(!rocket.turning));
   burnButton.addEventListener('click', toggleBurnPanel);
   $('[data-burn-close]').addEventListener('click', () => showBurnPanel(false));
