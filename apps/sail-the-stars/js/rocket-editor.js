@@ -1,5 +1,5 @@
 import { paintPart, partBox } from './part-art.js';
-import { assemble, DEFAULT_DESIGN, PARTS, rectOf, rounded, settled, STANDARD_GRAVITY, stageSummaries, SYMMETRIES, touching } from './rocket-stages.js';
+import { activatedByStaging, assemble, DEFAULT_DESIGN, PARTS, rectOf, rounded, settled, STANDARD_GRAVITY, stageSummaries, SYMMETRIES, touching } from './rocket-stages.js';
 
 const PART_NAMES = {
   capsule: 'Capsule',
@@ -119,6 +119,8 @@ function symmetryIcon(copies) {
 
 const formatKmS = (metresPerSecond) => `${(metresPerSecond / 1000).toFixed(2)} km/s`;
 const formatTonnes = (kg) => `${(kg / 1000).toFixed(kg < 10000 ? 1 : 0)} t`;
+const describeBurn = (stage, thrustN) => (stage.deltaVMS ? `${formatKmS(stage.deltaVMS)}, ${Math.round(stage.burnSeconds)} s, thrust ${(thrustN / (stage.startKg * STANDARD_GRAVITY)).toFixed(2)} × weight` : 'no engine fires');
+const partLabel = ({ type, copies }) => `${PART_NAMES[type]}${copies > 1 ? ` ×${copies}` : ''}`;
 
 export function createRocketEditor(panel, { onDone }) {
   const grid = panel.querySelector('[data-editor-grid]');
@@ -132,6 +134,7 @@ export function createRocketEditor(panel, { onDone }) {
   const warnings = panel.querySelector('[data-editor-warnings]');
   const removeButton = panel.querySelector('[data-editor-remove]');
   let design = { parts: [] };
+  let staging = [];
   let symmetry = 2;
   let chosen = null;
   let drag = null;
@@ -280,6 +283,86 @@ export function createRocketEditor(panel, { onDone }) {
     drawCopyLabels(context, shown);
   }
 
+  const stagingAsIndices = () => staging.map((group) => group.map((part) => design.parts.indexOf(part)));
+
+  function autoStaging() {
+    return assemble({ parts: design.parts }).stages.map((group) => group.map((id) => design.parts[id]));
+  }
+
+  function tidyStaging() {
+    const placed = new Set();
+    const keeps = (part) => design.parts.includes(part) && activatedByStaging(part.type) && !placed.has(part) && placed.add(part);
+    staging = staging.map((group) => group.filter(keeps)).filter((group) => group.length);
+    const unplaced = design.parts.filter((part) => activatedByStaging(part.type) && !placed.has(part));
+    const separators = unplaced.filter(({ type }) => PARTS[type].separates);
+    const parachutes = unplaced.filter(({ type }) => type === 'parachute');
+    if (separators.length) staging.unshift(separators);
+    if (!parachutes.length) return;
+    if (staging.at(-1)?.some(({ type }) => type === 'parachute')) staging.at(-1).push(...parachutes);
+    else staging.push(parachutes);
+  }
+
+  function restage(next) {
+    staging = next;
+    tidyStaging();
+    changed = true;
+    update();
+  }
+
+  function moveInStaging(part, step) {
+    const from = staging.findIndex((group) => group.includes(part));
+    const rest = staging[from].filter((other) => other !== part);
+    const next = staging.map((group) => [...group]);
+    if (rest.length) {
+      next[from] = rest;
+      next.splice(step < 0 ? from : from + 1, 0, [part]);
+    } else {
+      next.splice(from, 1);
+      next[step < 0 ? from - 1 : from].push(part);
+    }
+    restage(next);
+  }
+
+  function stagingButton(label, text, disabled, onClick) {
+    const button = Object.assign(document.createElement('button'), { type: 'button', textContent: text, disabled });
+    button.setAttribute('aria-label', label);
+    button.addEventListener('click', onClick);
+    return button;
+  }
+
+  function stagingChip(part, k) {
+    const alone = staging[k].length === 1;
+    const chip = document.createElement('span');
+    chip.className = 'fh-editor-chip';
+    chip.classList.toggle('fh-editor-chip-chosen', part === chosen);
+    const name = partLabel(part);
+    const choose = stagingButton(`Show the ${name} on the blueprint`, name, false, () => {
+      chosen = part;
+      update();
+    });
+    chip.append(
+      stagingButton(`Fire the ${name} earlier`, '▲', alone && k === 0, () => moveInStaging(part, -1)),
+      choose,
+      stagingButton(`Fire the ${name} later`, '▼', alone && k === staging.length - 1, () => moveInStaging(part, 1)),
+    );
+    return chip;
+  }
+
+  function describeStaging(summaries) {
+    const launch = summaries.find(({ afterGroup }) => afterGroup === null);
+    stagesList.append(Object.assign(document.createElement('li'), { className: 'fh-editor-launch', textContent: `Launch: ${describeBurn(launch, launch.seaLevelThrustN)}` }));
+    staging.forEach((group, k) => {
+      const item = document.createElement('li');
+      const chips = document.createElement('div');
+      chips.className = 'fh-editor-chips';
+      chips.append(...group.map((part) => stagingChip(part, k)));
+      const burn = summaries.find(({ afterGroup }) => afterGroup === k);
+      item.append(Object.assign(document.createElement('span'), { className: 'fh-editor-stage-name', textContent: `Stage ${k + 1}` }), chips);
+      if (burn) item.append(Object.assign(document.createElement('span'), { textContent: `then ${describeBurn(burn, burn.vacuumThrustN)}` }));
+      stagesList.append(item);
+    });
+  }
+
   function describe() {
     stagesList.replaceChildren();
     warnings.replaceChildren();
@@ -289,15 +372,10 @@ export function createRocketEditor(panel, { onDone }) {
       total.textContent = 'Drag parts onto the grid, or click one to stack it on top.';
       return;
     }
-    const vehicle = assemble(design);
+    const vehicle = assemble({ parts: design.parts, stages: stagingAsIndices() });
     loose = new Set(design.parts.filter((_, id) => !vehicle.attached.has(id)));
     const stages = stageSummaries(vehicle);
-    stages.forEach((stage, k) => {
-      const thrustN = k ? stage.vacuumThrustN : stage.seaLevelThrustN;
-      const item = document.createElement('li');
-      item.textContent = stage.deltaVMS ? `${formatKmS(stage.deltaVMS)}, ${Math.round(stage.burnSeconds)} s, thrust ${(thrustN / (stage.startKg * STANDARD_GRAVITY)).toFixed(2)} × weight` : 'No engine';
-      stagesList.append(item);
-    });
+    describeStaging(stages);
     const deltaVMS = stages.reduce((sum, { deltaVMS: part }) => sum + part, 0);
     const heights = design.parts.map(rectOf);
     total.textContent = `${formatKmS(deltaVMS)} in vacuum, ${formatTonnes(stages[0].startKg)}, ${Math.round(Math.max(...heights.map(({ top }) => top)) - Math.min(...heights.map(({ bottom }) => bottom)))} m tall.`;
@@ -312,8 +390,10 @@ export function createRocketEditor(panel, { onDone }) {
     draw();
   }
 
-  function commit(next) {
+  function commit(next, replaced = new Map()) {
     design = next;
+    staging = staging.map((group) => group.map((part) => replaced.get(part) ?? part));
+    tidyStaging();
     changed = true;
     update();
   }
@@ -358,7 +438,7 @@ export function createRocketEditor(panel, { onDone }) {
     }
     if (place && !place.problem) {
       chosen = place.placed;
-      commit({ parts: [...others, place.placed] });
+      commit({ parts: [...others, place.placed] }, new Map(from ? [[from, place.placed]] : []));
     } else if (from && !place && event.type === 'pointerup') {
       chosen = null;
       note.textContent = `${PART_NAMES[from.type]} removed.`;
@@ -542,7 +622,7 @@ export function createRocketEditor(panel, { onDone }) {
     note.textContent = problem ?? '';
     if (problem) return;
     chosen = regrouped.get(chosen);
-    commit({ parts: design.parts.map((part) => regrouped.get(part) ?? part) });
+    commit({ parts: design.parts.map((part) => regrouped.get(part) ?? part) }, regrouped);
   }
 
   function sideGroup(start) {
@@ -564,21 +644,33 @@ export function createRocketEditor(panel, { onDone }) {
   removeButton.addEventListener('click', removeChosen);
   panel.querySelector('[data-editor-default]').addEventListener('click', () => replace(DEFAULT_DESIGN));
   panel.querySelector('[data-editor-clear]').addEventListener('click', () => replace({ parts: [] }));
+  panel.querySelector('[data-editor-auto-stage]').addEventListener('click', () => {
+    note.textContent = 'Stages set automatically: separators deepest first, then the parachutes.';
+    restage(autoStaging());
+  });
   panel.addEventListener('keydown', (event) => (event.key === 'Delete' || event.key === 'Backspace') && removeChosen());
   grid.addEventListener('contextmenu', (event) => event.preventDefault());
   new ResizeObserver(draw).observe(grid);
+
+  function useDesign(next) {
+    design = { parts: next.parts.map((part) => ({ ...part })) };
+    staging = next.stages ? next.stages.map((group) => group.map((index) => design.parts[index])) : autoStaging();
+    tidyStaging();
+  }
 
   function replace(next) {
     chosen = null;
     framing = null;
     note.textContent = '';
-    commit({ parts: next.parts.map((part) => ({ ...part })) });
+    useDesign(next);
+    changed = true;
+    update();
   }
 
   return {
     open(current) {
       panel.hidden = false;
-      design = { parts: current.parts.map((part) => ({ ...part })) };
+      useDesign(current);
       changed = false;
       chosen = null;
       framing = null;
@@ -597,7 +689,7 @@ export function createRocketEditor(panel, { onDone }) {
       pan = null;
       pinch = null;
       pointersOnGrid.clear();
-      if (changed) onDone(settled(design));
+      if (changed) onDone(settled({ parts: design.parts, stages: stagingAsIndices() }));
       return true;
     },
   };
