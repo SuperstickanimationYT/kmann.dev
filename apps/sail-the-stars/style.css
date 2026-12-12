@@ -1138,6 +1138,10 @@ body.fh-building .studio-stage {
   border-radius: 10px;
 }
 
+.fh-panel fieldset[hidden] {
+  display: none;
+}
+
 .fh-panel legend {
   padding: 0 6px;
   font-size: 13px;
@@ -1265,26 +1269,20 @@ body.fh-building .studio-stage {
 }
 
 .fh-brief,
-.fh-note,
-.fh-about {
+.fh-note {
   margin: 0;
   font-size: 13px;
   line-height: 1.5;
   color: var(--text-dim);
 }
 
-.fh-more-note summary {
-  cursor: pointer;
-  color: var(--link);
-}
-
-.fh-more-note p {
-  margin: 8px 0 0;
-}
-
 .fh-brief {
   font-size: 14px;
   color: var(--text);
+}
+
+.fh-brief a {
+  color: var(--link);
 }
 
 .fh-keys {
