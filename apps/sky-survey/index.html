@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sky Survey &mdash; kmann314</title>
+<meta name="description" content="Stand at the centre of the celestial sphere and pan around a sky survey stitched from my own astrophotos, laid over 78,000 Hipparcos stars.">
+<link rel="icon" href="../../assets/img/mark.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="../../assets/css/site.css">
+<link rel="stylesheet" href="../../assets/css/studio.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="app-page studio">
+
+<header class="studio-bar">
+  <a class="mark" href="../../" aria-label="All projects">
+    <img src="../../assets/img/mark.svg" alt="">
+  </a>
+  <h1 class="studio-title">Sky Survey</h1>
+  <span class="wip-tag" title="This app is unfinished. Expect bugs and missing parts.">Work in progress</span>
+</header>
+
+<main class="studio-stage">
+  <canvas data-sky></canvas>
+  <canvas class="sv-labels" data-labels></canvas>
+  <div class="sv-readout" aria-live="polite">
+    <p data-centre></p>
+    <p data-cursor></p>
+    <p class="sv-star" data-star></p>
+  </div>
+  <p class="sv-status" data-status hidden></p>
+</main>
+
+<aside class="studio-panel" data-studio-panel aria-label="Settings">
+  <button type="button" class="studio-handle" data-studio-handle aria-expanded="true"><span class="studio-grabber"></span>Sky</button>
+  <div class="studio-panel-body">
+    <form class="sv-search" data-search>
+      <label class="sv-field">
+        <span>Go to</span>
+        <span class="sv-search-row">
+          <input name="query" list="sv-suggestions" placeholder="Vega, Orion, α Cyg, HIP 27989, 05h35m −05°23′" autocomplete="off" spellcheck="false">
+          <button type="submit">Go</button>
+        </span>
+      </label>
+      <datalist id="sv-suggestions"></datalist>
+    </form>
+
+    <form class="sv-panel" data-controls>
+      <fieldset>
+        <legend>My photos</legend>
+        <label class="sv-check"><input type="checkbox" name="photos" checked> Show photos</label>
+        <label class="sv-check"><input type="checkbox" name="photoNames" checked> Photo titles</label>
+        <label class="sv-field">
+          <span>Opacity <output data-for="photoOpacity"></output></span>
+          <input type="range" name="photoOpacity" min="0" max="100" step="1" value="100">
+        </label>
+        <div class="sv-photo-list" data-photo-list></div>
+        <p class="sv-hint" data-no-photos>No photos aligned yet. The sky is all catalogue for now.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Catalogue stars</legend>
+        <label class="sv-check"><input type="checkbox" name="stars" checked> Stars</label>
+        <label class="sv-check"><input type="checkbox" name="starNames" checked> Star names</label>
+        <label class="sv-field">
+          <span>Depth <output data-for="depth"></output></span>
+          <input type="range" name="depth" min="3" max="9" step="0.1" value="6">
+        </label>
+        <label class="sv-field">
+          <span>Brightness <output data-for="starBrightness"></output></span>
+          <input type="range" name="starBrightness" min="10" max="200" step="1" value="100">
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Guides</legend>
+        <label class="sv-check"><input type="checkbox" name="figures" checked> Constellation lines</label>
+        <label class="sv-check"><input type="checkbox" name="constellationNames" checked> Constellation names</label>
+        <label class="sv-check"><input type="checkbox" name="boundaries"> Constellation borders</label>
+        <label class="sv-check"><input type="checkbox" name="grid" checked> RA / Dec grid</label>
+      </fieldset>
+    </form>
+
+    <p class="sv-hint">Drag to pan, scroll or pinch to zoom, click a star to mark it. Arrow keys and + / − work too.</p>
+
+    <p class="sv-about">
+      Stars: ESA Hipparcos, new reduction (van Leeuwen 2007), via <a href="https://vizier.cds.unistra.fr/viz-bin/VizieR?-source=I/311">VizieR</a>, moved to epoch J2000.
+      Names: <a href="https://exopla.net/star-names/modern-iau-star-names/">IAU Working Group on Star Names</a>.
+      Bayer and Flamsteed letters: <a href="https://vizier.cds.unistra.fr/viz-bin/VizieR?-source=IV/27A">HD-DM-GC-HR-HIP-Bayer-Flamsteed cross index</a>.
+      Constellation lines and IAU borders: <a href="https://github.com/Stellarium/stellarium-skycultures/tree/master/western">Stellarium western sky culture</a>, CC BY-SA; the borders are precessed from B1875 to J2000.
+    </p>
+    <p class="studio-footer"><a href="../../about.html">About me</a> &middot; &copy; 2026 kmann314</p>
+    <button type="button" class="save-offline" data-save-offline hidden></button>
+  </div>
+</aside>
+
+<script type="module" src="js/main.js"></script>
+<script type="module" src="../../assets/js/studio.js"></script>
+<script type="module" src="../../assets/js/offline.js"></script>
+</body>
+</html>
