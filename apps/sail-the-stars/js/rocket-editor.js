@@ -122,7 +122,7 @@ const formatTonnes = (kg) => `${(kg / 1000).toFixed(kg < 10000 ? 1 : 0)} t`;
 const describeBurn = (stage, thrustN) => (stage.deltaVMS ? `${formatKmS(stage.deltaVMS)}, ${Math.round(stage.burnSeconds)} s, thrust ${(thrustN / (stage.startKg * STANDARD_GRAVITY)).toFixed(2)} × weight` : 'no engine fires');
 const partLabel = ({ type, copies }) => `${PART_NAMES[type]}${copies > 1 ? ` ×${copies}` : ''}`;
 
-export function createRocketEditor(panel, { onDone }) {
+export function createRocketEditor(panel) {
   const grid = panel.querySelector('[data-editor-grid]');
   const partsList = panel.querySelector('[data-editor-parts]');
   const groupButton = panel.querySelector('[data-editor-group]');
@@ -144,7 +144,6 @@ export function createRocketEditor(panel, { onDone }) {
   let pinch = null;
   const pointersOnGrid = new Map();
   let loose = new Set();
-  let changed = false;
 
   function frameView() {
     const width = grid.clientWidth;
@@ -286,6 +285,7 @@ export function createRocketEditor(panel, { onDone }) {
   const stagingAsIndices = () => staging.map((group) => group.map((part) => design.parts.indexOf(part)));
 
   function autoStaging() {
+    if (!design.parts.length) return [];
     return assemble({ parts: design.parts }).stages.map((group) => group.map((id) => design.parts[id]));
   }
 
@@ -305,7 +305,6 @@ export function createRocketEditor(panel, { onDone }) {
   function restage(next) {
     staging = next;
     tidyStaging();
-    changed = true;
     update();
   }
 
@@ -394,7 +393,6 @@ export function createRocketEditor(panel, { onDone }) {
     design = next;
     staging = staging.map((group) => group.map((part) => replaced.get(part) ?? part));
     tidyStaging();
-    changed = true;
     update();
   }
 
@@ -663,34 +661,38 @@ export function createRocketEditor(panel, { onDone }) {
     framing = null;
     note.textContent = '';
     useDesign(next);
-    changed = true;
     update();
+  }
+
+  function leave() {
+    panel.hidden = true;
+    document.body.classList.remove('fh-building');
+    openGroupMenu(false);
+    drag = null;
+    pan = null;
+    pinch = null;
+    pointersOnGrid.clear();
   }
 
   return {
     open(current) {
       panel.hidden = false;
+      document.body.classList.add('fh-building');
       useDesign(current);
-      changed = false;
       chosen = null;
       framing = null;
       note.textContent = '';
       chooseSymmetry(symmetry);
       update();
     },
-    finish() {
-      if (changed && !design.parts.length) {
+    launch() {
+      if (!design.parts.length) {
         note.textContent = 'Add at least one part first.';
-        return false;
+        return null;
       }
-      panel.hidden = true;
-      openGroupMenu(false);
-      drag = null;
-      pan = null;
-      pinch = null;
-      pointersOnGrid.clear();
-      if (changed) onDone(settled({ parts: design.parts, stages: stagingAsIndices() }));
-      return true;
+      leave();
+      return settled({ parts: design.parts, stages: stagingAsIndices() });
     },
+    leave,
   };
 }

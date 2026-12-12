@@ -730,22 +730,44 @@ body:has(.fh-loading:not([hidden])) .studio-panel {
 
 .fh-editor {
   position: absolute;
-  z-index: 5;
-  inset: 76px 16px 16px;
+  z-index: 6;
+  inset: 0;
   display: grid;
   grid-template: 'title title title' auto 'parts grid side' minmax(0, 1fr) / 170px minmax(0, 1fr) 290px;
   gap: 10px 14px;
-  padding: 12px 14px 14px;
-  border: 1px solid var(--edge);
-  border-radius: 10px;
+  padding: 12px 16px 16px;
   background: var(--bg);
   font-size: 13px;
   color: var(--text-dim);
 }
 
-.fh-editor h2 {
+body.fh-building .studio-panel {
+  display: none;
+}
+
+body.fh-building .studio-stage {
+  right: 0;
+  bottom: 0;
+}
+
+.fh-editor-head {
   grid-area: title;
-  margin: 0 40px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.fh-editor-head button {
+  padding: 6px 12px;
+}
+
+.fh-editor-head .fh-editor-launch {
+  margin-left: auto;
+  padding: 6px 18px;
+}
+
+.fh-editor h2 {
+  margin: 0;
   font-size: 16px;
   color: var(--text-strong);
 }
@@ -758,11 +780,6 @@ body:has(.fh-loading:not([hidden])) .studio-panel {
 
 .fh-editor p {
   margin: 6px 0;
-}
-
-.fh-editor .fh-close {
-  top: 8px;
-  right: 8px;
 }
 
 .fh-editor button {
@@ -780,7 +797,7 @@ body:has(.fh-loading:not([hidden])) .studio-panel {
 }
 
 .fh-editor [aria-pressed='true'],
-.fh-editor .fh-editor-done {
+.fh-editor .fh-editor-launch {
   border-color: var(--link);
   background: #1d4d7d;
 }
@@ -1027,7 +1044,6 @@ body:has(.fh-loading:not([hidden])) .studio-panel {
 
 @media (max-width: 760px) {
   .fh-editor {
-    inset: 40px 8px 8px;
     grid-template: 'title' auto 'grid' minmax(0, 1fr) 'parts' auto 'side' minmax(0, 36%) / minmax(0, 1fr);
     gap: 8px;
     padding: 10px;
@@ -1329,6 +1345,10 @@ body:has(.fh-loading:not([hidden])) .studio-panel {
 
   .studio .studio-title {
     display: none;
+  }
+
+  .fh-editor-head {
+    padding-left: 44px;
   }
 
   .fh-hud {

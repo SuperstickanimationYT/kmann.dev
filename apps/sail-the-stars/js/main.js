@@ -120,6 +120,7 @@ const clockLabel = $('[data-clock-label]');
 const giveUpButton = $('[data-give-up]');
 const alignButton = $('.fh-dock [data-align]');
 const energyField = $('[data-energy-field]');
+const interstellarOnly = document.querySelectorAll('[data-interstellar]');
 const labelsToggle = $('[data-labels]');
 const labelsField = $('[data-labels-field]');
 const introFrame = $('[data-intro]');
@@ -652,7 +653,7 @@ function showCompanionButtons() {
   const near = Boolean(holder) && holder.kind !== 'star';
   followButton.hidden = !near || agency.aboard();
   agency.showButtons();
-  rotateButton.hidden = !near || holder.kind === 'wormhole';
+  rotateButton.hidden = !near || holder.kind === 'wormhole' || game.mode.rocket;
   const lineupHidden = !game.mode.solarSystem || !solarFrame || agency.aboard() || !canLineUp(solarBodies);
   if (lineupButton.hidden !== lineupHidden) lineupButton.hidden = lineupHidden;
   if (!near) return;
@@ -693,7 +694,8 @@ function setMode(name) {
   missionBrief.hidden = mode.solarSystem;
   clockLabel.textContent = mode.clockLabel;
   alignButton.hidden = !mode.cockpit;
-  energyField.hidden = touchScreen.matches && !mode.scored;
+  energyField.hidden = !mode.interstellar || (touchScreen.matches && !mode.scored);
+  for (const element of interstellarOnly) element.hidden = !mode.interstellar;
   nameButton(giveUpButton, mode.sunButton, mode.sunIcon);
   giveUpButton.setAttribute('aria-description', mode.sunHint);
   restartButton.textContent = mode.restartButton;
@@ -1704,7 +1706,7 @@ function frame(now) {
   refreshEyeStars(now);
   refreshFlashes();
   if (lineupLeftBehind() || (lineup && lineupButton.hidden)) setLineup(false);
-  if (eyeStars) {
+  if (eyeStars && !agency.editing()) {
     frameSeed = (frameSeed + 1) >>> 0;
     const ground = lineup ? null : groundInView();
     const view = eyeView();
@@ -2364,10 +2366,10 @@ window.addEventListener('keydown', (event) => {
   } else if (agency.pressKey(event)) return;
   else if (event.code === 'KeyZ') changeSpeed(0.5);
   else if (event.code === 'KeyX') changeSpeed(2);
-  else if (event.code === 'KeyT') toggleExposure();
-  else if (event.code === 'KeyJ') jump();
+  else if (event.code === 'KeyT' && game.mode.interstellar) toggleExposure();
+  else if (event.code === 'KeyJ' && game.mode.interstellar) jump();
   else if (event.code === 'KeyC') faceDirection(game.basis.forward);
-  else if (event.code === 'KeyM') toggleAtlas();
+  else if (event.code === 'KeyM' && game.mode.interstellar) toggleAtlas();
   else if (event.code === 'Comma' && game.mode.solarSystem) changeTime(slower);
   else if (event.code === 'Period' && game.mode.solarSystem) changeTime(faster);
   else if (event.code === 'Slash' && game.mode.solarSystem) changeTime(togglePause);
