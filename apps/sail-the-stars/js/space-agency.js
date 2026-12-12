@@ -8,6 +8,7 @@ import { modelNamed } from './spacecraft-models.js';
 import { CANOPY_STEPS, canopyModel, canopyTopZ, FEET_BELOW_ORIGIN_M, modelOfParts, nozzlesOf, podsOf } from './rocket-model.js';
 import { dropAway, FARTHEST_DROPPED_KM, MOST_DROPPED, stepDropped } from './dropped-stages.js';
 import { exhaustOf } from './rocket-exhaust.js';
+import { glowOf } from './reentry-glow.js';
 import { airAround, airVelocityKmS, densityAt, dynamicPressurePa, fallThroughAir, insideAir, seaLevelsOfPressure } from './air-drag.js';
 import { assemble, attachedEntries, burn, deltaVLeftMS, DEFAULT_DESIGN, designFrom, firingEngines, lowestOf, massKg, PARTS, refuel, separate, shapeOf, stagesLeft, thrustOf } from './rocket-stages.js';
 import { createRocketEditor } from './rocket-editor.js';
@@ -213,7 +214,7 @@ export function createSpaceAgency(host) {
     rocket.bottomM = lowestOf(parts);
     rocket.model = modelOfParts(parts, rocket.bottomM);
     rocket.pods = podsOf(rocket.vehicle.entries[rocket.vehicle.root], rocket.bottomM);
-    rocket.lengthM = shapeOf(rocket.vehicle).lengthM;
+    ({ lengthM: rocket.lengthM, coreRadiusM: rocket.coreRadiusM } = shapeOf(rocket.vehicle));
     rocket.parachutes = parts.filter(({ type }) => type === 'parachute');
     rocket.hasLegs = parts.some(({ type }) => type === 'legs');
   }
@@ -466,6 +467,7 @@ export function createSpaceAgency(host) {
     });
     const body = craftBody(ROCKET_NAME, rocket.model, here, rocket.state, host.game.ship);
     body.exhaust = rocketExhaust(body);
+    body.glow = rocketGlow(body);
     const dropped = rocket.dropped.map((stage, k) => {
       const fromSunKm = add(bodyNamed(stage.state.holder).fromSunKm, offsetOf(stage.state));
       return { body: craftBody(`${DROPPED_NAME} ${k + 1}`, stage.model, fromSunKm, stage.state, stage.basis), offsetKm: subtract(fromSunKm, eyeFromSunKm) };
@@ -480,6 +482,16 @@ export function createSpaceAgency(host) {
     const attachKm = scale(host.game.ship.forward, canopyTopZ(rocket.parachutes, rocket.bottomM) / 1000);
     const model = canopyModel(canopies(), Math.max(1, Math.ceil(canopyShare() * CANOPY_STEPS)));
     return [{ body: craftBody(CANOPY_NAME, model, add(here, attachKm), rocket.state, basis), offsetKm: add(rocket.shipFromEyeKm, attachKm) }];
+  }
+
+  function rocketGlow(body) {
+    if (rocket.state.landedKm) return null;
+    const throughAirKmS = airVelocityKmS(rocketAir(bodyNamed(rocket.state.holder)), rocket.state);
+    const speedKmS = Math.hypot(...throughAirKmS);
+    if (!speedKmS) return null;
+    const axes = [body.meridian, cross(body.north, body.meridian), body.north];
+    const upstreamInModel = axes.map((axis) => dot(axis, throughAirKmS) / speedKmS);
+    return glowOf({ heat: rocket.heat, upstreamInModel, shape: { bottomZ: -FEET_BELOW_ORIGIN_M, topZ: rocket.lengthM - FEET_BELOW_ORIGIN_M, coreRadiusM: rocket.coreRadiusM } });
   }
 
   function rocketExhaust(body) {
