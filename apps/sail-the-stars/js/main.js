@@ -141,7 +141,6 @@ const speculationToggle = $('[data-speculation]');
 const longExposureToggle = $('[data-long-exposure]');
 const selectInput = $('[data-select]');
 const selectList = $('[data-select-list]');
-const solarNote = $('[data-solar-note]');
 const exploreBrief = $('[data-explore-brief]');
 const missionBrief = $('[data-mission-brief]');
 const spaceAgencyBrief = $('[data-space-agency-brief]');
@@ -688,7 +687,6 @@ function setMode(name) {
   if (!mode.solarSystem) timePanel.hidden = true;
   longExposureField.hidden = !mode.longExposure;
   if (mode.rocket || agency.rocketOn()) agency.setRocket(mode.rocket);
-  solarNote.hidden = !mode.solarSystem;
   exploreBrief.hidden = mode !== MODES.explore;
   spaceAgencyBrief.hidden = mode !== MODES.spaceAgency;
   missionBrief.hidden = mode.solarSystem;
