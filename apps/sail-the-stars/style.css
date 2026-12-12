@@ -954,11 +954,54 @@ body:has(.fh-loading:not([hidden])) .studio-panel {
   color: var(--text-strong);
 }
 
+.fh-editor-stages-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fh-editor-stages-head button {
+  padding: 4px 8px;
+}
+
 .fh-editor-stages {
+  display: grid;
+  gap: 6px;
   margin: 0;
-  padding-left: 1.6em;
+  padding-left: 0;
+  list-style: none;
   color: var(--text-strong);
   font-variant-numeric: tabular-nums;
+}
+
+.fh-editor-stage-name {
+  display: block;
+  font-weight: 600;
+}
+
+.fh-editor-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 3px 0;
+}
+
+.fh-editor-chip {
+  display: inline-flex;
+  border: 1px solid rgba(160, 205, 255, 0.35);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.fh-editor-chip button {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 0;
+}
+
+.fh-editor-chip-chosen {
+  border-color: #7cc4ff;
 }
 
 .fh-editor-hint {

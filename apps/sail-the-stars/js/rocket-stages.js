@@ -46,18 +46,30 @@ export function touching(a, b) {
 
 const rests = (upper, lower) => Math.abs(rectOf(upper).bottom - rectOf(lower).top) < TOUCHING_M && overlap(rectOf(upper).left, rectOf(upper).right, rectOf(lower).left, rectOf(lower).right);
 
+export const activatedByStaging = (type) => Boolean(PARTS[type].separates) || type === 'parachute';
+
+function stagesFrom(stages, parts) {
+  if (!Array.isArray(stages)) return null;
+  const seen = new Set();
+  const fits = (index) => Number.isInteger(index) && parts[index] && activatedByStaging(parts[index].type) && !seen.has(index) && seen.add(index);
+  return stages.every((group) => Array.isArray(group) && group.length && group.every(fits)) ? stages.map((group) => [...group]) : null;
+}
+
 export function designFrom(value) {
   const parts = value?.parts;
   if (!Array.isArray(parts) || !parts.length) return null;
   const valid = parts.every(({ type, x, y, copies }) => Object.hasOwn(PARTS, type) && Number.isFinite(x) && x >= 0 && Number.isFinite(y) && (copies === 1 || SYMMETRIES.includes(copies)));
-  return valid ? { parts: parts.map(({ type, x, y, copies }) => ({ type, x, y, copies })) } : null;
+  if (!valid) return null;
+  const kept = parts.map(({ type, x, y, copies }) => ({ type, x, y, copies }));
+  const stages = stagesFrom(value.stages, kept);
+  return stages ? { parts: kept, stages } : { parts: kept };
 }
 
 export const rounded = (metres) => Math.round(metres * POSITION_DECIMALS) / POSITION_DECIMALS;
 
 export function settled(design) {
   const lowest = Math.min(...design.parts.map(({ y }) => y));
-  return { parts: design.parts.map((part) => ({ ...part, y: rounded(part.y - lowest) })) };
+  return { ...design, parts: design.parts.map((part) => ({ ...part, y: rounded(part.y - lowest) })) };
 }
 
 export function assemble(design) {
@@ -65,8 +77,9 @@ export function assemble(design) {
   const links = entries.map((entry) => entries.filter((other) => other !== entry && touching(entry, other)).map(({ id }) => id));
   const capsule = entries.find(({ type }) => type === 'capsule');
   const root = capsule ? capsule.id : entries.reduce((top, entry) => (rectOf(entry).top > rectOf(top).top ? entry : top)).id;
-  const vehicle = { entries, links, root, attached: new Set(entries.map(({ id }) => id)) };
+  const vehicle = { entries, links, root, attached: new Set(entries.map(({ id }) => id)), stages: [], nextStage: 0 };
   vehicle.attached = reachable(vehicle, root, () => true);
+  vehicle.stages = stagesFrom(design.stages, design.parts) ?? autoStages(vehicle);
   return vehicle;
 }
 
@@ -164,24 +177,38 @@ function nextSeparators(vehicle) {
   return separators.filter(({ id }) => depth.get(id) === deepest);
 }
 
-export const stagesLeft = (vehicle) => {
-  const copy = { ...vehicle, attached: new Set(vehicle.attached) };
-  let count = 0;
-  while (nextSeparators(copy).length) {
-    separate(copy);
-    count += 1;
-  }
-  return count;
-};
-
-export function separate(vehicle) {
-  const firing = nextSeparators(vehicle);
-  if (!firing.length) return [];
-  firing.forEach(({ id }) => vehicle.attached.delete(id));
+function fireSeparators(vehicle, separators) {
+  separators.forEach(({ id }) => vehicle.attached.delete(id));
   const kept = reachable(vehicle, vehicle.root, () => true);
   const dropped = attachedEntries(vehicle).filter(({ id }) => !kept.has(id));
   dropped.forEach(({ id }) => vehicle.attached.delete(id));
-  return [...firing, ...dropped];
+  return [...separators, ...dropped];
+}
+
+export function autoStages(vehicle) {
+  const copy = { ...vehicle, attached: new Set(vehicle.attached) };
+  const stages = [];
+  for (let firing = nextSeparators(copy); firing.length; firing = nextSeparators(copy)) {
+    stages.push(firing.map(({ id }) => id));
+    fireSeparators(copy, firing);
+  }
+  const parachutes = attachedEntries(vehicle).filter(({ type }) => type === 'parachute');
+  if (parachutes.length) stages.push(parachutes.map(({ id }) => id));
+  return stages;
+}
+
+const stillAttached = (vehicle, group) => group.filter((id) => vehicle.attached.has(id)).map((id) => vehicle.entries[id]);
+
+export const stagesLeft = (vehicle) => vehicle.stages.slice(vehicle.nextStage).filter((group) => stillAttached(vehicle, group).length).length;
+
+export function fireStage(vehicle) {
+  while (vehicle.nextStage < vehicle.stages.length) {
+    const group = stillAttached(vehicle, vehicle.stages[vehicle.nextStage++]);
+    if (!group.length) continue;
+    const opensParachute = group.some(({ type }) => type === 'parachute');
+    return { fired: true, opensParachute, dropped: fireSeparators(vehicle, group.filter(({ type }) => PARTS[type].separates)) };
+  }
+  return { fired: false, opensParachute: false, dropped: [] };
 }
 
 export function stageSummaries(vehicle) {
@@ -189,13 +216,15 @@ export function stageSummaries(vehicle) {
   const engine = engineAt(0);
   const exhaustMS = engine.thrustN / engine.flowKgS;
   const stages = [];
-  const begin = () => stages.push({ startKg: massKg(copy), seaLevelThrustN: thrustOf(copy, 1).thrustN, vacuumThrustN: thrustOf(copy, 0).thrustN, deltaVMS: 0, burnSeconds: 0 });
-  begin();
+  const begin = (afterGroup) => stages.push({ afterGroup, startKg: massKg(copy), seaLevelThrustN: thrustOf(copy, 1).thrustN, vacuumThrustN: thrustOf(copy, 0).thrustN, deltaVMS: 0, burnSeconds: 0 });
+  begin(null);
   for (let guard = 0; guard < 100; guard++) {
     const firing = firingSections(copy);
     if (!firing.length) {
-      if (!separate(copy).length) break;
-      begin();
+      const group = copy.nextStage;
+      const { fired, dropped } = fireStage(copy);
+      if (!fired) break;
+      if (dropped.length) begin(group);
       continue;
     }
     const seconds = Math.min(...firing.map(({ engines, tanks }) => tanks.reduce((sum, tank) => sum + tank.fuelKg, 0) / (engines * engine.flowKgS)));

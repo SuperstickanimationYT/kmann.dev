@@ -10,7 +10,7 @@ import { dropAway, FARTHEST_DROPPED_KM, MOST_DROPPED, stepDropped } from './drop
 import { exhaustOf } from './rocket-exhaust.js';
 import { glowOf } from './reentry-glow.js';
 import { airAround, airVelocityKmS, densityAt, dynamicPressurePa, fallThroughAir, insideAir, seaLevelsOfPressure } from './air-drag.js';
-import { assemble, attachedEntries, burn, deltaVLeftMS, DEFAULT_DESIGN, designFrom, firingEngines, lowestOf, massKg, PARTS, refuel, separate, shapeOf, stagesLeft, thrustOf } from './rocket-stages.js';
+import { assemble, attachedEntries, burn, deltaVLeftMS, DEFAULT_DESIGN, designFrom, fireStage, firingEngines, lowestOf, massKg, PARTS, refuel, shapeOf, stagesLeft, thrustOf } from './rocket-stages.js';
 import { createRocketEditor } from './rocket-editor.js';
 import { coldHeat, cooled, heated, SHIELD_TESTED_W_PER_M2, SKIN_MELTS_K } from './reentry-heating.js';
 import { circularOrbit, FASTEST_BURN_RATE, flown, gravityWells, orbitalPlanePole, pullKmS2, relativeMotions, wellAround } from './rocket.js';
@@ -49,7 +49,7 @@ const LEVEL_ENOUGH = 0.3;
 const CAMERA_ZOOM_RANGE = [0.2, 500];
 const NEXT_ROCKET_VIEW = { chase: 'orbit', orbit: 'chase' };
 const ROCKET_VIEW_NEWS = {
-  chase: 'Chase view: drag to swing the camera, the arrows and Q/E turn the rocket, the wheel zooms. W fires the engines, the other flight keys small side thrusters; Z and X set the throttle, Space drops a stage or opens the parachute, G builds a new rocket, N relaunches it whole.',
+  chase: 'Chase view: drag to swing the camera, the arrows and Q/E turn the rocket, the wheel zooms. Space switches the engines on or off and W fires them while held; the other flight keys fire small side thrusters, Z and X set the throttle, Enter fires the next stage, G builds a new rocket and sets its stages, N relaunches it whole.',
   chaseByTouch: 'Chase view: drag to swing the camera, pinch to zoom. Tap Turn to steer the rocket with the stick.',
   orbit: 'Orbit view: the whole path, from above the orbit. Zoom stays fixed as the path changes; the wheel or a pinch changes it.',
 };
@@ -149,7 +149,7 @@ export function createSpaceAgency(host) {
   function setRocket(on) {
     if (rocket && rocket.view !== 'inside') backInsideRocket();
     editorPanel.hidden = true;
-    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], parachutes: [], hasLegs: false, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), warnedHeat: false, trail: null, launch: null, throttle: 1, seaLevels: 0, warnedDry: false, readout: '', engines: '', path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, turning: false, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null } : null;
+    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], parachutes: [], hasLegs: false, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), warnedHeat: false, trail: null, launch: null, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, readout: '', engines: '', path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, turning: false, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null } : null;
     showBurnPanel(false);
     unlimitedFuelField.hidden = !on;
     rocketViewButton.setAttribute('aria-pressed', 'false');
@@ -177,12 +177,12 @@ export function createSpaceAgency(host) {
 
   function whyEnginesCannotFire({ engines }) {
     if (engines) return 'The air is too thick here for the engines to fire.';
-    return stagesLeft(rocket.vehicle) ? 'No engine can fire: tanks empty or a part under the nozzle. Space drops a stage.' : 'Out of fuel.';
+    return stagesLeft(rocket.vehicle) ? 'No engine can fire: tanks empty or a part under the nozzle. Enter fires the next stage.' : 'Out of fuel.';
   }
 
   function aimRocket(move) {
     if (!rocket.vehicle) return;
-    const main = Math.min(1, Math.max(0, move[2]));
+    const main = Math.max(rocket.enginesOn ? 1 : 0, Math.min(1, Math.max(0, move[2])));
     const sideways = add(add(scale(host.game.ship.right, move[0]), scale(host.game.ship.up, move[1])), scale(host.game.ship.forward, Math.min(0, move[2])));
     if (!main && !sideways.some(Boolean)) return;
     if (capRate(FASTEST_BURN_RATE)) {
@@ -190,6 +190,12 @@ export function createSpaceAgency(host) {
       return;
     }
     fire(main * rocket.throttle, sideways.some(Boolean) ? normalize(sideways) : null);
+  }
+
+  function toggleEngines() {
+    if (!rocket.vehicle) return;
+    rocket.enginesOn = !rocket.enginesOn;
+    showStatus(rocket.enginesOn ? `Engines on at ${Math.round(rocket.throttle * 100)}% throttle. Space shuts them off.` : 'Engines off.');
   }
 
   function setThrottle(throttle) {
@@ -205,6 +211,7 @@ export function createSpaceAgency(host) {
     rocket.chute = { state: 'packed', openedMs: 0 };
     rocket.heat = coldHeat();
     rocket.warnedHeat = false;
+    rocket.enginesOn = false;
     rocket.trail = null;
     refreshRocketLook();
   }
@@ -220,18 +227,15 @@ export function createSpaceAgency(host) {
   }
 
   const canopies = () => rocket.parachutes.reduce((sum, { copies }) => sum + copies, 0);
-  const parachutePacked = () => rocket.chute.state === 'packed' && rocket.parachutes.length > 0;
   const canopyShare = () => (rocket.chute.state === 'open' ? Math.min(1, Math.max(0, (rocket.ms - rocket.chute.openedMs) / 1000 / CANOPY_OPENING_SECONDS)) : 0);
   const tearingKPa = () => PARTS.parachute.tearsAtPa / 1000;
 
   function openParachute() {
-    if (rocket.state.landedKm) {
-      showStatus('The parachute needs to be falling through air to open.');
-      return;
-    }
+    if (rocket.chute.state !== 'packed' || !rocket.parachutes.length) return '';
+    if (rocket.state.landedKm) return 'the parachute needs to be falling through air to open';
     rocket.chute = { state: 'open', openedMs: rocket.ms };
     const air = rocketAir(bodyNamed(rocket.state.holder));
-    showStatus(insideAir(air, rocket.state.positionKm) ? 'Parachute opening.' : 'Parachute out, but there is no air here for it to catch.');
+    return insideAir(air, rocket.state.positionKm) ? 'parachute opening' : 'parachute out, but there is no air here for it to catch';
   }
 
   function watchParachute(body) {
@@ -258,28 +262,30 @@ export function createSpaceAgency(host) {
     return { kmS: SAFE_LANDING_KM_S.bare, what: 'a rocket without legs' };
   }
 
-  function dropStage() {
+  function fireNextStage() {
     if (!rocketAboard() || !rocket.vehicle) return;
     const before = massKg(rocket.vehicle);
     const bottomM = rocket.bottomM;
-    const dropped = separate(rocket.vehicle);
-    if (!dropped.length) {
-      if (parachutePacked()) openParachute();
-      else showStatus('Nothing left to drop or open.');
+    const { fired, opensParachute, dropped } = fireStage(rocket.vehicle);
+    if (!fired) {
+      showStatus('No stages left.');
       return;
     }
     rocket.warnedDry = false;
-    refreshRocketLook();
-    rocket.dropped = [...rocket.dropped, dropAway(dropped, { state: rocket.state, basis: host.game.ship, model: modelOfParts(dropped, bottomM) })].slice(-MOST_DROPPED);
-    if (rocket.state.positionKm) rocket.state = { ...rocket.state, positionKm: add(rocket.state.positionKm, scale(host.game.ship.forward, (rocket.bottomM - bottomM) / 1000)) };
+    if (dropped.length) {
+      refreshRocketLook();
+      rocket.dropped = [...rocket.dropped, dropAway(dropped, { state: rocket.state, basis: host.game.ship, model: modelOfParts(dropped, bottomM) })].slice(-MOST_DROPPED);
+      if (rocket.state.positionKm) rocket.state = { ...rocket.state, positionKm: add(rocket.state.positionKm, scale(host.game.ship.forward, (rocket.bottomM - bottomM) / 1000)) };
+    }
     const left = stagesLeft(rocket.vehicle);
-    showStatus(`Stage dropped: ${Math.round((before - massKg(rocket.vehicle)) / 1000)} t gone, ${left ? `${left} more to drop` : 'last stage now'}.`);
+    const news = [dropped.length ? `${Math.round((before - massKg(rocket.vehicle)) / 1000)} t dropped` : '', opensParachute ? openParachute() : '', left ? `${left} more to go` : 'no stages left'].filter(Boolean);
+    showStatus(`Stage fired: ${news.join(', ')}.`);
   }
 
   const rocketCraft = () => ({ noseward: host.game.ship.forward, ...shapeOf(rocket.vehicle), canopyDragAreaM2: canopyShare() * canopies() * PARTS.parachute.canopyDragAreaM2 });
 
   function describeEngines() {
-    const throttle = `${Math.round(rocket.throttle * 100)}%`;
+    const throttle = `${rocket.enginesOn ? 'on, ' : ''}${Math.round(rocket.throttle * 100)}%`;
     return unlimitedFuelToggle.checked ? `${throttle}, fuel unlimited` : `${throttle}, Δv ${formatRocketSpeed(deltaVLeftMS(rocket.vehicle) / 1000)}`;
   }
 
@@ -1048,10 +1054,13 @@ export function createSpaceAgency(host) {
     if (editor.finish()) view.focus();
   }
 
+  const STAGING_KEYS = new Set(['Enter', 'NumpadEnter']);
   const ROCKET_KEYS = new Map([
     ['KeyZ', () => stepThrottle(-1)],
     ['KeyX', () => stepThrottle(1)],
-    ['Space', () => dropStage()],
+    ['Space', () => toggleEngines()],
+    ['Enter', () => fireNextStage()],
+    ['NumpadEnter', () => fireNextStage()],
     ['KeyV', () => nextRocketView()],
     ['KeyB', () => toggleBurnPanel()],
     ['KeyG', () => openEditor()],
@@ -1065,7 +1074,8 @@ export function createSpaceAgency(host) {
       return true;
     }
     if (!rocketAboard() || !ROCKET_KEYS.has(event.code)) return false;
-    if (event.code === 'Space') event.preventDefault();
+    if (STAGING_KEYS.has(event.code) && event.target.closest?.('button, a, summary')) return false;
+    if (event.code === 'Space' || STAGING_KEYS.has(event.code)) event.preventDefault();
     ROCKET_KEYS.get(event.code)();
     return true;
   }
@@ -1125,7 +1135,7 @@ export function createSpaceAgency(host) {
 
   function showButtons() {
     rocketViewButton.hidden = !rocketAboard();
-    stageButton.hidden = !rocketAboard() || !rocket.vehicle || !(stagesLeft(rocket.vehicle) || parachutePacked());
+    stageButton.hidden = !rocketAboard() || !rocket.vehicle || !stagesLeft(rocket.vehicle);
     buildButton.hidden = !rocketAboard();
     rocketTurnButton.hidden = !rocketOutside();
     burnButton.hidden = !rocketAboard();
@@ -1133,7 +1143,7 @@ export function createSpaceAgency(host) {
   }
 
   rocketViewButton.addEventListener('click', nextRocketView);
-  stageButton.addEventListener('click', dropStage);
+  stageButton.addEventListener('click', fireNextStage);
   buildButton.addEventListener('click', openEditor);
   for (const button of editorPanel.querySelectorAll('[data-editor-done], [data-editor-close]')) button.addEventListener('click', closeEditor);
   editorPanel.querySelector('[data-editor-relaunch]').addEventListener('click', () => {
