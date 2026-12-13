@@ -1,7 +1,7 @@
 [
  {
   "id": "pleiades",
-  "title": "Taurus",
+  "title": "Pleiades (M45)",
   "date": null,
   "src": "photos/pleiades.webp",
   "size": [
@@ -50,7 +50,7 @@
  },
  {
   "id": "m42",
-  "title": "Orion",
+  "title": "Orion Nebula (M42)",
   "date": null,
   "src": "photos/m42.webp",
   "size": [
@@ -344,7 +344,7 @@
  },
  {
   "id": "2026-10-14-230356",
-  "title": "Andromeda",
+  "title": "Andromeda Galaxy (M31)",
   "date": "2026-10-14",
   "src": "photos/2026-10-14-230356.webp",
   "size": [

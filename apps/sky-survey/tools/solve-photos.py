@@ -44,6 +44,7 @@ MINIMUM_MATCHED_STARS = 12
 STARS_FOR_QUADRATIC = 15
 STARS_FOR_CUBIC = 40
 NEAR_SEARCH_DEGREES = 8
+TARGET_NAME_DEGREES = 1
 NEAR_CATALOGUE_LIMIT = 9
 TRIANGLE_DETECTIONS = 12
 TRIANGLE_CATALOGUE_STARS = (30, 60, 120)
@@ -487,6 +488,22 @@ def solve_wide(rgb, focal35, catalogue):
     return mask, attempts
 
 
+def deep_sky_label(target):
+    sky = json.loads(SKY.read_text(encoding='utf-8'))
+    ra0, dec0 = (math.radians(angle) for angle in target)
+    def separation(item):
+        ra, dec = math.radians(item['ra']), math.radians(item['dec'])
+        return math.degrees(math.acos(min(1, math.sin(dec) * math.sin(dec0) + math.cos(dec) * math.cos(dec0) * math.cos(ra - ra0))))
+    nearest = min(sky['deepSky'], key=separation)
+    if separation(nearest) > TARGET_NAME_DEGREES:
+        return None
+    name = min(nearest['names'], key=len, default=None)
+    messier = nearest['messier'] and f"M{nearest['messier']}"
+    if name:
+        return f'{name} ({messier})' if messier else name
+    return messier or nearest['designation']
+
+
 def constellation_title(tangent_point, coef, width, height, mask):
     sky = json.loads(SKY.read_text(encoding='utf-8'))
     raw = np.fromfile(STARS, dtype=CATALOGUE_DTYPE)
@@ -575,7 +592,7 @@ def write_photo(path, catalogue, manifest, near):
     centre = sky_from_standard(standard_at_pixel(coef, np.array([width / 2, height / 2])), tangent_point)
     entry = {
         'id': photo_id,
-        'title': constellation_title(tangent_point, coef, width, height, mask),
+        'title': (near and deep_sky_label(near)) or constellation_title(tangent_point, coef, width, height, mask),
         'date': taken.strftime('%Y-%m-%d') if taken else None,
         'src': f'photos/{photo_id}.webp',
         'size': list(out_size),

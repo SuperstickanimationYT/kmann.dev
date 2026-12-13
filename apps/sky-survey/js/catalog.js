@@ -101,6 +101,7 @@ export async function loadCatalog() {
     namedHips: Object.keys(sky.names).map(Number).filter((hip) => indexOfHip.has(hip)).sort((a, b) => indexOfHip.get(a) - indexOfHip.get(b)),
     designatedHips: Object.keys(sky.bayer).map(Number).filter((hip) => indexOfHip.has(hip)).sort((a, b) => indexOfHip.get(a) - indexOfHip.get(b)),
     constellations,
+    deepSky: sky.deepSky.map((object) => ({ ...object, position: fromRaDec(object.ra * DEGREES, object.dec * DEGREES) })),
     figureSegments,
     boundarySegments: boundaryGeometry(sky.boundaries),
   };

@@ -57,4 +57,4 @@ node apps/sky-survey/tools/build-sky.mjs
 ```
 
 - `stars.bin`: every Hipparcos star brighter than Hp 9 (I/311 via VizieR), moved by proper motion to J2000 and sorted brightest first. 16 bytes per star: RA and Dec as float32 degrees, magnitude × 1000 and B−V × 1000 as int16, HIP number as uint32.
-- `sky.json`: IAU star names (WGSN table on exopla.net), Bayer and Flamsteed letters (IV/27A), constellation lines and IAU borders from Stellarium's western sky culture (CC BY-SA). Borders are precessed from B1875 to J2000 with the IAU 1976 angles.
+- `sky.json`: IAU star names (WGSN table on exopla.net), Bayer and Flamsteed letters (IV/27A), constellation lines and IAU borders from Stellarium's western sky culture (CC BY-SA). Borders are precessed from B1875 to J2000 with the IAU 1976 angles. Deep-sky objects with a Messier number or a common name come from [OpenNGC](https://github.com/mattiaverga/OpenNGC) release v20260501 (CC BY-SA 4.0), so search finds names like Pleiades, M42 or NGC 1976; `--near` photos are titled after the object within 1° of their target.
