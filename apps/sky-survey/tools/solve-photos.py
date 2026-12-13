@@ -1,4 +1,5 @@
 import io
+import itertools
 import json
 import math
 import struct
@@ -36,6 +37,16 @@ PAIR_ANGLE_SLACK = 0.015
 HYPOTHESES_REFINED = 4
 REFINEMENT = [(6.0, 12, 2), (6.5, 6, 3), (7.5, 4, 3), (8.5, 3, 3), (9, 3, 3)]
 MAXIMUM_ACCEPTED_RMS_PX = 4
+STARS_FOR_QUADRATIC = 15
+STARS_FOR_CUBIC = 40
+NEAR_SEARCH_DEGREES = 8
+NEAR_CATALOGUE_LIMIT = 9
+TRIANGLE_DETECTIONS = 12
+TRIANGLE_CATALOGUE_STARS = (30, 60, 120)
+TRIANGLE_SHAPE_SLACK = 0.01
+TRIANGLE_VOTERS = 60
+TRIANGLE_VOTE_RADIUS_PX = 2.5
+SIMILARITY_ASPECT = 0.9
 GLOW_CELLS_ACROSS = 48
 GLOW_DEGREE = 4
 GLOW_FLOOR_PERCENTILE = 30
@@ -70,12 +81,21 @@ def dng_preview(path):
     return Image.open(io.BytesIO(data[start:start + length])), focal35, taken
 
 
+def embedded_exif(image):
+    profile = image.info.get('Raw profile type APP1') or image.info.get('Raw profile type exif')
+    if not profile:
+        return image.getexif()
+    exif = Image.Exif()
+    exif.load(bytes.fromhex(''.join(profile.split()[3:])))
+    return exif
+
+
 def load_photo(path):
     if path.suffix.lower() == '.dng':
         image, focal35, taken = dng_preview(path)
     else:
         image = Image.open(path)
-        exif = image.getexif()
+        exif = embedded_exif(image)
         details = exif.get_ifd(0x8769)
         focal35 = details.get(41989)
         taken = details.get(36867) or exif.get(306)
@@ -272,6 +292,11 @@ def refine(stars, width, height, rotation, focal, catalogue):
     distances, nearest = cKDTree(bright).query(landed, distance_upper_bound=2 * math.sin(0.25 * DEG))
     found = np.isfinite(distances)
     coef, rms, _ = clipped_fit(standard_coordinates(bright[nearest[found]], tangent_point)[0], seeds[found, :2], 1 if found.sum() < 15 else 2)
+    return tangent_point, *grown_fit(stars, width, height, tangent_point, coef, rms, catalogue)
+
+
+def grown_fit(stars, width, height, tangent_point, coef, rms, catalogue):
+    vectors, mags, _ = catalogue
     star_tree = cKDTree(stars[:, :2])
     for limit, radius_floor, order in REFINEMENT:
         standard, along = standard_coordinates(vectors[mags < limit], tangent_point)
@@ -281,8 +306,62 @@ def refine(stars, width, height, rotation, focal, catalogue):
         distances, star_index = star_tree.query(predicted[inside], distance_upper_bound=max(3 * rms, radius_floor))
         hit = np.isfinite(distances)
         _, first_hit = np.unique(star_index[hit], return_index=True)
-        coef, rms, matched = clipped_fit(standard[inside][hit][first_hit], stars[star_index[hit][first_hit], :2], order)
-    return tangent_point, coef, rms, matched
+        coef, rms, matched = clipped_fit(standard[inside][hit][first_hit], stars[star_index[hit][first_hit], :2], min(order, order_supported_by(len(first_hit))))
+    return coef, rms, matched
+
+
+def order_supported_by(star_count):
+    return 3 if star_count >= STARS_FOR_CUBIC else 2 if star_count >= STARS_FOR_QUADRATIC else 1
+
+
+def triangle_shapes(points, triples):
+    corners = points[triples]
+    sides = np.stack([np.linalg.norm(corners[:, (i + 1) % 3] - corners[:, (i + 2) % 3], axis=1) for i in range(3)], 1)
+    order = np.argsort(sides, axis=1)
+    sides = np.take_along_axis(sides, order, 1)
+    return np.stack([sides[:, 1] / sides[:, 2], sides[:, 0] / sides[:, 1]], 1), np.take_along_axis(triples, order, 1)
+
+
+def triangle_match(stars, width, height, standard):
+    detected = stars[:TRIANGLE_DETECTIONS, :2]
+    shapes, corners = triangle_shapes(detected, np.array(list(itertools.combinations(range(len(detected)), 3))))
+    voter_tree = cKDTree(stars[:TRIANGLE_VOTERS, :2])
+    lifted = np.c_[standard, np.ones(len(standard))]
+    best = (0, None)
+    for count in TRIANGLE_CATALOGUE_STARS:
+        triples = np.array(list(itertools.combinations(range(min(count, len(standard))), 3)))
+        catalogue_shapes, catalogue_corners = triangle_shapes(standard, triples)
+        matches = cKDTree(catalogue_shapes).query_ball_point(shapes, TRIANGLE_SHAPE_SLACK)
+        for detected_index, candidates in enumerate(matches):
+            for candidate in candidates:
+                affine, *_ = np.linalg.lstsq(lifted[catalogue_corners[candidate]], detected[corners[detected_index]], rcond=None)
+                stretch = np.linalg.svd(affine[:2], compute_uv=False)
+                if stretch[1] / stretch[0] < SIMILARITY_ASPECT:
+                    continue
+                landed = lifted @ affine
+                inside = (landed[:, 0] > 0) & (landed[:, 0] < width) & (landed[:, 1] > 0) & (landed[:, 1] < height)
+                distances, _ = voter_tree.query(landed[inside], distance_upper_bound=TRIANGLE_VOTE_RADIUS_PX)
+                votes = np.isfinite(distances).sum()
+                if votes > best[0]:
+                    best = (votes, affine)
+    return None if best[1] is None else best[1][[2, 0, 1]]
+
+
+def solve_near(rgb, near, catalogue):
+    height, width, _ = rgb.shape
+    vectors, mags, _ = catalogue
+    tangent_point = tuple(math.radians(angle) for angle in near)
+    standard, along = standard_coordinates(vectors, tangent_point)
+    nearby = (along > 0.5) & (np.hypot(*standard.T) < NEAR_SEARCH_DEGREES) & (mags < NEAR_CATALOGUE_LIMIT)
+    standard = standard[nearby][np.argsort(mags[nearby])]
+    mask = np.ones((height, width), bool)
+    attempts = []
+    for diffuse_glow_removed in (True, False):
+        stars = detect_stars(rgb, mask, diffuse_glow_removed)
+        affine = triangle_match(stars, width, height, standard)
+        if affine is not None:
+            attempts.append((tangent_point, *grown_fit(stars, width, height, tangent_point, affine, TRIANGLE_VOTE_RADIUS_PX, catalogue)))
+    return mask, attempts
 
 
 def standard_at_pixel(coef, pixel):
@@ -307,9 +386,22 @@ def ra_dec(v):
     return [round(math.degrees(math.atan2(v[1], v[0])) % 360, 5), round(math.degrees(math.asin(v[2])), 5)]
 
 
-def solve(path, catalogue):
+def solve(path, catalogue, near):
     image, focal35, taken = load_photo(path)
     rgb = np.asarray(image, dtype=np.float32) / 255
+    if near:
+        mask, attempts = solve_near(rgb, near, catalogue)
+    else:
+        mask, attempts = solve_wide(rgb, focal35, catalogue)
+    if not attempts:
+        raise RuntimeError(f'{path.name}: no orientation found')
+    tangent_point, coef, rms, matched = min(attempts, key=lambda attempt: attempt[2])
+    if rms > MAXIMUM_ACCEPTED_RMS_PX:
+        raise RuntimeError(f'{path.name}: best fit misses stars by {rms:.1f} px on average, so it is probably wrong')
+    return image, mask, taken, tangent_point, coef, rms, matched
+
+
+def solve_wide(rgb, focal35, catalogue):
     height, width, _ = rgb.shape
     mask = sky_mask(rgb)
     diagonal = math.hypot(width, height)
@@ -322,12 +414,7 @@ def solve(path, catalogue):
         stars = detect_stars(rgb, mask, diffuse_glow_removed)
         for _, rotation, focal in likely_orientations(stars, width, height, focals, catalogue):
             attempts.append(refine(stars, width, height, rotation, focal, catalogue))
-    if not attempts:
-        raise RuntimeError(f'{path.name}: no orientation found')
-    tangent_point, coef, rms, matched = min(attempts, key=lambda attempt: attempt[2])
-    if rms > MAXIMUM_ACCEPTED_RMS_PX:
-        raise RuntimeError(f'{path.name}: best fit misses stars by {rms:.1f} px on average, so it is probably wrong')
-    return image, mask, taken, tangent_point, coef, rms, matched
+    return mask, attempts
 
 
 def constellation_title(tangent_point, coef, width, height, mask):
@@ -396,8 +483,9 @@ def soft_alpha(mask, width, height):
     return Image.fromarray(gaussian_filter(np.asarray(alpha, dtype=np.float32), blur).clip(0, 255).astype(np.uint8))
 
 
-def write_photo(path, catalogue, manifest):
-    image, mask, taken, tangent_point, coef, rms, matched = solve(path, catalogue)
+def write_photo(path, catalogue, manifest, near):
+    image, mask, taken, tangent_point, coef, rms, matched = solve(path, catalogue, near)
+    coef = np.vstack([coef, np.zeros((10 - len(coef), 2))])
     width, height = image.size
     shrink = min(1, OUTPUT_LONG_SIDE / max(width, height))
     out_size = (round(width * shrink), round(height * shrink))
@@ -430,6 +518,10 @@ def write_photo(path, catalogue, manifest):
 if __name__ == '__main__':
     catalogue = load_catalogue()
     manifest = {entry['id']: entry for entry in json.loads(MANIFEST.read_text(encoding='utf-8'))} if MANIFEST.exists() else {}
+    near = None
     for argument in sys.argv[1:]:
-        write_photo(Path(argument), catalogue, manifest)
+        if argument.startswith('--near='):
+            near = tuple(float(angle) for angle in argument[len('--near='):].split(','))
+        else:
+            write_photo(Path(argument), catalogue, manifest, near)
     MANIFEST.write_text(json.dumps(sorted(manifest.values(), key=lambda entry: entry['date'] or ''), indent=1), encoding='utf-8')
