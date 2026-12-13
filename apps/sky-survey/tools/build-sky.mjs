@@ -13,6 +13,9 @@ const VIZIER = 'https://vizier.cfa.harvard.edu/viz-bin/asu-tsv';
 const HIPPARCOS = new URLSearchParams({ '-source': 'I/311/hip2', '-out.max': '200000', '-out': 'HIP,RArad,DErad,pmRA,pmDE,Hpmag,B-V', Hpmag: `<${MAGNITUDE_LIMIT}` });
 const CROSS_INDEX = new URLSearchParams({ '-source': 'IV/27A/catalog', '-out.max': '100000', '-out': 'HIP,Fl,Bayer,Cst', HIP: '>0' });
 const IAU_STAR_NAMES = 'https://exopla.net/star-names/modern-iau-star-names/';
+const OPENNGC_RELEASE = 'https://raw.githubusercontent.com/mattiaverga/OpenNGC/v20260501/database_files';
+const OPENNGC_FILES = ['NGC.csv', 'addendum.csv'];
+const OPENNGC_UNLISTED_TYPES = new Set(['Dup', 'NonEx']);
 const STELLARIUM_WESTERN = 'https://raw.githubusercontent.com/Stellarium/stellarium-skycultures/master/western/index.json';
 
 const GREEK = {
@@ -159,7 +162,33 @@ async function constellations() {
   };
 }
 
-const [{ buffer, count }, bayer, names, { figures, boundaries }] = await Promise.all([stars(), designations(), properNames(), constellations()]);
+function spacedDesignation(name) {
+  const [, prefix, number] = name.match(/^([A-Za-z]+)0*(\d.*)$/);
+  return `${prefix} ${number}`;
+}
+
+async function deepSkyObjects() {
+  const objects = [];
+  for (const file of OPENNGC_FILES) {
+    const [header, ...lines] = (await fetchText(`${OPENNGC_RELEASE}/${file}`)).trim().split('\n');
+    const columns = header.split(';');
+    for (const line of lines) {
+      const row = Object.fromEntries(line.split(';').map((value, i) => [columns[i], value.trim()]));
+      if (OPENNGC_UNLISTED_TYPES.has(row.Type) || !(row.M || row['Common names']) || !row.RA) continue;
+      objects.push({
+        designation: spacedDesignation(row.Name),
+        messier: row.M ? Number(row.M) : null,
+        names: row['Common names'] ? row['Common names'].split(',').map((name) => name.trim()) : [],
+        ra: Number(sexagesimal(row.RA, 15).toFixed(4)),
+        dec: Number(sexagesimal(row.Dec, 1).toFixed(4)),
+        sizeArcmin: Number(row.MajAx) || 0,
+      });
+    }
+  }
+  return objects.sort((a, b) => (a.messier ?? 1e9) - (b.messier ?? 1e9));
+}
+
+const [{ buffer, count }, bayer, names, { figures, boundaries }, deepSky] = await Promise.all([stars(), designations(), properNames(), constellations(), deepSkyObjects()]);
 writeFileSync(STARS_OUTPUT, buffer);
-writeFileSync(SKY_OUTPUT, JSON.stringify({ epoch: TARGET_EPOCH, magnitudeLimit: MAGNITUDE_LIMIT, names, bayer, figures, boundaries }));
-console.log(`${count} stars, ${Object.keys(names).length} proper names, ${Object.keys(bayer).length} designations, ${figures.length} figures, ${boundaries.length} boundary edges`);
+writeFileSync(SKY_OUTPUT, JSON.stringify({ epoch: TARGET_EPOCH, magnitudeLimit: MAGNITUDE_LIMIT, names, bayer, figures, boundaries, deepSky }));
+console.log(`${count} stars, ${Object.keys(names).length} proper names, ${Object.keys(bayer).length} designations, ${figures.length} figures, ${boundaries.length} boundary edges, ${deepSky.length} deep-sky objects`);

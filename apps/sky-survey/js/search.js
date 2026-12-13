@@ -8,6 +8,8 @@ const GREEK_NAMES = {
 };
 const SUPERSCRIPT_DIGITS = { '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9' };
 const STAR_FIELD = 12 * DEGREES;
+const SMALLEST_OBJECT_FIELD = 2 * DEGREES;
+const ARCMIN = DEGREES / 60;
 const NUMBER = /[+\-−]?\d+(?:\.\d+)?/g;
 
 function simplified(text) {
@@ -29,6 +31,19 @@ function designationSpellings(designation) {
   return [plain, ...GREEK_NAMES[letter].map((name) => `${name}${separator}${rest}`)];
 }
 
+export function deepSkyLabel(object) {
+  const name = [...object.names].sort((a, b) => a.length - b.length)[0];
+  const messier = object.messier && `M${object.messier}`;
+  if (name) return messier ? `${name} (${messier})` : name;
+  return messier ?? object.designation;
+}
+
+function deepSkySpellings(object) {
+  const keys = [deepSkyLabel(object), ...object.names, object.designation, object.designation.replace(' ', '')];
+  if (object.messier) keys.push(`M${object.messier}`, `M ${object.messier}`, `Messier ${object.messier}`);
+  return keys;
+}
+
 export function buildSearchIndex(catalog, photos) {
   const entries = new Map();
   const add = (key, entry) => entries.has(simplified(key)) || entries.set(simplified(key), entry);
@@ -40,11 +55,22 @@ export function buildSearchIndex(catalog, photos) {
     const entry = { label: constellation.name, position: constellation.centre, field: Math.min(constellation.radius * 2.6, 140 * DEGREES) };
     for (const key of [constellation.name, constellation.english, constellation.abbreviation]) add(key, entry);
   }
+  for (const object of catalog.deepSky) {
+    const entry = { label: deepSkyLabel(object), position: object.position, field: Math.max(SMALLEST_OBJECT_FIELD, object.sizeArcmin * 3 * ARCMIN) };
+    for (const key of deepSkySpellings(object)) add(key, entry);
+  }
   for (const hip of catalog.designatedHips) {
     const designation = catalog.designationOf(hip);
     for (const key of designationSpellings(designation)) add(key, { label: designation, position: catalog.positionOf(hip), field: STAR_FIELD, hip });
   }
-  const suggestions = [...photos.map((p) => p.title), ...catalog.namedHips.map(catalog.nameOf), ...catalog.constellations.map((c) => c.name)];
+  const suggestions = [
+    ...new Set([
+      ...photos.map((p) => p.title),
+      ...catalog.deepSky.map(deepSkyLabel),
+      ...catalog.namedHips.map(catalog.nameOf),
+      ...catalog.constellations.map((c) => c.name),
+    ]),
+  ];
   return { entries, suggestions, catalog };
 }
 

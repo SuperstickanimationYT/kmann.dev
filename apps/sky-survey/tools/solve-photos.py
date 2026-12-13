@@ -4,6 +4,9 @@ import json
 import math
 import struct
 import sys
+import time
+import urllib.parse
+import urllib.request
 from datetime import datetime
 from pathlib import Path
 
@@ -37,9 +40,11 @@ PAIR_ANGLE_SLACK = 0.015
 HYPOTHESES_REFINED = 4
 REFINEMENT = [(6.0, 12, 2), (6.5, 6, 3), (7.5, 4, 3), (8.5, 3, 3), (9, 3, 3)]
 MAXIMUM_ACCEPTED_RMS_PX = 4
+MINIMUM_MATCHED_STARS = 12
 STARS_FOR_QUADRATIC = 15
 STARS_FOR_CUBIC = 40
 NEAR_SEARCH_DEGREES = 8
+TARGET_NAME_DEGREES = 1
 NEAR_CATALOGUE_LIMIT = 9
 TRIANGLE_DETECTIONS = 12
 TRIANGLE_CATALOGUE_STARS = (30, 60, 120)
@@ -47,6 +52,14 @@ TRIANGLE_SHAPE_SLACK = 0.01
 TRIANGLE_VOTERS = 60
 TRIANGLE_VOTE_RADIUS_PX = 2.5
 SIMILARITY_ASPECT = 0.9
+GAIA_CONE = 'https://vizier.cfa.harvard.edu/viz-bin/asu-tsv'
+GAIA_CONE_DEGREES = 1.5
+GAIA_MAGNITUDE_LIMIT = 12
+GAIA_REFINEMENT = [(9.5, 12, 2), (10.5, 6, 3), (11.5, 4, 3), (12, 3, 3)]
+EYEPIECE_BLUR_FRACTION = 1 / 60
+EYEPIECE_CONTRAST = 2
+EYEPIECE_ROUNDNESS = 0.8
+EYEPIECE_EDGE_MARGIN_FRACTION = 1 / 100
 GLOW_CELLS_ACROSS = 48
 GLOW_DEGREE = 4
 GLOW_FLOOR_PERCENTILE = 30
@@ -295,10 +308,10 @@ def refine(stars, width, height, rotation, focal, catalogue):
     return tangent_point, *grown_fit(stars, width, height, tangent_point, coef, rms, catalogue)
 
 
-def grown_fit(stars, width, height, tangent_point, coef, rms, catalogue):
+def grown_fit(stars, width, height, tangent_point, coef, rms, catalogue, schedule=REFINEMENT):
     vectors, mags, _ = catalogue
     star_tree = cKDTree(stars[:, :2])
-    for limit, radius_floor, order in REFINEMENT:
+    for limit, radius_floor, order in schedule:
         standard, along = standard_coordinates(vectors[mags < limit], tangent_point)
         standard = standard[along > 0.25]
         predicted = polynomial_terms(standard, 1 if len(coef) == 3 else 2 if len(coef) == 6 else 3) @ coef
@@ -347,20 +360,71 @@ def triangle_match(stars, width, height, standard):
     return None if best[1] is None else best[1][[2, 0, 1]]
 
 
-def solve_near(rgb, near, catalogue):
+def roundness(region):
+    rows, columns = np.nonzero(region)
+    diameter = max(np.ptp(rows), np.ptp(columns)) + 1
+    return len(rows) / (math.pi * diameter ** 2 / 4)
+
+
+def eyepiece_field(rgb):
+    height, width, _ = rgb.shape
+    glow = gaussian_filter(rgb.mean(axis=2), max(height, width) * EYEPIECE_BLUR_FRACTION)
+    border = np.median(np.concatenate([glow[0], glow[-1], glow[:, 0], glow[:, -1]]))
+    inside = np.percentile(glow, 95)
+    if inside < EYEPIECE_CONTRAST * border:
+        return np.ones((height, width), bool)
+    regions, _ = label(glow > (border + inside) / 2)
+    sizes = np.bincount(regions.ravel())
+    sizes[0] = 0
+    field = binary_fill_holes(regions == sizes.argmax())
+    if roundness(field) < EYEPIECE_ROUNDNESS:
+        return np.ones((height, width), bool)
+    margin = round(max(height, width) * EYEPIECE_EDGE_MARGIN_FRACTION)
+    return binary_erosion(field, iterations=margin)
+
+
+def gaia_cone(near):
+    query = urllib.parse.urlencode({
+        '-source': 'I/355/gaiadr3', '-c': f'{near[0]:.4f} {near[1]:+.4f}', '-c.rd': GAIA_CONE_DEGREES,
+        'Gmag': f'<{GAIA_MAGNITUDE_LIMIT}', '-out': 'RA_ICRS,DE_ICRS,Gmag', '-out.max': 100000,
+    })
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(f'{GAIA_CONE}?{query}', timeout=120) as response:
+                text = response.read().decode()
+            break
+        except OSError:
+            if attempt == 3:
+                raise
+            time.sleep(5)
+    rows = np.array([[float(value) for value in line.split('\t')] for line in text.splitlines() if line[:1].isdigit()])
+    ra, dec = np.radians(rows[:, 0]), np.radians(rows[:, 1])
+    return np.stack([np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)], -1), rows[:, 2], None
+
+
+def triangle_attempts(rgb, mask, tangent_point, catalogue, search_degrees, schedule):
     height, width, _ = rgb.shape
     vectors, mags, _ = catalogue
-    tangent_point = tuple(math.radians(angle) for angle in near)
     standard, along = standard_coordinates(vectors, tangent_point)
-    nearby = (along > 0.5) & (np.hypot(*standard.T) < NEAR_SEARCH_DEGREES) & (mags < NEAR_CATALOGUE_LIMIT)
+    nearby = (along > 0.5) & (np.hypot(*standard.T) < search_degrees)
     standard = standard[nearby][np.argsort(mags[nearby])]
-    mask = np.ones((height, width), bool)
     attempts = []
     for diffuse_glow_removed in (True, False):
         stars = detect_stars(rgb, mask, diffuse_glow_removed)
         affine = triangle_match(stars, width, height, standard)
         if affine is not None:
-            attempts.append((tangent_point, *grown_fit(stars, width, height, tangent_point, affine, TRIANGLE_VOTE_RADIUS_PX, catalogue)))
+            attempts.append((tangent_point, *grown_fit(stars, width, height, tangent_point, affine, TRIANGLE_VOTE_RADIUS_PX, catalogue, schedule)))
+    return attempts
+
+
+def solve_near(rgb, near, catalogue):
+    tangent_point = tuple(math.radians(angle) for angle in near)
+    mask = eyepiece_field(rgb)
+    vectors, mags, hips = catalogue
+    bright = mags < NEAR_CATALOGUE_LIMIT
+    attempts = triangle_attempts(rgb, mask, tangent_point, (vectors[bright], mags[bright], hips[bright]), NEAR_SEARCH_DEGREES, REFINEMENT)
+    if not any(trustworthy(attempt) for attempt in attempts):
+        attempts += triangle_attempts(rgb, mask, tangent_point, gaia_cone(near), GAIA_CONE_DEGREES, GAIA_REFINEMENT)
     return mask, attempts
 
 
@@ -386,6 +450,11 @@ def ra_dec(v):
     return [round(math.degrees(math.atan2(v[1], v[0])) % 360, 5), round(math.degrees(math.asin(v[2])), 5)]
 
 
+def trustworthy(attempt):
+    _, _, rms, matched = attempt
+    return rms <= MAXIMUM_ACCEPTED_RMS_PX and matched >= MINIMUM_MATCHED_STARS
+
+
 def solve(path, catalogue, near):
     image, focal35, taken = load_photo(path)
     rgb = np.asarray(image, dtype=np.float32) / 255
@@ -395,9 +464,11 @@ def solve(path, catalogue, near):
         mask, attempts = solve_wide(rgb, focal35, catalogue)
     if not attempts:
         raise RuntimeError(f'{path.name}: no orientation found')
-    tangent_point, coef, rms, matched = min(attempts, key=lambda attempt: attempt[2])
-    if rms > MAXIMUM_ACCEPTED_RMS_PX:
-        raise RuntimeError(f'{path.name}: best fit misses stars by {rms:.1f} px on average, so it is probably wrong')
+    trusted = [attempt for attempt in attempts if trustworthy(attempt)]
+    if not trusted:
+        _, _, rms, matched = min(attempts, key=lambda attempt: attempt[2])
+        raise RuntimeError(f'{path.name}: best fit matches {matched} stars and misses them by {rms:.1f} px on average, so it is probably wrong')
+    tangent_point, coef, rms, matched = min(trusted, key=lambda attempt: attempt[2])
     return image, mask, taken, tangent_point, coef, rms, matched
 
 
@@ -417,11 +488,28 @@ def solve_wide(rgb, focal35, catalogue):
     return mask, attempts
 
 
+def deep_sky_label(target):
+    sky = json.loads(SKY.read_text(encoding='utf-8'))
+    ra0, dec0 = (math.radians(angle) for angle in target)
+    def separation(item):
+        ra, dec = math.radians(item['ra']), math.radians(item['dec'])
+        return math.degrees(math.acos(min(1, math.sin(dec) * math.sin(dec0) + math.cos(dec) * math.cos(dec0) * math.cos(ra - ra0))))
+    nearest = min(sky['deepSky'], key=separation)
+    if separation(nearest) > TARGET_NAME_DEGREES:
+        return None
+    name = min(nearest['names'], key=len, default=None)
+    messier = nearest['messier'] and f"M{nearest['messier']}"
+    if name:
+        return f'{name} ({messier})' if messier else name
+    return messier or nearest['designation']
+
+
 def constellation_title(tangent_point, coef, width, height, mask):
     sky = json.loads(SKY.read_text(encoding='utf-8'))
     raw = np.fromfile(STARS, dtype=CATALOGUE_DTYPE)
     where = {int(hip): i for i, hip in enumerate(raw['hip'])}
     counts = {}
+    closeness = {}
     for figure in sky['figures']:
         hips = [hip for line in figure['lines'] for hip in line if hip in where]
         if not hips:
@@ -430,12 +518,15 @@ def constellation_title(tangent_point, coef, width, height, mask):
         ra, dec = np.radians(raw['ra'][idx].astype(np.float64)), np.radians(raw['dec'][idx].astype(np.float64))
         vectors = np.stack([np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)], -1)
         standard, along = standard_coordinates(vectors, tangent_point)
+        closeness[figure['name']] = along.max()
         pixels = polynomial_terms(standard) @ coef
         cells = (pixels / (width / mask.shape[1])).astype(int)
         visible = (along > 0.3) & (pixels[:, 0] >= 0) & (pixels[:, 0] < width) & (pixels[:, 1] >= 0) & (pixels[:, 1] < height)
         visible[visible] &= mask[np.clip(cells[visible, 1], 0, mask.shape[0] - 1), np.clip(cells[visible, 0], 0, mask.shape[1] - 1)]
         if visible.sum():
             counts[figure['name']] = visible.sum() / len(idx)
+    if not counts:
+        return max(closeness, key=closeness.get)
     ranked = sorted(counts, key=counts.get, reverse=True)
     return ' & '.join(ranked[:2])
 
@@ -501,7 +592,7 @@ def write_photo(path, catalogue, manifest, near):
     centre = sky_from_standard(standard_at_pixel(coef, np.array([width / 2, height / 2])), tangent_point)
     entry = {
         'id': photo_id,
-        'title': constellation_title(tangent_point, coef, width, height, mask),
+        'title': (near and deep_sky_label(near)) or constellation_title(tangent_point, coef, width, height, mask),
         'date': taken.strftime('%Y-%m-%d') if taken else None,
         'src': f'photos/{photo_id}.webp',
         'size': list(out_size),
