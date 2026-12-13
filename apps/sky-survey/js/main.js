@@ -1,7 +1,6 @@
 import { loadCatalog } from './catalog.js';
 import { attachControls } from './controls.js';
 import { drawLabels, starNear } from './labels.js';
-import { PHOTOS } from './photos.js';
 import { createRenderer } from './renderer.js';
 import { buildSearchIndex, findTarget } from './search.js';
 import { DEGREES, angleBetween, clampedDec, clampedField, fromRaDec, slerp, toRaDec, unproject } from './sphere.js';
@@ -48,7 +47,7 @@ const OUTPUT_FORMATS = {
   photoOpacity: (value) => `${value}%`,
 };
 
-function layerSettings() {
+function layerSettings(photos) {
   const data = new FormData(form);
   for (const output of form.querySelectorAll('output[data-for]')) output.textContent = OUTPUT_FORMATS[output.dataset.for](data.get(output.dataset.for));
   return {
@@ -63,15 +62,13 @@ function layerSettings() {
     depth: Number(data.get('depth')),
     starBrightness: Number(data.get('starBrightness')) / 100,
     photoOpacity: Number(data.get('photoOpacity')) / 100,
-    hiddenPhotos: new Set(PHOTOS.filter((photo) => !data.has(`photo-${photo.id}`)).map((photo) => photo.id)),
+    hiddenPhotos: new Set(photos.filter((photo) => !data.has(`photo-${photo.id}`)).map((photo) => photo.id)),
   };
 }
 
 function photoSummary(entry) {
-  const [ra, dec] = entry.skyAtReferencePixel.map((degrees) => degrees * DEGREES);
-  const [[a, b], [c, d]] = entry.degreesEastNorthPerPixel;
-  const degreesPerPixel = Math.sqrt(Math.abs(a * d - b * c));
-  return { ...entry, centre: fromRaDec(ra, dec), field: Math.max(...entry.size) * degreesPerPixel * 1.3 * DEGREES };
+  const [ra, dec] = entry.centre.map((degrees) => degrees * DEGREES);
+  return { ...entry, centre: fromRaDec(ra, dec), field: Math.min(2.3 * entry.radiusDegrees, 170) * DEGREES };
 }
 
 function listPhotos(photos, onGo) {
@@ -82,7 +79,7 @@ function listPhotos(photos, onGo) {
     row.className = 'sv-photo';
     const toggle = document.createElement('label');
     const box = Object.assign(document.createElement('input'), { type: 'checkbox', name: `photo-${photo.id}`, checked: true });
-    toggle.append(box, ` ${photo.title}`);
+    toggle.append(box, ` ${photo.title}`, Object.assign(document.createElement('small'), { textContent: photo.date ?? '' }));
     const go = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Go' });
     go.addEventListener('click', () => onGo(photo));
     row.append(toggle, go);
@@ -93,14 +90,14 @@ function listPhotos(photos, onGo) {
 async function start() {
   status.textContent = 'Loading the star catalogue…';
   status.hidden = false;
-  const catalog = await loadCatalog();
+  const [catalog, entries] = await Promise.all([loadCatalog(), fetch('data/photos.json').then((response) => response.json())]);
   const renderer = createRenderer(skyCanvas, catalog);
-  const photos = PHOTOS.map(photoSummary);
+  const photos = entries.map(photoSummary);
   const index = buildSearchIndex(catalog, photos);
 
   listPhotos(photos, (photo) => flyTo(photo.centre, photo.field));
   let view = viewFromHash();
-  let layers = layerSettings();
+  let layers = layerSettings(photos);
   let highlight = null;
   let flight = null;
   let frameQueued = false;
@@ -183,7 +180,7 @@ async function start() {
   });
 
   form.addEventListener('input', () => {
-    layers = layerSettings();
+    layers = layerSettings(photos);
     requestRender();
   });
   window.addEventListener('resize', requestRender);
@@ -205,7 +202,7 @@ async function start() {
 
   status.hidden = true;
   render();
-  await Promise.all(PHOTOS.map((entry) => renderer.addPhoto(entry).then(requestRender)));
+  await Promise.all(entries.map((entry) => renderer.addPhoto(entry).then(requestRender)));
 }
 
 start().catch((error) => {

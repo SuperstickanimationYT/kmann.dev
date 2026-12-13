@@ -65,11 +65,12 @@ void main() {
 const PHOTO_FRAGMENT = `#version 300 es
 precision highp float;
 ${SKY_DIRECTION}
-uniform vec3 u_photoCentre;
-uniform vec3 u_photoEast;
-uniform vec3 u_photoNorth;
-uniform mat2 u_standardToPixel;
-uniform vec2 u_referencePixel;
+uniform vec3 u_tangentPoint;
+uniform vec3 u_tangentEast;
+uniform vec3 u_tangentNorth;
+uniform float u_minimumAlong;
+uniform float u_pixelX[10];
+uniform float u_pixelY[10];
 uniform vec2 u_photoSize;
 uniform float u_opacity;
 uniform float u_feather;
@@ -78,13 +79,17 @@ out vec4 colour;
 
 void main() {
   vec3 v = skyDirection();
-  float along = dot(v, u_photoCentre);
-  if (along <= 0.0) discard;
-  vec2 standard = degrees(vec2(dot(v, u_photoEast), dot(v, u_photoNorth)) / along);
-  vec2 uv = (u_referencePixel + u_standardToPixel * standard) / u_photoSize;
+  float along = dot(v, u_tangentPoint);
+  if (along < u_minimumAlong) discard;
+  vec2 s = degrees(vec2(dot(v, u_tangentEast), dot(v, u_tangentNorth)) / along);
+  float terms[10] = float[10](1.0, s.x, s.y, s.x * s.x, s.x * s.y, s.y * s.y, s.x * s.x * s.x, s.x * s.x * s.y, s.x * s.y * s.y, s.y * s.y * s.y);
+  vec2 pixel = vec2(0.0);
+  for (int i = 0; i < 10; i++) pixel += terms[i] * vec2(u_pixelX[i], u_pixelY[i]);
+  vec2 uv = pixel / u_photoSize;
   if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) discard;
   float edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
-  colour = vec4(texture(u_photo, uv).rgb, u_opacity * smoothstep(0.0, u_feather, edge));
+  vec4 texel = texture(u_photo, uv);
+  colour = vec4(texel.rgb, texel.a * u_opacity * smoothstep(0.0, u_feather, edge));
 }`;
 
 const LINE_VERTEX = `#version 300 es
@@ -181,11 +186,6 @@ export function limitingMagnitude(field, depth) {
   return Math.min(9.5, depth + 1.6 * Math.log10(60 / (field / DEGREES)));
 }
 
-function inverse2([[a, b], [c, d]]) {
-  const det = a * d - b * c;
-  return [[d / det, -b / det], [-c / det, a / det]];
-}
-
 export function createRenderer(canvas, catalog) {
   const gl = canvas.getContext('webgl2', { antialias: true, premultipliedAlpha: false });
   if (!gl) throw new Error('This browser has no WebGL 2.');
@@ -235,10 +235,9 @@ export function createRenderer(canvas, catalog) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    const [ra, dec] = entry.skyAtReferencePixel.map((degrees) => degrees * DEGREES);
+    const [ra, dec] = entry.tangentPoint.map((degrees) => degrees * DEGREES);
     const { east, north } = eastAndNorth(ra, dec);
-    const [[a, b], [c, d]] = inverse2(entry.degreesEastNorthPerPixel);
-    photos.push({ entry, texture, centre: fromRaDec(ra, dec), east, north, standardToPixel: [a, c, b, d] });
+    photos.push({ entry, texture, tangentPoint: fromRaDec(ra, dec), east, north, minimumAlong: Math.cos(entry.radiusDegrees * DEGREES) });
   }
 
   function draw(view, layers) {
@@ -265,11 +264,12 @@ export function createRenderer(canvas, catalog) {
       gl.uniform1f(photo.uniforms.u_opacity, layers.photoOpacity);
       gl.uniform1f(photo.uniforms.u_feather, PHOTO_FEATHER);
       for (const shown of photos.filter((p) => !layers.hiddenPhotos.has(p.entry.id))) {
-        gl.uniform3fv(photo.uniforms.u_photoCentre, shown.centre);
-        gl.uniform3fv(photo.uniforms.u_photoEast, shown.east);
-        gl.uniform3fv(photo.uniforms.u_photoNorth, shown.north);
-        gl.uniformMatrix2fv(photo.uniforms.u_standardToPixel, false, shown.standardToPixel);
-        gl.uniform2fv(photo.uniforms.u_referencePixel, shown.entry.referencePixel);
+        gl.uniform3fv(photo.uniforms.u_tangentPoint, shown.tangentPoint);
+        gl.uniform3fv(photo.uniforms.u_tangentEast, shown.east);
+        gl.uniform3fv(photo.uniforms.u_tangentNorth, shown.north);
+        gl.uniform1f(photo.uniforms.u_minimumAlong, shown.minimumAlong);
+        gl.uniform1fv(photo.uniforms['u_pixelX[0]'], shown.entry.pixelFromStandard.x);
+        gl.uniform1fv(photo.uniforms['u_pixelY[0]'], shown.entry.pixelFromStandard.y);
         gl.uniform2fv(photo.uniforms.u_photoSize, shown.entry.size);
         gl.bindTexture(gl.TEXTURE_2D, shown.texture);
         gl.drawArrays(gl.TRIANGLES, 0, 3);

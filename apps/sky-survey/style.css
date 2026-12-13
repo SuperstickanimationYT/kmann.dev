@@ -170,3 +170,8 @@
 .sv-panel [hidden] {
   display: none;
 }
+
+.sv-photo small {
+  margin-left: 6px;
+  color: var(--text-dim);
+}
