@@ -7,6 +7,8 @@ const DESIGNATION_MAGNITUDE_BELOW_LIMIT = 2.2;
 const LABEL_FONT = '12px system-ui, sans-serif';
 const CONSTELLATION_FONT = '600 11px system-ui, sans-serif';
 const PHOTO_FONT = '600 12px system-ui, sans-serif';
+const PLANET_COLOUR = 'rgba(255, 176, 140, 0.9)';
+const PLANET_RING_RADIUS = 7;
 
 function onScreen(point, width, height, margin = 0) {
   return point.z > -0.3 && point.x > -margin && point.y > -margin && point.x < width + margin && point.y < height + margin;
@@ -57,6 +59,23 @@ export function drawLabels(canvas, view, layers, catalog, photos, highlight) {
       if (!onScreen(point, width, height)) continue;
       const box = { x: point.x - context.measureText(photo.title).width / 2, y: point.y - 8, w: context.measureText(photo.title).width, h: 16 };
       if (claim(box)) context.fillText(photo.title, point.x, point.y);
+    }
+  }
+
+  if (layers.photos && layers.planets) {
+    context.font = LABEL_FONT;
+    context.textAlign = 'left';
+    context.strokeStyle = PLANET_COLOUR;
+    context.fillStyle = PLANET_COLOUR;
+    context.lineWidth = 1.2;
+    for (const planet of photos.filter((photo) => !layers.hiddenPhotos.has(photo.id)).flatMap((photo) => photo.planets)) {
+      const point = project(planet.position);
+      if (!onScreen(point, width, height)) continue;
+      context.beginPath();
+      context.arc(point.x, point.y, PLANET_RING_RADIUS, 0, 2 * Math.PI);
+      context.stroke();
+      const w = context.measureText(planet.label).width;
+      if (claim({ x: point.x + PLANET_RING_RADIUS + 2, y: point.y - 7, w, h: 14 })) context.fillText(planet.label, point.x + PLANET_RING_RADIUS + 3, point.y);
     }
   }
 

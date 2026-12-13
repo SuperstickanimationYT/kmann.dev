@@ -9,6 +9,7 @@ const GREEK_NAMES = {
 const SUPERSCRIPT_DIGITS = { '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9' };
 const STAR_FIELD = 12 * DEGREES;
 const SMALLEST_OBJECT_FIELD = 2 * DEGREES;
+const PLANET_FIELD = 12 * DEGREES;
 const ARCMIN = DEGREES / 60;
 const NUMBER = /[+\-−]?\d+(?:\.\d+)?/g;
 
@@ -48,6 +49,7 @@ export function buildSearchIndex(catalog, photos) {
   const entries = new Map();
   const add = (key, entry) => entries.has(simplified(key)) || entries.set(simplified(key), entry);
   for (const photo of photos) add(photo.title, { label: photo.title, position: photo.centre, field: photo.field });
+  for (const planet of photos.flatMap((photo) => photo.planets)) add(planet.name, { label: planet.label, position: planet.position, field: PLANET_FIELD });
   for (const hip of catalog.namedHips) {
     add(catalog.nameOf(hip), { label: catalog.nameOf(hip), position: catalog.positionOf(hip), field: STAR_FIELD, hip });
   }
