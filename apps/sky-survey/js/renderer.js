@@ -186,6 +186,10 @@ export function limitingMagnitude(field, depth) {
   return Math.min(9.5, depth + 1.6 * Math.log10(60 / (field / DEGREES)));
 }
 
+function widestFirst(a, b) {
+  return b.entry.radiusDegrees - a.entry.radiusDegrees;
+}
+
 export function createRenderer(canvas, catalog) {
   const gl = canvas.getContext('webgl2', { antialias: true, premultipliedAlpha: false });
   if (!gl) throw new Error('This browser has no WebGL 2.');
@@ -238,6 +242,7 @@ export function createRenderer(canvas, catalog) {
     const [ra, dec] = entry.tangentPoint.map((degrees) => degrees * DEGREES);
     const { east, north } = eastAndNorth(ra, dec);
     photos.push({ entry, texture, tangentPoint: fromRaDec(ra, dec), east, north, minimumAlong: Math.cos(entry.radiusDegrees * DEGREES) });
+    photos.sort(widestFirst);
   }
 
   function draw(view, layers) {
