@@ -35,7 +35,7 @@ python apps/sky-survey/tools/solve-photos.py --near=10.68,41.27 m31-closeup.png
 
 The fit stays linear under 15 matched stars and quadratic under 40. A solve is refused if fewer than 12 stars match or they miss by more than 4 px on average.
 
-It writes `photos/<taken>.webp` (at most 3072 px, foreground in alpha) and merges the entry into `data/photos.json`:
+It writes `photos/<taken>.webp` (at most 3072 px, foreground in alpha, fading in over 3% of the long side so overlapping frames blend; the viewer fades each frame's outer 6% too) and merges the entry into `data/photos.json`:
 
 | Field | Meaning |
 | --- | --- |

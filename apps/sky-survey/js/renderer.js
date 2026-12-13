@@ -147,7 +147,7 @@ void main() {
 const DEC_STEPS = [30, 15, 10, 5, 2, 1, 1 / 2, 1 / 6, 1 / 12, 1 / 30, 1 / 60, 1 / 120, 1 / 360];
 const RA_STEPS = [2, 1, 1 / 2, 1 / 3, 1 / 6, 1 / 12, 1 / 30, 1 / 60, 1 / 120, 1 / 180, 1 / 360, 1 / 720, 1 / 3600].map((hours) => hours * 15);
 const GRID_LINES_ACROSS = 5;
-const PHOTO_FEATHER = 0.01;
+const PHOTO_FEATHER = 0.06;
 
 function compile(gl, vertexSource, fragmentSource) {
   const program = gl.createProgram();
