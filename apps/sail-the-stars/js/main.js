@@ -1280,11 +1280,14 @@ function flightStep(seconds) {
   const yaw = (held.has('ArrowRight') ? 1 : 0) - (held.has('ArrowLeft') ? 1 : 0) + turnStick.across;
   const pitch = (held.has('ArrowUp') ? 1 : 0) - (held.has('ArrowDown') ? 1 : 0) + turnStick.along;
   const roll = (held.has('KeyE') ? 1 : 0) - (held.has('KeyQ') ? 1 : 0);
-  const lookRate = LOOK_RATE * Math.min(1, fieldHeight / EYE_FIELD_HEIGHT);
-  if (yaw) game.ship = turn(game.ship, 'up', -yaw * lookRate * seconds);
-  if (pitch) game.ship = turn(game.ship, 'right', pitch * lookRate * seconds);
-  if (roll) game.ship = turn(game.ship, 'forward', roll * ROLL_RATE * seconds);
-  if (yaw || pitch || roll) aimView();
+  const zoomShare = Math.min(1, fieldHeight / EYE_FIELD_HEIGHT);
+  const spun = agency.aboard() && solarFrame && agency.spinRocket([pitch * zoomShare, yaw * zoomShare, roll], seconds);
+  if (!agency.aboard() || !solarFrame) {
+    if (yaw) game.ship = turn(game.ship, 'up', -yaw * LOOK_RATE * zoomShare * seconds);
+    if (pitch) game.ship = turn(game.ship, 'right', pitch * LOOK_RATE * zoomShare * seconds);
+    if (roll) game.ship = turn(game.ship, 'forward', roll * ROLL_RATE * seconds);
+  }
+  if (yaw || pitch || roll || spun) aimView();
   else if (moved) viewChanged();
   agency.holdCourse(seconds, thrusting, Boolean(yaw || pitch || roll));
 }
@@ -2376,6 +2379,7 @@ window.addEventListener('keydown', (event) => {
   else if (event.code === 'KeyZ') changeSpeed(0.5);
   else if (event.code === 'KeyX') changeSpeed(2);
   else if (event.code === 'KeyT' && game.mode.interstellar) toggleExposure();
+  else if (event.code === 'KeyT' && game.mode.rocket) agency.toggleSas();
   else if (event.code === 'KeyJ' && game.mode.interstellar) jump();
   else if (event.code === 'KeyC') faceDirection(game.basis.forward);
   else if (event.code === 'KeyM' && game.mode.interstellar) toggleAtlas();
