@@ -233,7 +233,7 @@ const PROJECTS = [
     category: 'tools',
     tags: ['Tool', 'Vibecoded'],
     blurb: 'Stand inside the celestial sphere and pan around my astrophotos, each pinned to its place in the sky over 78,000 Hipparcos stars.',
-    status: 'wip',
+    status: 'live',
   },
   {
     title: 'Song Studio',
