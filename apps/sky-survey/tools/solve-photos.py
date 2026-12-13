@@ -7,7 +7,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
@@ -73,6 +73,7 @@ BLACK_LEVEL = 0.0015
 GLOW_SAMPLE_STEP = 8
 DEG = math.pi / 180
 iers.conf.auto_download = False
+UNKNOWN_TIME_OF_NIGHT = time(22)
 PLANETS = ('Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune')
 CATALOGUE_DTYPE = np.dtype([('ra', '<f4'), ('dec', '<f4'), ('mag', '<i2'), ('bv', '<i2'), ('hip', '<u4')])
 
@@ -648,8 +649,9 @@ def planets_on_sky(taken, tangent_point, coef, width, height, mask):
     return found
 
 
-def write_photo(path, catalogue, manifest, near):
+def write_photo(path, catalogue, manifest, near, night):
     image, mask, taken, tangent_point, coef, rms, matched = solve(path, catalogue, near)
+    when = taken or (night and datetime.combine(night, UNKNOWN_TIME_OF_NIGHT).astimezone())
     coef = np.vstack([coef, np.zeros((10 - len(coef), 2))])
     width, height = image.size
     shrink = min(1, OUTPUT_LONG_SIDE / max(width, height))
@@ -667,7 +669,7 @@ def write_photo(path, catalogue, manifest, near):
     entry = {
         'id': photo_id,
         'title': (near and deep_sky_label(near)) or constellation_title(tangent_point, coef, width, height, mask),
-        'date': taken.strftime('%Y-%m-%d') if taken else None,
+        'date': when.strftime('%Y-%m-%d') if when else None,
         'src': f'photos/{photo_id}.webp',
         'size': list(out_size),
         'centre': ra_dec(centre),
@@ -675,7 +677,7 @@ def write_photo(path, catalogue, manifest, near):
         'tangentPoint': ra_dec(tangent_basis(*tangent_point)[2]),
         'pixelFromStandard': {axis_name: [float(f'{c * shrink:.9g}') for c in coef[:, i]] for i, axis_name in enumerate('xy')},
         'fit': {'stars': matched, 'rmsPixels': round(rms * shrink, 2)},
-        'planets': planets_on_sky(taken, tangent_point, coef, width, height, mask),
+        'planets': planets_on_sky(when, tangent_point, coef, width, height, mask),
     }
     manifest[photo_id] = entry
     print(f"{path.name} -> {photo_id}: {entry['title']}, centre {entry['centre']}, {matched} stars, {rms:.2f} px rms{''.join(f", {planet['name']} at {planet['position']}" for planet in entry['planets'])}")
@@ -685,9 +687,12 @@ if __name__ == '__main__':
     catalogue = load_catalogue()
     manifest = {entry['id']: entry for entry in json.loads(MANIFEST.read_text(encoding='utf-8'))} if MANIFEST.exists() else {}
     near = None
+    night = None
     for argument in sys.argv[1:]:
         if argument.startswith('--near='):
             near = tuple(float(angle) for angle in argument[len('--near='):].split(','))
+        elif argument.startswith('--date='):
+            night = date.fromisoformat(argument[len('--date='):])
         else:
-            write_photo(Path(argument), catalogue, manifest, near)
+            write_photo(Path(argument), catalogue, manifest, near, night)
     MANIFEST.write_text(json.dumps(sorted(manifest.values(), key=lambda entry: entry['date'] or ''), indent=1), encoding='utf-8')
