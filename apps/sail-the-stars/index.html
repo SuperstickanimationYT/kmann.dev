@@ -266,14 +266,17 @@
 </main>
 
 <aside class="studio-panel" data-studio-panel aria-label="Instruments">
-  <button type="button" class="studio-handle" data-studio-handle aria-expanded="true"><span class="studio-grabber"></span>Instruments</button>
+  <button type="button" class="studio-handle" data-studio-handle aria-expanded="true"><span class="studio-grabber"></span><span data-panel-title>Instruments</span></button>
   <div class="studio-panel-body">
     <div class="fh-panel">
-      <p class="fh-brief" data-explore-brief>
+      <div class="fh-actions" data-agency-only>
+        <button type="button" data-help-toggle aria-expanded="false">Help</button>
+      </div>
+      <p class="fh-brief" data-help data-explore-brief>
         Fly anywhere, from a moon's surface to the far side of the Milky Way. Click anything in view, or type a name under
         Select, then press Warp. Mission mode is a challenge; Space Agency has rockets.
       </p>
-      <p class="fh-brief" data-space-agency-brief hidden>
+      <p class="fh-brief" data-help data-space-agency-brief hidden>
         Real gravity and a two-stage rocket built from real parts, on the pad at Kennedy Space Center when you start near
         Earth. <kbd>Space</kbd> switches the engines on or off, <kbd>Enter</kbd> fires the next stage, and Build
         (<kbd>G</kbd>) designs your own.
@@ -283,9 +286,9 @@
         the Milky Way. Find the Sun and click it. Warp jumps are blind and burn fuel you cannot refill. The mission
         clock never stops; jumps and exposures add their length and every wrong claim costs an hour.
       </p>
-      <p class="fh-brief"><a href="real.html" target="_blank">What is real and what is made up</a></p>
+      <p class="fh-brief" data-help><a href="real.html" target="_blank">What is real and what is made up</a></p>
 
-      <label class="fh-field">
+      <label class="fh-field" data-not-agency>
         <span>Mode</span>
         <select data-mode>
           <option value="explore" selected>Explore: fly anywhere, no goal</option>
@@ -323,7 +326,7 @@
         <input type="checkbox" data-speculation>
         <span>Speculative: future settlements, a terraformed Venus, alien cities, wormholes and other guesses</span>
       </label>
-      <label class="fh-check">
+      <label class="fh-check" data-not-agency>
         <input type="checkbox" data-music checked>
         <span>Music in the opening cutscene</span>
       </label>
@@ -391,7 +394,7 @@
         </p>
       </fieldset>
 
-      <fieldset>
+      <fieldset data-help>
         <legend>Flight</legend>
         <ul class="fh-keys">
           <li><kbd>Drag</kbd> turn your head &middot; <kbd>&larr;&uarr;&rarr;&darr;</kbd> <kbd>Q</kbd><kbd>E</kbd> turn the ship</li>
