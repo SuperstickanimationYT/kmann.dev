@@ -1,5 +1,5 @@
 {
-  "bytes": 6454128,
+  "bytes": 6466488,
   "files": [
     "./",
     "data/photos.json",
@@ -19,6 +19,7 @@
     "photos/2026-08-30-203015.webp",
     "photos/2026-09-13-214924.webp",
     "photos/2026-10-14-222838.webp",
+    "photos/2026-10-14-230356.webp",
     "photos/2026-10-15-225118.webp",
     "photos/2026-12-10-192953.webp",
     "style.css",

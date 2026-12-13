@@ -27,13 +27,13 @@ For each photo it:
 5. Fits a cubic map from tangent-plane coordinates to pixels, growing from bright stars to Hp 9, and rejects the solve if stars miss by more than 4 px on average.
 6. Removes sky glow in linear light: a quartic surface through the 30th-percentile level of 48 cells across, fitted to the sky with bright cells (stars, Milky Way) rejected, is subtracted so the sky sits near black and photos blend into one mosaic.
 
-Close-ups and crops have too few bright stars for that search. Give the rough target in degrees and every photo after it is solved by triangles instead: the shapes of triangles among the 12 brightest stars are matched to triangles of Hipparcos stars within 8° of the target, which needs no field-of-view guess. Such photos keep every pixel, since a zoomed shot has no foreground.
+Close-ups and crops have too few bright stars for that search. Give the rough target in degrees and every photo after it is solved by triangles instead: the shapes of triangles among the 12 brightest stars are matched to triangles of Hipparcos stars within 8° of the target, which needs no field-of-view guess. A zoomed shot has no foreground, so it keeps every pixel, except an eyepiece shot, which keeps only the bright round field of view. If Hipparcos has too few stars in the field (a telescope view under 2° wide), the tool fetches a Gaia DR3 cone to G 12 within 1.5° of the target from VizieR and tries again. Only the target coordinates leave the machine.
 
 ```sh
 python apps/sky-survey/tools/solve-photos.py --near=10.68,41.27 m31-closeup.png
 ```
 
-The fit stays linear under 15 matched stars and quadratic under 40.
+The fit stays linear under 15 matched stars and quadratic under 40. A solve is refused if fewer than 12 stars match or they miss by more than 4 px on average.
 
 It writes `photos/<taken>.webp` (at most 3072 px, foreground in alpha) and merges the entry into `data/photos.json`:
 
