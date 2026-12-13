@@ -20,7 +20,7 @@ function contentsFor(button) {
   return parts;
 }
 
-export function showTipsAbove(dock, tip) {
+export function showDockTips(dock, tip) {
   let pointed = null;
 
   function hide() {
@@ -36,7 +36,9 @@ export function showTipsAbove(dock, tip) {
     const spot = button.getBoundingClientRect();
     const middle = spot.left + spot.width / 2 - room.left - tip.offsetWidth / 2;
     tip.style.left = `${Math.max(TIP_EDGE_PX, Math.min(room.width - tip.offsetWidth - TIP_EDGE_PX, middle))}px`;
-    tip.style.bottom = `${room.bottom - spot.top + TIP_LIFT_PX}px`;
+    const dockAtTop = room.top + room.height / 2 < window.innerHeight / 2;
+    tip.style.top = dockAtTop ? `${spot.bottom - room.top + TIP_LIFT_PX}px` : '';
+    tip.style.bottom = dockAtTop ? '' : `${room.bottom - spot.top + TIP_LIFT_PX}px`;
   }
 
   const buttonAt = (target) => (target instanceof Element && dock.contains(target) ? target.closest(BUTTONS) : null);

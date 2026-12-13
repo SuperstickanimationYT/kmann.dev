@@ -1,5 +1,5 @@
 import { drawAtlas } from './atlas.js';
-import { nameButton, showTipsAbove } from './dock-buttons.js';
+import { nameButton, showDockTips } from './dock-buttons.js';
 import { CAMERA, imageFromRows, levelsFor, measureSignal, skyFillsPixels } from './camera.js';
 import { createCutscene } from './cutscene.js';
 import { bodyDestination, craftDestination, craftNow, galaxyDestination, isSpeculative, listDestinations, nebulaDestination, placedNow, plainStarDestination, speculativeBodiesNow, starDestination, SUN_DESTINATION } from './destinations.js';
@@ -38,7 +38,7 @@ import { drawCraftMarks, drawCraftPath, drawOrbits } from './orbits.js';
 import { cruiseOf, cruisePoint, flightDates, isOut, loadSpacecraft, placeSpacecraft } from './spacecraft.js';
 import { createPathTracer } from './craft-path-line.js';
 import { offsetInStretch } from './spacecraft-paths.js';
-import { backToNow, borrowClock, describeRate, EARLIEST_MS, faster, hitTimeLimit, jumpTo, LATEST_MS, ownSimNow, paused, playFrom, realTime, returnClock, simNow, simYearsSinceJ2000, slower, togglePause } from './sim-clock.js';
+import { backToNow, borrowClock, describeRate, EARLIEST_MS, faster, fasterForward, hitTimeLimit, jumpTo, keepForward, LATEST_MS, ownSimNow, paused, playFrom, realTime, returnClock, simNow, simYearsSinceJ2000, slower, slowerForward, togglePause } from './sim-clock.js';
 import { EYE_HEIGHT_METRES, groundFrame, groundHeightMetres, mappedHeightKm } from './terrain.js';
 import { createGroundPatches } from './ground-patches.js';
 import { createSpeedDial, createThumbStick, createTwoFingerGesture, touchScreen } from './touch-controls.js';
@@ -687,6 +687,7 @@ function setMode(name) {
   if (!mode.solarSystem) timePanel.hidden = true;
   longExposureField.hidden = !mode.longExposure;
   if (mode.rocket || agency.rocketOn()) agency.setRocket(mode.rocket);
+  if (mode.rocket) changeTime(keepForward);
   exploreBrief.hidden = mode !== MODES.explore;
   spaceAgencyBrief.hidden = mode !== MODES.spaceAgency;
   missionBrief.hidden = mode.solarSystem;
@@ -2368,8 +2369,8 @@ window.addEventListener('keydown', (event) => {
   else if (event.code === 'KeyJ' && game.mode.interstellar) jump();
   else if (event.code === 'KeyC') faceDirection(game.basis.forward);
   else if (event.code === 'KeyM' && game.mode.interstellar) toggleAtlas();
-  else if (event.code === 'Comma' && game.mode.solarSystem) changeTime(slower);
-  else if (event.code === 'Period' && game.mode.solarSystem) changeTime(faster);
+  else if (event.code === 'Comma' && game.mode.solarSystem) changeTime(game.mode.rocket ? slowerForward : slower);
+  else if (event.code === 'Period' && game.mode.solarSystem) changeTime(game.mode.rocket ? fasterForward : faster);
   else if (event.code === 'Slash' && game.mode.solarSystem) changeTime(togglePause);
   else if (event.code === 'KeyO' && game.mode.solarSystem) setOrbits(!orbitsShown());
   else if (event.code === 'KeyU' && !lineupButton.hidden) setLineup(!lineup);
@@ -2445,8 +2446,8 @@ timeButton.addEventListener('click', () => {
   if (!timePanel.hidden) agency.closeBurnPanel();
 });
 $('[data-time-close]').addEventListener('click', () => timeButton.click());
-$('[data-time-slower]').addEventListener('click', () => changeTime(slower));
-$('[data-time-faster]').addEventListener('click', () => changeTime(faster));
+$('[data-time-slower]').addEventListener('click', () => changeTime(game.mode.rocket ? slowerForward : slower));
+$('[data-time-faster]').addEventListener('click', () => changeTime(game.mode.rocket ? fasterForward : faster));
 $('[data-time-pause]').addEventListener('click', () => changeTime(togglePause));
 $('[data-time-now]').addEventListener('click', () => changeTime(backToNow));
 simDateInput.addEventListener('change', () => {
@@ -2500,6 +2501,7 @@ const agency = createSpaceAgency({
   showStatus,
   spokenName,
   spotOnStage,
+  formatSimDate,
   toBodyLocal,
   GROUND_CHECK_KM,
   LANDER_MARK_RAISED_RADII,
@@ -2561,7 +2563,7 @@ document.addEventListener('fullscreenchange', () => {
 window.addEventListener('resize', showPanelState);
 new ResizeObserver(() => stage.style.setProperty('--dock-height', `${dock.offsetHeight}px`)).observe(dock);
 showPanelState();
-showTipsAbove(dock, $('[data-tip]'));
+showDockTips(dock, $('[data-tip]'));
 document.querySelectorAll('[data-align]').forEach((button) => button.addEventListener('click', () => faceDirection(game.basis.forward)));
 modeSelect.addEventListener('change', () => (leavingSolarSystem() ? newGame() : setMode(modeSelect.value)));
 $('[data-select-form]').addEventListener('submit', (event) => {
