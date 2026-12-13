@@ -26,6 +26,7 @@ For each photo it:
 4. Turns the ten brightest into camera rays. Each pair is matched to Hipparcos pairs at the same angle; the rotation those two pairs imply is kept when the next 40 stars land on catalogue stars far more often than chance.
 5. Fits a cubic map from tangent-plane coordinates to pixels, growing from bright stars to Hp 9, and rejects the solve if stars miss by more than 4 px on average.
 6. Removes sky glow in linear light: a quartic surface through the 30th-percentile level of 48 cells across, fitted to the sky with bright cells (stars, Milky Way) rejected, is subtracted so the sky sits near black and photos blend into one mosaic.
+7. Places the planets at the capture time (EXIF time and UTC offset; without an offset, this computer's time zone) with astropy's built-in offline ephemeris, and keeps those that fall on the photo's sky. A planet shows in a photo as a bright star that is not on the map, so the viewer rings and labels it with the date.
 
 Close-ups and crops have too few bright stars for that search. Give the rough target in degrees and every photo after it is solved by triangles instead: the shapes of triangles among the 12 brightest stars are matched to triangles of Hipparcos stars within 8° of the target, which needs no field-of-view guess. A zoomed shot has no foreground, so it keeps every pixel, except an eyepiece shot, which keeps only the bright round field of view. If Hipparcos has too few stars in the field (a telescope view under 2° wide), the tool fetches a Gaia DR3 cone to G 12 within 1.5° of the target from VizieR and tries again. Only the target coordinates leave the machine.
 
@@ -45,6 +46,7 @@ It writes `photos/<taken>.webp` (at most 3072 px, foreground in alpha, fading in
 | `tangentPoint` | `[ra, dec]` of the tangent plane |
 | `pixelFromStandard` | `x` and `y`: 10 cubic coefficients each, for terms 1, ξ, η, ξ², ξη, η², ξ³, ξ²η, ξη², η³, with ξ east and η north in degrees; pixels run right and down from the top-left corner |
 | `fit` | Stars matched and the RMS miss in output pixels |
+| `planets` | `name` and `[ra, dec]` of each planet on the photo's sky at capture time |
 
 The viewer evaluates the cubic per screen pixel, so lens distortion is drawn as photographed.
 

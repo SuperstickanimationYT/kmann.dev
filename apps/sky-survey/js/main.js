@@ -53,6 +53,7 @@ function layerSettings(photos) {
   return {
     photos: data.has('photos'),
     photoNames: data.has('photoNames'),
+    planets: data.has('planets'),
     stars: data.has('stars'),
     starNames: data.has('starNames'),
     figures: data.has('figures'),
@@ -68,7 +69,12 @@ function layerSettings(photos) {
 
 function photoSummary(entry) {
   const [ra, dec] = entry.centre.map((degrees) => degrees * DEGREES);
-  return { ...entry, centre: fromRaDec(ra, dec), field: Math.min(2.3 * entry.radiusDegrees, 170) * DEGREES };
+  const planets = (entry.planets ?? []).map((planet) => ({
+    label: entry.date ? `${planet.name} · ${entry.date}` : planet.name,
+    name: planet.name,
+    position: fromRaDec(planet.position[0] * DEGREES, planet.position[1] * DEGREES),
+  }));
+  return { ...entry, planets, centre: fromRaDec(ra, dec), field: Math.min(2.3 * entry.radiusDegrees, 170) * DEGREES };
 }
 
 function listPhotos(photos, onGo) {

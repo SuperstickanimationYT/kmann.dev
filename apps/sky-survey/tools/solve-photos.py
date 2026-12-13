@@ -7,10 +7,13 @@ import sys
 import time
 import urllib.parse
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
+from astropy.coordinates import get_body
+from astropy.utils import iers
+from astropy.time import Time
 from PIL import Image, ImageOps
 from scipy.ndimage import (binary_closing, binary_dilation, binary_erosion, binary_fill_holes, binary_opening,
                            distance_transform_edt, gaussian_filter, label, maximum_filter, median_filter, minimum_filter, uniform_filter, zoom)
@@ -69,6 +72,8 @@ GLOW_FLOOR_PERCENTILE = 30
 BLACK_LEVEL = 0.0015
 GLOW_SAMPLE_STEP = 8
 DEG = math.pi / 180
+iers.conf.auto_download = False
+PLANETS = ('Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune')
 CATALOGUE_DTYPE = np.dtype([('ra', '<f4'), ('dec', '<f4'), ('mag', '<i2'), ('bv', '<i2'), ('hip', '<u4')])
 
 
@@ -94,7 +99,8 @@ def dng_preview(path):
     exif = tiff_entries(data, struct.unpack('<I', root[34665][2])[0])
     focal35 = struct.unpack('<H', exif[41989][2][:2])[0] if 41989 in exif else None
     taken = ascii_tag(data, exif[36867]) if 36867 in exif else ascii_tag(data, root[306])
-    return Image.open(io.BytesIO(data[start:start + length])), focal35, taken
+    utc_offset = ascii_tag(data, exif[36881]) if 36881 in exif else None
+    return Image.open(io.BytesIO(data[start:start + length])), focal35, taken, utc_offset
 
 
 def embedded_exif(image):
@@ -106,17 +112,29 @@ def embedded_exif(image):
     return exif
 
 
+def clock_time(taken, utc_offset):
+    if not taken:
+        return None
+    local = datetime.strptime(taken, '%Y:%m:%d %H:%M:%S')
+    if not utc_offset:
+        return local.astimezone()
+    sign = -1 if utc_offset.startswith('-') else 1
+    hours, minutes = (int(part) for part in utc_offset.lstrip('+-').split(':'))
+    return local.replace(tzinfo=timezone(sign * timedelta(hours=hours, minutes=minutes)))
+
+
 def load_photo(path):
     if path.suffix.lower() == '.dng':
-        image, focal35, taken = dng_preview(path)
+        image, focal35, taken, utc_offset = dng_preview(path)
     else:
         image = Image.open(path)
         exif = embedded_exif(image)
         details = exif.get_ifd(0x8769)
         focal35 = details.get(41989)
         taken = details.get(36867) or exif.get(306)
+        utc_offset = details.get(36881)
         image = ImageOps.exif_transpose(image)
-    return image.convert('RGB'), focal35, datetime.strptime(taken, '%Y:%m:%d %H:%M:%S') if taken else None
+    return image.convert('RGB'), focal35, clock_time(taken, utc_offset)
 
 
 def mask_cell(rgb):
@@ -610,6 +628,26 @@ def soft_alpha(mask, width, height):
     return Image.fromarray((ramp * ramp * (3 - 2 * ramp) * 255 + 0.5).astype(np.uint8))
 
 
+def planets_on_sky(taken, tangent_point, coef, width, height, mask):
+    if taken is None:
+        return []
+    when = Time(taken.astimezone(timezone.utc).replace(tzinfo=None), scale='utc')
+    found = []
+    for name in PLANETS:
+        position = get_body(name.lower(), when)
+        ra, dec = position.ra.radian, position.dec.radian
+        direction = np.array([math.cos(dec) * math.cos(ra), math.cos(dec) * math.sin(ra), math.sin(dec)])
+        standard, along = standard_coordinates(direction[None], tangent_point)
+        if along[0] <= 0:
+            continue
+        x, y = polynomial_terms(standard)[0] @ coef
+        if not (0 <= x < width and 0 <= y < height):
+            continue
+        if mask[int(y * mask.shape[0] / height), int(x * mask.shape[1] / width)]:
+            found.append({'name': name, 'position': ra_dec(direction)})
+    return found
+
+
 def write_photo(path, catalogue, manifest, near):
     image, mask, taken, tangent_point, coef, rms, matched = solve(path, catalogue, near)
     coef = np.vstack([coef, np.zeros((10 - len(coef), 2))])
@@ -637,9 +675,10 @@ def write_photo(path, catalogue, manifest, near):
         'tangentPoint': ra_dec(tangent_basis(*tangent_point)[2]),
         'pixelFromStandard': {axis_name: [float(f'{c * shrink:.9g}') for c in coef[:, i]] for i, axis_name in enumerate('xy')},
         'fit': {'stars': matched, 'rmsPixels': round(rms * shrink, 2)},
+        'planets': planets_on_sky(taken, tangent_point, coef, width, height, mask),
     }
     manifest[photo_id] = entry
-    print(f"{path.name} -> {photo_id}: {entry['title']}, centre {entry['centre']}, {matched} stars, {rms:.2f} px rms")
+    print(f"{path.name} -> {photo_id}: {entry['title']}, centre {entry['centre']}, {matched} stars, {rms:.2f} px rms{''.join(f", {planet['name']} at {planet['position']}" for planet in entry['planets'])}")
 
 
 if __name__ == '__main__':
