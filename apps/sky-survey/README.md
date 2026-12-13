@@ -12,19 +12,32 @@ The address bar keeps the view as `#ra=<deg>&dec=<deg>&field=<deg>`, so any view
 
 ## Photos
 
-Each entry in `PHOTOS` (`js/photos.js`) pins one image to the sky with a gnomonic (TAN) projection, the same model as a FITS TAN WCS:
+`tools/solve-photos.py` plate solves photos against `data/stars.bin`, so no star needs labelling by hand:
+
+```sh
+python apps/sky-survey/tools/solve-photos.py <photo.dng|.jpg|.png> ...
+```
+
+For each photo it:
+
+1. Reads the image. A Samsung Expert RAW DNG gives up its full-size JPEG preview, and the EXIF 35 mm focal length becomes the starting guess for the field of view. Without EXIF it tries fields from 20° to 108°.
+2. Masks the foreground. A quadratic colour and brightness model of the sky is fitted with outlier rejection; houses, trees and fences fall far off it and turn transparent.
+3. Finds stars twice, once with diffuse glow such as the Milky Way removed and once without.
+4. Turns the ten brightest into camera rays. Each pair is matched to Hipparcos pairs at the same angle; the rotation those two pairs imply is kept when the next 40 stars land on catalogue stars far more often than chance.
+5. Fits a cubic map from tangent-plane coordinates to pixels, growing from bright stars to Hp 9, and rejects the solve if stars miss by more than 4 px on average.
+
+It writes `photos/<taken>.webp` (at most 3072 px, foreground in alpha) and merges the entry into `data/photos.json`:
 
 | Field | Meaning |
 | --- | --- |
-| `id`, `title` | Key for the layer toggle, and the label drawn on the sky |
-| `src` | Image path, relative to the app folder (`photos/…`) |
-| `size` | `[width, height]` of the original image in pixels |
-| `referencePixel` | `[x, y]`, x right and y down from the top-left corner |
-| `skyAtReferencePixel` | `[ra, dec]` in degrees, J2000, at that pixel |
-| `degreesEastNorthPerPixel` | `[[eastPerX, eastPerY], [northPerX, northPerY]]`: how far one pixel step moves on the tangent plane |
+| `id`, `title`, `date` | Capture time as id; the title names the constellations most in view |
+| `src`, `size` | Image path and its `[width, height]` |
+| `centre`, `radiusDegrees` | Sky `[ra, dec]` at the image centre, and the angle out to the farthest corner |
+| `tangentPoint` | `[ra, dec]` of the tangent plane |
+| `pixelFromStandard` | `x` and `y`: 10 cubic coefficients each, for terms 1, ξ, η, ξ², ξη, η², ξ³, ξ²η, ξη², η³, with ξ east and η north in degrees; pixels run right and down from the top-left corner |
+| `fit` | Stars matched and the RMS miss in output pixels |
 
-An unrotated photo with north up and east left at 2″ per pixel has `[[-2/3600, 0], [0, -2/3600]]`.
-Images larger than the GPU's texture limit are scaled down on load.
+The viewer evaluates the cubic per screen pixel, so lens distortion is drawn as photographed.
 
 ## Data
 

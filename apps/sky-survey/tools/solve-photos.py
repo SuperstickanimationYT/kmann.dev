@@ -1,0 +1,371 @@
+import io
+import json
+import math
+import struct
+import sys
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageOps
+from scipy.ndimage import (binary_closing, binary_erosion, binary_fill_holes, binary_opening, gaussian_filter, label,
+                           maximum_filter, median_filter, minimum_filter, zoom)
+from scipy.spatial import cKDTree
+
+APP = Path(__file__).resolve().parent.parent
+STARS = APP / 'data' / 'stars.bin'
+SKY = APP / 'data' / 'sky.json'
+MANIFEST = APP / 'data' / 'photos.json'
+PHOTO_DIR = APP / 'photos'
+
+FULL_FRAME_DIAGONAL_MM = 43.27
+WHOLE_SKY_SQUARE_DEGREES = 41253
+OUTPUT_LONG_SIDE = 3072
+WEBP_QUALITY = 82
+MASK_CELLS_ACROSS = 500
+FOREGROUND_SCORE = 7
+DETECTIONS = 400
+PAIR_STARS = 10
+VOTING_STARS = 40
+PAIR_MAGNITUDE = 4.3
+VOTING_MAGNITUDE = 5.2
+VOTE_RADIUS_PX = 12
+PAIR_ANGLE_SLACK = 0.015
+HYPOTHESES_REFINED = 4
+REFINEMENT = [(6.0, 12, 2), (6.5, 6, 3), (7.5, 4, 3), (8.5, 3, 3), (9, 3, 3)]
+MAXIMUM_ACCEPTED_RMS_PX = 4
+DEG = math.pi / 180
+CATALOGUE_DTYPE = np.dtype([('ra', '<f4'), ('dec', '<f4'), ('mag', '<i2'), ('bv', '<i2'), ('hip', '<u4')])
+
+
+def tiff_entries(data, offset):
+    count = struct.unpack_from('<H', data, offset)[0]
+    return {
+        struct.unpack_from('<H', data, offset + 2 + 12 * i)[0]: struct.unpack_from('<HHI4s', data, offset + 2 + 12 * i)[1:]
+        for i in range(count)
+    }
+
+
+def ascii_tag(data, entry):
+    _, count, value = entry
+    raw = value[:count] if count <= 4 else data[struct.unpack('<I', value)[0]:struct.unpack('<I', value)[0] + count]
+    return raw.rstrip(b'\0').decode()
+
+
+def dng_preview(path):
+    data = path.read_bytes()
+    root = tiff_entries(data, struct.unpack_from('<I', data, 4)[0])
+    preview = tiff_entries(data, struct.unpack('<I', root[330][2])[0])
+    start, length = struct.unpack('<I', preview[273][2])[0], struct.unpack('<I', preview[279][2])[0]
+    exif = tiff_entries(data, struct.unpack('<I', root[34665][2])[0])
+    focal35 = struct.unpack('<H', exif[41989][2][:2])[0] if 41989 in exif else None
+    taken = ascii_tag(data, exif[36867]) if 36867 in exif else ascii_tag(data, root[306])
+    return Image.open(io.BytesIO(data[start:start + length])), focal35, taken
+
+
+def load_photo(path):
+    if path.suffix.lower() == '.dng':
+        image, focal35, taken = dng_preview(path)
+    else:
+        image = Image.open(path)
+        exif = image.getexif()
+        details = exif.get_ifd(0x8769)
+        focal35 = details.get(41989)
+        taken = details.get(36867) or exif.get(306)
+        image = ImageOps.exif_transpose(image)
+    return image.convert('RGB'), focal35, datetime.strptime(taken, '%Y:%m:%d %H:%M:%S') if taken else None
+
+
+def mask_cell(rgb):
+    return max(1, round(max(rgb.shape[:2]) / MASK_CELLS_ACROSS))
+
+
+def sky_mask(rgb):
+    cell = mask_cell(rgb)
+    small = np.stack([median_filter(rgb[::cell, ::cell, c], size=5) for c in range(3)], -1)
+    total = small.sum(axis=-1, keepdims=True) + 0.03
+    features = np.concatenate([small / total, 0.15 * np.log(total)], axis=-1)
+    h, w, k = features.shape
+    ys, xs = np.mgrid[0:h, 0:w]
+    u, v = xs / w - 0.5, ys / h - 0.5
+    terms = np.stack([np.ones_like(u), u, v, u * u, u * v, v * v], -1).reshape(-1, 6)
+    flat = features.reshape(-1, k)
+    typical = np.median(flat, axis=0)
+    spread = 1.4826 * np.median(np.abs(flat - typical), axis=0) + 1e-4
+    sky = (np.abs(flat - typical) / spread).max(axis=1) < 2.5
+    for _ in range(12):
+        coef, *_ = np.linalg.lstsq(terms[sky], flat[sky], rcond=None)
+        residual = flat - terms @ coef
+        sigma = 1.4826 * np.median(np.abs(residual[sky]), axis=0) + 1e-4
+        score = (np.abs(residual) / sigma).max(axis=1)
+        sky = score < 3
+    margin = 6
+    padded = np.pad((score < FOREGROUND_SCORE).reshape(h, w), margin, mode="edge")
+    mask = binary_closing(binary_opening(padded, iterations=2), iterations=3)[margin:-margin, margin:-margin]
+    regions, count = label(mask)
+    if count > 1:
+        sizes = np.bincount(regions.ravel())
+        sizes[0] = 0
+        mask = regions == sizes.argmax()
+    return binary_fill_holes(mask)
+
+
+def full_size(mask, h, w):
+    return zoom(mask.astype(np.float32), (h / mask.shape[0], w / mask.shape[1]), order=0)[:h, :w] > 0.5
+
+
+def block_background(gray, block=64):
+    h, w = gray.shape
+    bh, bw = h // block, w // block
+    tiles = gray[:bh * block, :bw * block].reshape(bh, block, bw, block).transpose(0, 2, 1, 3).reshape(bh, bw, -1)
+    return zoom(gaussian_filter(np.median(tiles, axis=2), 1), (h / bh, w / bw), order=1)[:h, :w]
+
+
+def detect_stars(rgb, mask, diffuse_glow_removed):
+    gray = rgb.mean(axis=2)
+    h, w = gray.shape
+    if diffuse_glow_removed:
+        size = max(7, round(max(h, w) / 400))
+        background = gaussian_filter(maximum_filter(minimum_filter(gray, size), size), size / 2)
+    else:
+        background = block_background(gray)
+    residual = gray - background
+    smooth = gaussian_filter(residual, 1.2)
+    usable = binary_erosion(full_size(mask, h, w), iterations=12)
+    noise = 1.4826 * np.median(np.abs(smooth[usable] - np.median(smooth[usable])))
+    peaks = (smooth == maximum_filter(smooth, size=9)) & (smooth > 6 * noise) & usable
+    peaks[:5], peaks[-5:], peaks[:, :5], peaks[:, -5:] = False, False, False, False
+    offsets = np.arange(-3, 4)
+    stars = []
+    for y, x in zip(*np.nonzero(peaks)):
+        patch = np.clip(residual[y - 3:y + 4, x - 3:x + 4], 0, None)
+        total = patch.sum()
+        if total > 0:
+            stars.append((x + (patch.sum(axis=0) * offsets).sum() / total, y + (patch.sum(axis=1) * offsets).sum() / total, total))
+    stars = np.array(stars)
+    return stars[np.argsort(-stars[:, 2])][:DETECTIONS]
+
+
+def load_catalogue():
+    raw = np.fromfile(STARS, dtype=CATALOGUE_DTYPE)
+    ra, dec = np.radians(raw['ra'].astype(np.float64)), np.radians(raw['dec'].astype(np.float64))
+    return np.stack([np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)], -1), raw['mag'] / 1000, raw['hip']
+
+
+def triad(a, b):
+    first = a / np.linalg.norm(a, axis=-1, keepdims=True)
+    second = np.cross(a, b)
+    second /= np.linalg.norm(second, axis=-1, keepdims=True)
+    return np.stack([first, second, np.cross(first, second)], -1)
+
+
+def camera_rays(stars, width, height, focal):
+    v = np.stack([stars[:, 0] - width / 2, stars[:, 1] - height / 2, np.full(len(stars), focal)], -1)
+    return v / np.linalg.norm(v, axis=1, keepdims=True)
+
+
+def likely_orientations(stars, width, height, focals, catalogue):
+    vectors, mags, _ = catalogue
+    bright = vectors[mags < PAIR_MAGNITUDE]
+    voters = vectors[mags < VOTING_MAGNITUDE]
+    voter_tree = cKDTree(voters)
+    density = len(voters) / WHOLE_SKY_SQUARE_DEGREES
+    first, second = np.triu_indices(len(bright), 1)
+    separations = np.arccos(np.clip((bright[first] * bright[second]).sum(1), -1, 1))
+    order = np.argsort(separations)
+    separations, first, second = separations[order], first[order], second[order]
+    candidates = []
+    for focal in focals:
+        best = (-math.inf, None, focal)
+        radius_deg = min(0.5, max(0.12, math.degrees(VOTE_RADIUS_PX / focal)))
+        chord = 2 * math.sin(radius_deg * DEG / 2)
+        chance = VOTING_STARS * density * math.pi * radius_deg ** 2
+        rays = camera_rays(stars[:VOTING_STARS], width, height, focal)
+        for a in range(PAIR_STARS):
+            for b in range(a + 1, PAIR_STARS):
+                angle = math.acos(np.clip(rays[a] @ rays[b], -1, 1))
+                if angle < 3 * DEG:
+                    continue
+                lo, hi = np.searchsorted(separations, [angle * (1 - PAIR_ANGLE_SLACK), angle * (1 + PAIR_ANGLE_SLACK)])
+                if hi <= lo:
+                    continue
+                ends = np.concatenate([first[lo:hi], second[lo:hi]]), np.concatenate([second[lo:hi], first[lo:hi]])
+                rotations = triad(bright[ends[0]], bright[ends[1]]) @ triad(rays[a][None], rays[b][None])[0].T
+                landed = np.einsum('hij,nj->hni', rotations, rays).reshape(-1, 3)
+                distances, _ = voter_tree.query(landed, distance_upper_bound=chord)
+                votes = np.isfinite(distances).reshape(len(rotations), -1).sum(1)
+                k = votes.argmax()
+                significance = (votes[k] - chance) / math.sqrt(chance + 1)
+                if significance > best[0]:
+                    best = (significance, rotations[k], focal)
+        if best[1] is not None:
+            candidates.append(best)
+    return sorted(candidates, key=lambda candidate: -candidate[0])[:HYPOTHESES_REFINED]
+
+
+def tangent_basis(ra, dec):
+    east = np.array([-math.sin(ra), math.cos(ra), 0])
+    north = np.array([-math.sin(dec) * math.cos(ra), -math.sin(dec) * math.sin(ra), math.cos(dec)])
+    forward = np.array([math.cos(dec) * math.cos(ra), math.cos(dec) * math.sin(ra), math.sin(dec)])
+    return east, north, forward
+
+
+def standard_coordinates(vectors, tangent_point):
+    east, north, forward = tangent_basis(*tangent_point)
+    along = vectors @ forward
+    return np.degrees(np.stack([vectors @ east / along, vectors @ north / along], -1)), along
+
+
+def polynomial_terms(standard, order=3):
+    xi, eta = standard[:, 0], standard[:, 1]
+    columns = [np.ones_like(xi)]
+    for degree in range(1, order + 1):
+        columns += [xi ** (degree - q) * eta ** q for q in range(degree + 1)]
+    return np.stack(columns, -1)
+
+
+def clipped_fit(standard, pixels, order):
+    terms = polynomial_terms(standard, order)
+    kept = np.ones(len(terms), bool)
+    for _ in range(5):
+        coef, *_ = np.linalg.lstsq(terms[kept], pixels[kept], rcond=None)
+        misses = np.linalg.norm(terms @ coef - pixels, axis=1)
+        rms = math.sqrt(np.mean(misses[kept] ** 2))
+        kept = misses < max(3 * rms, 1.0)
+    return coef, rms, int(kept.sum())
+
+
+def refine(stars, width, height, rotation, focal, catalogue):
+    vectors, mags, _ = catalogue
+    axis = rotation @ np.array([0, 0, 1.0])
+    tangent_point = (math.atan2(axis[1], axis[0]) % (2 * math.pi), math.asin(axis[2]))
+    seeds = stars[:60]
+    landed = camera_rays(seeds, width, height, focal) @ rotation.T
+    bright = vectors[mags < 5.5]
+    distances, nearest = cKDTree(bright).query(landed, distance_upper_bound=2 * math.sin(0.25 * DEG))
+    found = np.isfinite(distances)
+    coef, rms, _ = clipped_fit(standard_coordinates(bright[nearest[found]], tangent_point)[0], seeds[found, :2], 1 if found.sum() < 15 else 2)
+    star_tree = cKDTree(stars[:, :2])
+    for limit, radius_floor, order in REFINEMENT:
+        standard, along = standard_coordinates(vectors[mags < limit], tangent_point)
+        standard = standard[along > 0.25]
+        predicted = polynomial_terms(standard, 1 if len(coef) == 3 else 2 if len(coef) == 6 else 3) @ coef
+        inside = (predicted[:, 0] > 0) & (predicted[:, 0] < width) & (predicted[:, 1] > 0) & (predicted[:, 1] < height)
+        distances, star_index = star_tree.query(predicted[inside], distance_upper_bound=max(3 * rms, radius_floor))
+        hit = np.isfinite(distances)
+        _, first_hit = np.unique(star_index[hit], return_index=True)
+        coef, rms, matched = clipped_fit(standard[inside][hit][first_hit], stars[star_index[hit][first_hit], :2], order)
+    return tangent_point, coef, rms, matched
+
+
+def standard_at_pixel(coef, pixel):
+    linear = coef[1:3].T
+    s = np.linalg.solve(linear, pixel - coef[0])
+    for _ in range(30):
+        step = 1e-4
+        here = polynomial_terms(s[None])[0] @ coef
+        jacobian = np.stack([(polynomial_terms((s + d)[None])[0] @ coef - here) / step for d in np.eye(2) * step], -1)
+        s = s - np.linalg.solve(jacobian, here - pixel)
+    return s
+
+
+def sky_from_standard(standard, tangent_point):
+    east, north, forward = tangent_basis(*tangent_point)
+    xi, eta = np.radians(standard)
+    v = forward + xi * east + eta * north
+    return v / np.linalg.norm(v)
+
+
+def ra_dec(v):
+    return [round(math.degrees(math.atan2(v[1], v[0])) % 360, 5), round(math.degrees(math.asin(v[2])), 5)]
+
+
+def solve(path, catalogue):
+    image, focal35, taken = load_photo(path)
+    rgb = np.asarray(image, dtype=np.float32) / 255
+    height, width, _ = rgb.shape
+    mask = sky_mask(rgb)
+    diagonal = math.hypot(width, height)
+    if focal35:
+        focals = diagonal / 2 / (FULL_FRAME_DIAGONAL_MM / 2 / focal35) * np.array([1, 0.96, 1.04, 0.92, 1.08, 0.88, 1.12])
+    else:
+        focals = diagonal / 2 / np.tan(np.radians(np.arange(20, 110, 4)) / 2)
+    attempts = []
+    for diffuse_glow_removed in (True, False):
+        stars = detect_stars(rgb, mask, diffuse_glow_removed)
+        for _, rotation, focal in likely_orientations(stars, width, height, focals, catalogue):
+            attempts.append(refine(stars, width, height, rotation, focal, catalogue))
+    if not attempts:
+        raise RuntimeError(f'{path.name}: no orientation found')
+    tangent_point, coef, rms, matched = min(attempts, key=lambda attempt: attempt[2])
+    if rms > MAXIMUM_ACCEPTED_RMS_PX:
+        raise RuntimeError(f'{path.name}: best fit misses stars by {rms:.1f} px on average, so it is probably wrong')
+    return image, mask, taken, tangent_point, coef, rms, matched
+
+
+def constellation_title(tangent_point, coef, width, height, mask):
+    sky = json.loads(SKY.read_text(encoding='utf-8'))
+    raw = np.fromfile(STARS, dtype=CATALOGUE_DTYPE)
+    where = {int(hip): i for i, hip in enumerate(raw['hip'])}
+    counts = {}
+    for figure in sky['figures']:
+        hips = [hip for line in figure['lines'] for hip in line if hip in where]
+        if not hips:
+            continue
+        idx = np.array([where[hip] for hip in set(hips)])
+        ra, dec = np.radians(raw['ra'][idx].astype(np.float64)), np.radians(raw['dec'][idx].astype(np.float64))
+        vectors = np.stack([np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)], -1)
+        standard, along = standard_coordinates(vectors, tangent_point)
+        pixels = polynomial_terms(standard) @ coef
+        cells = (pixels / (width / mask.shape[1])).astype(int)
+        visible = (along > 0.3) & (pixels[:, 0] >= 0) & (pixels[:, 0] < width) & (pixels[:, 1] >= 0) & (pixels[:, 1] < height)
+        visible[visible] &= mask[np.clip(cells[visible, 1], 0, mask.shape[0] - 1), np.clip(cells[visible, 0], 0, mask.shape[1] - 1)]
+        if visible.sum():
+            counts[figure['name']] = visible.sum() / len(idx)
+    ranked = sorted(counts, key=counts.get, reverse=True)
+    return ' & '.join(ranked[:2])
+
+
+def soft_alpha(mask, width, height):
+    edge = binary_erosion(mask, iterations=1, border_value=1)
+    alpha = Image.fromarray((edge * 255).astype(np.uint8)).resize((width, height), Image.BILINEAR)
+    blur = max(2, width // 600)
+    return Image.fromarray(gaussian_filter(np.asarray(alpha, dtype=np.float32), blur).clip(0, 255).astype(np.uint8))
+
+
+def write_photo(path, catalogue, manifest):
+    image, mask, taken, tangent_point, coef, rms, matched = solve(path, catalogue)
+    width, height = image.size
+    shrink = min(1, OUTPUT_LONG_SIDE / max(width, height))
+    out_size = (round(width * shrink), round(height * shrink))
+    photo_id = taken.strftime('%Y-%m-%d-%H%M%S') if taken else path.stem.replace(' ', '-')
+    out = image.resize(out_size, Image.LANCZOS)
+    out.putalpha(soft_alpha(mask, *out_size))
+    PHOTO_DIR.mkdir(exist_ok=True)
+    out.save(PHOTO_DIR / f'{photo_id}.webp', quality=WEBP_QUALITY, method=6)
+    corners = [standard_at_pixel(coef, np.array(p, float)) for p in [(0, 0), (width, 0), (0, height), (width, height)]]
+    axis = tangent_basis(*tangent_point)[2]
+    radius = max(math.degrees(math.acos(np.clip(sky_from_standard(c, tangent_point) @ axis, -1, 1))) for c in corners)
+    centre = sky_from_standard(standard_at_pixel(coef, np.array([width / 2, height / 2])), tangent_point)
+    entry = {
+        'id': photo_id,
+        'title': constellation_title(tangent_point, coef, width, height, mask),
+        'date': taken.strftime('%Y-%m-%d') if taken else None,
+        'src': f'photos/{photo_id}.webp',
+        'size': list(out_size),
+        'centre': ra_dec(centre),
+        'radiusDegrees': round(radius * 1.02, 3),
+        'tangentPoint': ra_dec(tangent_basis(*tangent_point)[2]),
+        'pixelFromStandard': {axis_name: [float(f'{c * shrink:.9g}') for c in coef[:, i]] for i, axis_name in enumerate('xy')},
+        'fit': {'stars': matched, 'rmsPixels': round(rms * shrink, 2)},
+    }
+    manifest[photo_id] = entry
+    print(f"{path.name} -> {photo_id}: {entry['title']}, centre {entry['centre']}, {matched} stars, {rms:.2f} px rms")
+
+
+if __name__ == '__main__':
+    catalogue = load_catalogue()
+    manifest = {entry['id']: entry for entry in json.loads(MANIFEST.read_text(encoding='utf-8'))} if MANIFEST.exists() else {}
+    for argument in sys.argv[1:]:
+        write_photo(Path(argument), catalogue, manifest)
+    MANIFEST.write_text(json.dumps(sorted(manifest.values(), key=lambda entry: entry['date'] or ''), indent=1), encoding='utf-8')
