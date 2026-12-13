@@ -1,0 +1,24 @@
+{
+  "bytes": 1527507,
+  "files": [
+    "./",
+    "data/sky.json",
+    "data/stars.bin",
+    "index.html",
+    "js/catalog.js",
+    "js/controls.js",
+    "js/labels.js",
+    "js/main.js",
+    "js/photos.js",
+    "js/renderer.js",
+    "js/search.js",
+    "js/sphere.js",
+    "style.css",
+    "manifest.webmanifest",
+    "../../assets/img/mark.svg",
+    "../../assets/css/site.css",
+    "../../assets/css/studio.css",
+    "../../assets/js/studio.js",
+    "../../assets/js/offline.js"
+  ]
+}
