@@ -8,8 +8,8 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageOps
-from scipy.ndimage import (binary_closing, binary_erosion, binary_fill_holes, binary_opening, gaussian_filter, label,
-                           maximum_filter, median_filter, minimum_filter, zoom)
+from scipy.ndimage import (binary_closing, binary_dilation, binary_erosion, binary_fill_holes, binary_opening,
+                           gaussian_filter, label, maximum_filter, median_filter, minimum_filter, uniform_filter, zoom)
 from scipy.spatial import cKDTree
 
 APP = Path(__file__).resolve().parent.parent
@@ -24,6 +24,8 @@ OUTPUT_LONG_SIDE = 3072
 WEBP_QUALITY = 82
 MASK_CELLS_ACROSS = 500
 FOREGROUND_SCORE = 7
+STAR_DENSITY_WINDOW = 1 / 30
+STARLESS_FRACTION = 0.08
 DETECTIONS = 400
 PAIR_STARS = 10
 VOTING_STARS = 40
@@ -85,6 +87,25 @@ def mask_cell(rgb):
     return max(1, round(max(rgb.shape[:2]) / MASK_CELLS_ACROSS))
 
 
+def faint_peaks(gray):
+    size = max(7, round(max(gray.shape) / 400))
+    smooth = gaussian_filter(gray - gaussian_filter(maximum_filter(minimum_filter(gray, size), size), size / 2), 1.2)
+    noise = 1.4826 * np.median(np.abs(smooth - np.median(smooth)))
+    return (smooth == maximum_filter(smooth, size=9)) & (smooth > 5 * noise)
+
+
+def starless(rgb, cell, colour_sky):
+    peaks = faint_peaks(rgb.mean(axis=2))
+    h, w = colour_sky.shape
+    counts = peaks[:h * cell, :w * cell]
+    counts = np.pad(counts, ((0, h * cell - counts.shape[0]), (0, w * cell - counts.shape[1])))
+    counts = counts.reshape(h, cell, w, cell).sum(axis=(1, 3)).astype(np.float32)
+    window = 2 * round(max(h, w) * STAR_DENSITY_WINDOW) + 1
+    density = uniform_filter(counts, window, mode='reflect')
+    empty = density < STARLESS_FRACTION * np.median(density[colour_sky])
+    return binary_dilation(empty, iterations=window // 2)
+
+
 def sky_mask(rgb):
     cell = mask_cell(rgb)
     small = np.stack([median_filter(rgb[::cell, ::cell, c], size=5) for c in range(3)], -1)
@@ -105,7 +126,8 @@ def sky_mask(rgb):
         score = (np.abs(residual) / sigma).max(axis=1)
         sky = score < 3
     margin = 6
-    padded = np.pad((score < FOREGROUND_SCORE).reshape(h, w), margin, mode="edge")
+    colour_sky = (score < FOREGROUND_SCORE).reshape(h, w)
+    padded = np.pad(colour_sky & ~starless(rgb, cell, colour_sky), margin, mode="edge")
     mask = binary_closing(binary_opening(padded, iterations=2), iterations=3)[margin:-margin, margin:-margin]
     regions, count = label(mask)
     if count > 1:
