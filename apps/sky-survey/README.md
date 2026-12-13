@@ -21,7 +21,7 @@ python apps/sky-survey/tools/solve-photos.py <photo.dng|.jpg|.png> ...
 For each photo it:
 
 1. Reads the image. A Samsung Expert RAW DNG gives up its full-size JPEG preview, and the EXIF 35 mm focal length becomes the starting guess for the field of view. Without EXIF it tries fields from 20° to 108°.
-2. Masks the foreground. A quadratic colour and brightness model of the sky is fitted with outlier rejection; houses, trees and fences fall far off it and turn transparent. Regions with almost no stars are cut too, which catches lit walls coloured like the sky, cloud and horizon glow too bright to show stars.
+2. Masks the foreground. A quadratic colour and brightness model of the sky is fitted with outlier rejection; houses, trees and fences fall far off it and turn transparent. Lit branches too thin for that model are caught pixel by pixel: clusters brighter than the sky and far off its colour that touch the frame edge or other foreground are cut with a small margin. Regions with almost no stars are cut too, which catches lit walls coloured like the sky, cloud and horizon glow too bright to show stars.
 3. Finds stars twice, once with diffuse glow such as the Milky Way removed and once without.
 4. Turns the ten brightest into camera rays. Each pair is matched to Hipparcos pairs at the same angle; the rotation those two pairs imply is kept when the next 40 stars land on catalogue stars far more often than chance.
 5. Fits a cubic map from tangent-plane coordinates to pixels, growing from bright stars to Hp 9, and rejects the solve if stars miss by more than 4 px on average.

@@ -28,6 +28,8 @@ OUTPUT_LONG_SIDE = 3072
 WEBP_QUALITY = 82
 MASK_CELLS_ACROSS = 500
 FOREGROUND_SCORE = 7
+LIT_FOREGROUND_CELLS = 10
+LIT_FOREGROUND_MARGIN_CELLS = 6
 STAR_DENSITY_WINDOW = 1 / 30
 STARLESS_FRACTION = 0.08
 DETECTIONS = 400
@@ -139,11 +141,51 @@ def starless(rgb, cell, colour_sky):
     return binary_dilation(empty, iterations=window // 2)
 
 
+def colour_features(rgb):
+    total = rgb.sum(axis=-1, keepdims=True) + 0.03
+    return np.concatenate([rgb / total, 0.15 * np.log(total)], axis=-1)
+
+
+def off_sky_residual(features, terms, coef, sky):
+    residual = features.reshape(-1, features.shape[-1]) - terms @ coef
+    sigma = 1.4826 * np.median(np.abs(residual[sky]), axis=0) + 1e-4
+    return residual / sigma
+
+
+def off_sky_score(features, terms, coef, sky):
+    return np.abs(off_sky_residual(features, terms, coef, sky)).max(axis=1)
+
+
+def lit_foreground(sky_cells, sampled, terms, coef, sky):
+    shape = sky_cells.shape
+    residual = off_sky_residual(colour_features(sampled), terms, coef, sky)
+    flagged = ((np.abs(residual).max(axis=1) > FOREGROUND_SCORE) & (residual[:, -1] > 0)).reshape(shape)
+    clusters, _ = label(binary_dilation(flagged))
+    flagged_count = np.bincount(clusters.ravel(), weights=flagged.ravel(), minlength=clusters.max() + 1)
+    anchored = np.zeros(shape, bool)
+    anchored[[0, -1], :] = anchored[:, [0, -1]] = True
+    anchored |= binary_dilation(~sky_cells, iterations=2)
+    touches = np.zeros(len(flagged_count), bool)
+    touches[np.unique(clusters[anchored & (clusters > 0)])] = True
+    kept = (flagged_count >= LIT_FOREGROUND_CELLS) & touches
+    kept[0] = False
+    return binary_dilation(kept[clusters], iterations=LIT_FOREGROUND_MARGIN_CELLS)
+
+
+def largest_region(mask):
+    regions, count = label(mask)
+    if count < 2:
+        return mask
+    sizes = np.bincount(regions.ravel())
+    sizes[0] = 0
+    return regions == sizes.argmax()
+
+
 def sky_mask(rgb):
     cell = mask_cell(rgb)
-    small = np.stack([median_filter(rgb[::cell, ::cell, c], size=5) for c in range(3)], -1)
-    total = small.sum(axis=-1, keepdims=True) + 0.03
-    features = np.concatenate([small / total, 0.15 * np.log(total)], axis=-1)
+    sampled = rgb[::cell, ::cell]
+    small = np.stack([median_filter(sampled[..., c], size=5) for c in range(3)], -1)
+    features = colour_features(small)
     h, w, k = features.shape
     ys, xs = np.mgrid[0:h, 0:w]
     u, v = xs / w - 0.5, ys / h - 0.5
@@ -154,20 +196,14 @@ def sky_mask(rgb):
     sky = (np.abs(flat - typical) / spread).max(axis=1) < 2.5
     for _ in range(12):
         coef, *_ = np.linalg.lstsq(terms[sky], flat[sky], rcond=None)
-        residual = flat - terms @ coef
-        sigma = 1.4826 * np.median(np.abs(residual[sky]), axis=0) + 1e-4
-        score = (np.abs(residual) / sigma).max(axis=1)
+        score = off_sky_score(features, terms, coef, sky)
         sky = score < 3
     margin = 6
     colour_sky = (score < FOREGROUND_SCORE).reshape(h, w)
     padded = np.pad(colour_sky & ~starless(rgb, cell, colour_sky), margin, mode="edge")
     mask = binary_closing(binary_opening(padded, iterations=2), iterations=3)[margin:-margin, margin:-margin]
-    regions, count = label(mask)
-    if count > 1:
-        sizes = np.bincount(regions.ravel())
-        sizes[0] = 0
-        mask = regions == sizes.argmax()
-    return binary_fill_holes(mask)
+    mask = binary_fill_holes(largest_region(mask))
+    return largest_region(mask & ~lit_foreground(mask, sampled, terms, coef, sky))
 
 
 def full_size(mask, h, w):
