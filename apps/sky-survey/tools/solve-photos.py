@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageOps
 from scipy.ndimage import (binary_closing, binary_dilation, binary_erosion, binary_fill_holes, binary_opening,
-                           gaussian_filter, label, maximum_filter, median_filter, minimum_filter, uniform_filter, zoom)
+                           distance_transform_edt, gaussian_filter, label, maximum_filter, median_filter, minimum_filter, uniform_filter, zoom)
 from scipy.spatial import cKDTree
 
 APP = Path(__file__).resolve().parent.parent
@@ -26,6 +26,7 @@ FULL_FRAME_DIAGONAL_MM = 43.27
 WHOLE_SKY_SQUARE_DEGREES = 41253
 OUTPUT_LONG_SIDE = 3072
 WEBP_QUALITY = 82
+MASK_FEATHER_FRACTION = 0.03
 MASK_CELLS_ACROSS = 500
 FOREGROUND_SCORE = 7
 LIT_FOREGROUND_CELLS = 10
@@ -604,10 +605,9 @@ def without_sky_glow(rgb, mask):
 
 
 def soft_alpha(mask, width, height):
-    edge = binary_erosion(mask, iterations=1, border_value=1)
-    alpha = Image.fromarray((edge * 255).astype(np.uint8)).resize((width, height), Image.BILINEAR)
-    blur = max(2, width // 600)
-    return Image.fromarray(gaussian_filter(np.asarray(alpha, dtype=np.float32), blur).clip(0, 255).astype(np.uint8))
+    sky = np.asarray(Image.fromarray((mask * 255).astype(np.uint8)).resize((width, height), Image.BILINEAR)) > 127
+    ramp = np.clip(distance_transform_edt(np.pad(sky, 1, constant_values=True))[1:-1, 1:-1] / (MASK_FEATHER_FRACTION * max(width, height)), 0, 1)
+    return Image.fromarray((ramp * ramp * (3 - 2 * ramp) * 255 + 0.5).astype(np.uint8))
 
 
 def write_photo(path, catalogue, manifest, near):
