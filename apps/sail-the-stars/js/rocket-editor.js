@@ -1,7 +1,7 @@
 import { paintPart, partBox } from './part-art.js';
 import { activatedByStaging, assemble, DEFAULT_DESIGN, PARTS, rectOf, rounded, settled, STANDARD_GRAVITY, stageSummaries, SYMMETRIES, touching } from './rocket-stages.js';
 
-const PART_NAMES = {
+export const PART_NAMES = {
   capsule: 'Capsule',
   parachute: 'Parachute',
   heatShield: 'Heat shield',
@@ -82,7 +82,7 @@ function snapped(type, copiesWanted, rawX, rawY, others, metresPerPixel) {
   return { placed, problem: problemWith(placed, others) };
 }
 
-function paletteIcon(type) {
+export function paletteIcon(type) {
   const canvas = document.createElement('canvas');
   const ratio = window.devicePixelRatio || 1;
   canvas.width = canvas.height = PALETTE_ICON_PX * ratio;

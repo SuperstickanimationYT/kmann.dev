@@ -27,6 +27,7 @@ const RATES = [
 const LADDER = [...RATES.map(([rate, label]) => [-rate, label]), [0, 'paused'], ...[...RATES].reverse()];
 const REAL_TIME_STEP = LADDER.findIndex(([rate]) => rate === 1);
 const PAUSED_STEP = LADDER.findIndex(([rate]) => rate === 0);
+const FASTEST_FORWARD_STEP = LADDER.findIndex(([rate]) => rate === SECONDS_PER_YEAR);
 
 let anchorRealMs = Date.now();
 let anchorSimMs = anchorRealMs;
@@ -71,6 +72,14 @@ export function capRateWithin(simSeconds, realSeconds, slowest) {
 
 export const slower = () => setStep(step - 1);
 export const faster = () => setStep(step + 1);
+
+export const FORWARD_STEPS = FASTEST_FORWARD_STEP - PAUSED_STEP;
+export const forwardStep = () => step - PAUSED_STEP;
+export const setForwardStep = (steps) => setStep(PAUSED_STEP + Math.max(0, Math.min(FORWARD_STEPS, steps)));
+export const slowerForward = () => setForwardStep(forwardStep() - 1);
+export const fasterForward = () => setForwardStep(forwardStep() + 1);
+export const keepForward = () => setForwardStep(rate() < 0 ? REAL_TIME_STEP - PAUSED_STEP : forwardStep());
+export const describeForwardStep = (steps) => describeStep(PAUSED_STEP + steps);
 export const paused = () => rate() === 0;
 export const realTime = () => rate() === 1;
 
@@ -106,8 +115,10 @@ export function backToNow() {
   playFrom(Date.now());
 }
 
-export function describeRate() {
-  const [value, label] = LADDER[step];
+export const describeRate = () => describeStep(step);
+
+function describeStep(at) {
+  const [value, label] = LADDER[at];
   const backward = value < 0 ? ', backward' : '';
   if (Math.abs(value) <= 1) return `${label}${backward}`;
   return `${label} per second${backward}`;

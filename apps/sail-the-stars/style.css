@@ -1762,3 +1762,407 @@ body.fh-building .studio-stage {
     flex-basis: calc(100% - 330px);
   }
 }
+
+body.fh-flying .fh-hud {
+  display: none;
+}
+
+.fh-flight {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.fh-flight > * {
+  position: absolute;
+  pointer-events: auto;
+}
+
+.fh-flight button {
+  border: 1px solid var(--edge-bright);
+  border-radius: 8px;
+  background: #0c2540;
+  color: var(--text-strong);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.fh-flight button:hover:not(:disabled) {
+  background: #133659;
+}
+
+.fh-flight button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.fh-time-warp,
+.fh-flight-stages,
+.fh-cockpit {
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: rgba(3, 8, 15, 0.78);
+  backdrop-filter: blur(6px);
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.fh-time-warp {
+  top: 12px;
+  left: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+}
+
+.fh-time-warp-fold {
+  padding: 5px 7px;
+}
+
+.fh-time-warp-fold[aria-expanded='true'] {
+  border-color: var(--link);
+}
+
+.fh-time-warp-body:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  width: 320px;
+}
+
+.fh-time-warp-body [data-time-warp-pause] {
+  width: 34px;
+  padding: 5px 0;
+}
+
+.fh-time-warp-body input {
+  width: 150px;
+  accent-color: var(--link);
+}
+
+.fh-time-warp-body output {
+  min-width: 11ch;
+  color: var(--text-strong);
+}
+
+.fh-flight .fh-time-warp-date {
+  flex-basis: 100%;
+  padding: 0 2px;
+  border-color: transparent;
+  background: none;
+  text-align: left;
+  font-weight: 400;
+  color: var(--text-dim);
+}
+
+.fh-flight-stages {
+  left: 16px;
+  bottom: 16px;
+  width: 200px;
+  max-height: calc(100% - 96px);
+  display: flex;
+  flex-direction: column;
+  padding: 8px;
+}
+
+.fh-flight-stages:has([aria-expanded='false']) {
+  width: auto !important;
+}
+
+.fh-flight .fh-flight-stages-fold {
+  border: 0;
+  background: none;
+  padding: 2px 4px;
+  text-align: left;
+  color: var(--text-strong);
+}
+
+.fh-flight-stages-fold::after {
+  content: ' \25BE';
+}
+
+.fh-flight-stages-fold[aria-expanded='false']::after {
+  content: ' \25B8';
+}
+
+.fh-flight-stages-body:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
+.fh-flight-stages-now {
+  margin: 2px 4px 0;
+}
+
+.fh-flight-stages-list {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 6px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.fh-stage-card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 2px 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: #0a1d33;
+}
+
+.fh-stage-card:first-child {
+  border-color: var(--link);
+  background: #123a63;
+}
+
+.fh-stage-card-name {
+  color: var(--text-strong);
+}
+
+.fh-stage-card-parts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.fh-stage-card-part {
+  display: flex;
+  align-items: center;
+}
+
+.fh-stage-card-part canvas {
+  position: static;
+  width: 22px;
+  height: 22px;
+}
+
+.fh-stage-card-burn {
+  grid-column: 1 / -1;
+  font-size: 12px;
+}
+
+.fh-flight-stages-fire {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 8px;
+  background: linear-gradient(103deg, var(--accent) 0%, var(--accent-deep) 100%) !important;
+}
+
+.fh-flight-stages-fire .fh-icon {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+
+.fh-cockpit {
+  bottom: 12px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 16px;
+  transform: translateX(-50%);
+}
+
+.fh-readouts dl {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.fh-readouts dt {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.fh-readouts dd {
+  margin: 0;
+  min-width: 9ch;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.fh-readouts dt span {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.fh-flight-notice {
+  max-width: 18ch;
+  margin: 8px 0 0;
+  color: #ffb36b;
+}
+
+.fh-navball {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  margin: 0;
+}
+
+.fh-navball canvas {
+  position: static;
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px #0c2540, 0 0 0 4px var(--edge-bright);
+}
+
+.fh-navball figcaption {
+  font-size: 12px;
+  color: var(--text-strong);
+}
+
+.fh-throttle {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+}
+
+.fh-throttle-track {
+  position: relative;
+  width: 14px;
+  height: 110px;
+  overflow: hidden;
+  border: 1px solid var(--edge-bright);
+  border-radius: 7px;
+  background: #071627;
+}
+
+.fh-throttle-fill {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: linear-gradient(0deg, #3d8fdd, #5fe3ff);
+}
+
+.fh-throttle strong {
+  color: var(--text-strong);
+}
+
+.fh-engines-lamp {
+  padding: 2px 6px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+.fh-engines-lamp.fh-engines-armed {
+  border-color: #ffb36b;
+  color: #ffb36b;
+}
+
+.fh-engines-lamp.fh-engines-lit {
+  border-color: #ffb36b;
+  background: #ffb36b;
+  color: #1a0d00;
+}
+
+@media (pointer: fine), (pointer: none) {
+  body.fh-flying .fh-dock {
+    top: 0;
+    bottom: auto;
+    left: auto;
+    max-width: calc(100% - 400px);
+    min-height: 0;
+    padding: 8px 10px;
+    border-top: 0;
+    border-bottom: 1px solid var(--edge);
+    border-left: 1px solid var(--edge);
+    border-bottom-left-radius: 10px;
+  }
+
+  body.fh-flying .fh-dock-select {
+    flex: 0 1 220px;
+  }
+
+  body.fh-flying .fh-dock button {
+    padding: 6px 10px;
+  }
+
+  body.fh-flying .fh-recent {
+    top: calc(100% + 16px);
+    bottom: auto;
+  }
+
+  body.fh-flying .fh-status {
+    right: 240px;
+    bottom: 214px;
+    left: 240px;
+  }
+
+  body.fh-flying :is(.fh-time, .fh-burn) {
+    right: 16px;
+    bottom: 16px;
+    left: auto;
+  }
+
+  body.fh-flying .fh-pick {
+    top: 64px;
+  }
+}
+
+@media (pointer: coarse) {
+  .fh-time-warp {
+    top: var(--edge-top);
+    left: calc(var(--edge-left) + 44px);
+    max-width: calc(100% - var(--edge-left) - var(--edge-right) - 44px);
+  }
+
+  .fh-time-warp-body:not([hidden]) {
+    width: auto;
+  }
+
+  .fh-time-warp-body input {
+    width: 96px;
+  }
+
+  .fh-flight-stages {
+    top: calc(var(--edge-top) + 76px);
+    bottom: auto;
+    left: var(--edge-left);
+    width: 170px;
+    max-height: 45%;
+  }
+
+  .fh-cockpit {
+    bottom: calc(var(--dock-height) + 168px);
+    gap: 10px;
+    padding: 6px 10px;
+  }
+
+  .fh-navball canvas {
+    width: 104px;
+    height: 104px;
+  }
+
+  .fh-readouts dd {
+    font-size: 13px;
+  }
+
+  .fh-throttle-track {
+    height: 76px;
+  }
+
+  .fh-flight-notice {
+    display: none;
+  }
+}

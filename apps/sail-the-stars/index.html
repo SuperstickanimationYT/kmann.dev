@@ -53,9 +53,46 @@
     <span><span data-clock-label>Mission clock</span> <strong data-clock>0:00:00</strong></span>
     <span class="fh-hud-speed"><span data-speed-label>Thrusters</span> <strong data-speed></strong></span>
     <span data-sim-date-field hidden>Date <strong data-sim-date></strong></span>
-    <span data-engines-field hidden>Engines <strong data-engines></strong></span>
     <span data-energy-field>Warp left <strong data-energy></strong></span>
   </div>
+  <section class="fh-flight" data-flight aria-label="Flight instruments" hidden>
+    <div class="fh-time-warp">
+      <button type="button" class="fh-time-warp-fold" data-time-warp-fold aria-expanded="true" aria-label="Time warp"><svg class="fh-icon" aria-hidden="true"><use href="#icon-time"/></svg></button>
+      <div class="fh-time-warp-body" data-time-warp-body>
+        <button type="button" data-time-warp-pause aria-keyshortcuts="/"></button>
+        <input type="range" data-time-warp-rate min="0" step="1" aria-label="How fast time runs" aria-keyshortcuts=", .">
+        <output data-time-warp-rate-name></output>
+        <button type="button" class="fh-time-warp-date" data-time-warp-date aria-description="Change the date"></button>
+      </div>
+    </div>
+    <aside class="fh-flight-stages" aria-label="Stages">
+      <button type="button" class="fh-flight-stages-fold" data-stages-fold aria-expanded="true">Stages</button>
+      <div class="fh-flight-stages-body" data-stages-body>
+        <p class="fh-flight-stages-now" data-stages-now></p>
+        <ol class="fh-flight-stages-list" data-stages-list></ol>
+        <button type="button" class="fh-flight-stages-fire" data-stages-fire aria-keyshortcuts="Enter"><svg class="fh-icon" aria-hidden="true"><use href="#icon-stage"/></svg>Fire next stage</button>
+      </div>
+    </aside>
+    <div class="fh-cockpit">
+      <div class="fh-readouts">
+        <dl>
+          <div><dt>Altitude</dt><dd data-flight-altitude></dd></div>
+          <div><dt>Speed <span data-flight-speed-frame></span></dt><dd data-flight-speed></dd></div>
+          <div><dt>&Delta;v left</dt><dd data-flight-delta-v></dd></div>
+        </dl>
+        <p class="fh-flight-notice" data-flight-notice hidden></p>
+      </div>
+      <figure class="fh-navball">
+        <canvas data-navball aria-hidden="true"></canvas>
+        <figcaption data-flight-attitude></figcaption>
+      </figure>
+      <div class="fh-throttle" role="group" aria-label="Throttle">
+        <div class="fh-throttle-track"><div class="fh-throttle-fill" data-throttle-fill></div></div>
+        <strong data-throttle-name></strong>
+        <span class="fh-engines-lamp" data-engines-lamp>Engines</span>
+      </div>
+    </div>
+  </section>
   <aside class="fh-pick" data-pick hidden aria-live="polite">
     <button type="button" class="fh-touch-only fh-pick-fold" data-pick-fold aria-expanded="true" aria-label="Details"></button>
     <button type="button" class="fh-pick-close" data-pick-close aria-label="Close the details">&times;</button>
@@ -121,7 +158,6 @@
       <button type="button" data-orbits aria-pressed="false" aria-description="Show the paths of planets and moons, and where spacecraft are" aria-keyshortcuts="O" hidden><svg class="fh-icon" aria-hidden="true"><use href="#icon-orbits"/></svg><span class="fh-name">Orbits</span></button>
       <button type="button" data-lineup aria-pressed="false" aria-description="Line up this system's planets side by side, to scale" aria-keyshortcuts="U" hidden><svg class="fh-icon" aria-hidden="true"><use href="#icon-lineup"/></svg><span class="fh-name">Line up</span></button>
       <button type="button" data-rocket-view aria-pressed="false" aria-description="Switch between a chase camera behind the rocket and a view of its whole orbit" aria-keyshortcuts="V" hidden><svg class="fh-icon" aria-hidden="true"><use href="#icon-outside"/></svg><span class="fh-name">View</span></button>
-      <button type="button" data-drop-stage aria-description="Fire the next stage: drop what its separators hold and open its parachutes" aria-keyshortcuts="Enter" hidden><svg class="fh-icon" aria-hidden="true"><use href="#icon-stage"/></svg><span class="fh-name">Stage</span></button>
       <button type="button" data-build aria-description="Design your own rocket on a blueprint grid" aria-keyshortcuts="G" hidden><svg class="fh-icon" aria-hidden="true"><use href="#icon-build"/></svg><span class="fh-name">Build</span></button>
       <button type="button" data-burn-open aria-pressed="false" aria-description="Plan a burn on the rocket's path and see how close it comes to the selected body" aria-keyshortcuts="B" hidden><svg class="fh-icon" aria-hidden="true"><use href="#icon-burn"/></svg><span class="fh-name">Burn</span></button>
       <button type="button" data-follow aria-pressed="true" aria-description="Move along with it" hidden><svg class="fh-icon" aria-hidden="true"><use href="#icon-follow"/></svg><span class="fh-name">Follow</span></button>

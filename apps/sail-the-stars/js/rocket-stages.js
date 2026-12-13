@@ -199,7 +199,13 @@ export function autoStages(vehicle) {
 
 const stillAttached = (vehicle, group) => group.filter((id) => vehicle.attached.has(id)).map((id) => vehicle.entries[id]);
 
-export const stagesLeft = (vehicle) => vehicle.stages.slice(vehicle.nextStage).filter((group) => stillAttached(vehicle, group).length).length;
+export const stagesAhead = (vehicle) =>
+  vehicle.stages
+    .slice(vehicle.nextStage)
+    .map((group, k) => ({ group: vehicle.nextStage + k, parts: stillAttached(vehicle, group) }))
+    .filter(({ parts }) => parts.length);
+
+export const stagesLeft = (vehicle) => stagesAhead(vehicle).length;
 
 export function fireStage(vehicle) {
   while (vehicle.nextStage < vehicle.stages.length) {

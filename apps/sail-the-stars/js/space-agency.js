@@ -10,7 +10,9 @@ import { dropAway, FARTHEST_DROPPED_KM, MOST_DROPPED, stepDropped } from './drop
 import { exhaustOf } from './rocket-exhaust.js';
 import { glowOf } from './reentry-glow.js';
 import { airAround, airVelocityKmS, densityAt, dynamicPressurePa, fallThroughAir, insideAir, seaLevelsOfPressure } from './air-drag.js';
-import { assemble, attachedEntries, burn, deltaVLeftMS, DEFAULT_DESIGN, designFrom, fireStage, firingEngines, lowestOf, massKg, PARTS, refuel, shapeOf, stagesLeft, thrustOf } from './rocket-stages.js';
+import { assemble, attachedEntries, burn, DEFAULT_DESIGN, designFrom, fireStage, firingEngines, lowestOf, massKg, PARTS, refuel, shapeOf, stagesAhead, stagesLeft, stageSummaries, thrustOf } from './rocket-stages.js';
+import { createFlightHud } from './flight-hud.js';
+import { horizonOf } from './navball.js';
 import { createRocketEditor } from './rocket-editor.js';
 import { coldHeat, cooled, heated, SHIELD_TESTED_W_PER_M2, SKIN_MELTS_K } from './reentry-heating.js';
 import { circularOrbit, FASTEST_BURN_RATE, flown, gravityWells, orbitalPlanePole, pullKmS2, relativeMotions, wellAround } from './rocket.js';
@@ -94,11 +96,8 @@ export function createSpaceAgency(host) {
 
   const $ = (selector) => document.querySelector(selector);
   const rocketViewButton = $('[data-rocket-view]');
-  const stageButton = $('[data-drop-stage]');
   const buildButton = $('[data-build]');
   const editorPanel = $('[data-editor]');
-  const enginesField = $('[data-engines-field]');
-  const enginesReadout = $('[data-engines]');
   const rocketTurnButton = $('[data-rocket-turn]');
   const burnButton = $('[data-burn-open]');
   const burnPanel = $('[data-burn]');
@@ -108,6 +107,7 @@ export function createSpaceAgency(host) {
   const unlimitedFuelToggle = $('[data-unlimited-fuel]');
   let rocketDesign = recallDesign();
   const editor = createRocketEditor(editorPanel);
+  const flightHud = createFlightHud($('[data-flight]'), { fireNextStage, openTimePanel: () => timeButton.click(), formatDate: host.formatSimDate });
 
   function recallDesign() {
     try {
@@ -145,7 +145,7 @@ export function createSpaceAgency(host) {
   function setRocket(on) {
     if (rocket && rocket.view !== 'inside') backInsideRocket();
     editor.leave();
-    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], parachutes: [], hasLegs: false, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), warnedHeat: false, trail: null, launch: null, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, readout: '', engines: '', path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, turning: false, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null } : null;
+    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], parachutes: [], hasLegs: false, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), warnedHeat: false, trail: null, launch: null, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, place: null, path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, turning: false, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null } : null;
     showBurnPanel(false);
     unlimitedFuelField.hidden = !on;
     rocketViewButton.setAttribute('aria-pressed', 'false');
@@ -280,11 +280,6 @@ export function createSpaceAgency(host) {
 
   const rocketCraft = () => ({ noseward: host.game.ship.forward, ...shapeOf(rocket.vehicle), canopyDragAreaM2: canopyShare() * canopies() * PARTS.parachute.canopyDragAreaM2 });
 
-  function describeEngines() {
-    const throttle = `${rocket.enginesOn ? 'on, ' : ''}${Math.round(rocket.throttle * 100)}%`;
-    return unlimitedFuelToggle.checked ? `${throttle}, fuel unlimited` : `${throttle}, Δv ${formatRocketSpeed(deltaVLeftMS(rocket.vehicle) / 1000)}`;
-  }
-
   function groundVelocityKmS(body, offsetKm, ms) {
     const [then, later] = [ms, ms + GROUND_SPIN_SAMPLE_MS].map((when) => host.system.place(when).find(({ name }) => name === body.name));
     return scale(subtract(fromBodyLocal(later, toBodyLocal(then, offsetKm)), offsetKm), 1000 / GROUND_SPIN_SAMPLE_MS);
@@ -384,9 +379,8 @@ export function createSpaceAgency(host) {
     const offsetKm = rocket.state.landedKm ? fromBodyLocal(well.body, rocket.state.landedKm) : rocket.state.positionKm;
     rocket.path = rocket.state.landedKm ? null : rocketForecast(wells, ms);
     if (rocket.plan) followPlan(wells, ms);
-    rocket.readout = rocketReadout(well, offsetKm);
+    rocket.place = { body: well.body, offsetKm };
     rocket.seaLevels = seaLevelsOfPressure(rocketAir(well.body), offsetKm);
-    rocket.engines = describeEngines();
     return add(well.body.fromSunKm, offsetKm);
   }
 
@@ -408,10 +402,16 @@ export function createSpaceAgency(host) {
     else showStatus(`Burned up: with its ${leading} into the air, the rocket's aluminium skin passed ${formatCelsius(SKIN_MELTS_K)} and melted. A real ship would not survive that; a heat shield facing the air would have saved it.`, 8);
   }
 
-  function heatNews() {
+  function heatNotice() {
     const { wPerM2, shielded, skinK } = rocket.heat;
     if (wPerM2 < HEATING_SHOWN_W_PER_M2) return '';
-    return shielded ? `, heat shield taking ${formatHeating(wPerM2)}` : `, skin ${formatCelsius(skinK)}`;
+    return shielded ? `Heat shield taking ${formatHeating(wPerM2)}` : `Skin at ${formatCelsius(skinK)}`;
+  }
+
+  function burnNotice() {
+    const { plan } = rocket;
+    if (!plan) return '';
+    return plan.ms > rocket.ms ? `Burn in ${formatWait(plan.ms - rocket.ms)}` : 'Burn now';
   }
 
   function relaunch(news = 'Relaunched: the whole rocket again, tanks full, back where it started.') {
@@ -1026,16 +1026,41 @@ export function createSpaceAgency(host) {
     return km < ROCKET_AU_FROM_KM ? `${Math.round(km).toLocaleString('en')} km` : `${(km / KM_PER_AU).toFixed(2)} AU`;
   }
 
-  function rocketReadout(well, offsetKm) {
-    const name = nameOfWell(well.body);
-    if (rocket.state.landedKm) return `landed on ${name}`;
-    const heading = headingOverGround();
-    const speed = formatRocketSpeed(heading?.speedKmS ?? 0);
-    const motion = heading?.surface ? 'over' : 'around';
-    const { plan } = rocket;
-    const burnNews = !plan ? '' : plan.ms > rocket.ms ? `, burn in ${formatWait(plan.ms - rocket.ms)}` : ', burn now';
-    if (well.body.kind === 'star') return `${speed} around ${name}, ${formatRocketDistance(Math.hypot(...offsetKm))} out${burnNews}`;
-    return `${speed} ${motion} ${name}, ${formatRocketDistance(Math.max(0, Math.hypot(...offsetKm) - groundUnderKm(well.body, offsetKm)))} up${heatNews()}${burnNews}`;
+  function flightReadings(body, offsetKm, heading) {
+    const name = nameOfWell(body);
+    if (rocket.state.landedKm) return { altitude: `on ${name}`, speed: formatRocketSpeed(0), speedFrame: '' };
+    const altitude = body.kind === 'star' ? `${formatRocketDistance(Math.hypot(...offsetKm))} out` : formatRocketDistance(Math.max(0, Math.hypot(...offsetKm) - groundUnderKm(body, offsetKm)));
+    return { altitude, speed: formatRocketSpeed(heading?.speedKmS ?? 0), speedFrame: `${heading?.surface ? 'over' : 'around'} ${name}` };
+  }
+
+  function headingMarkers(heading) {
+    const markers = heading ? [{ direction: heading.direction, kind: 'prograde' }, { direction: scale(heading.direction, -1), kind: 'retrograde' }] : [];
+    const left = rocket.burnLeftKmS;
+    const leftKmS = left ? Math.hypot(...left) : 0;
+    return leftKmS ? [...markers, { direction: scale(left, 1 / leftKmS), kind: 'burn' }] : markers;
+  }
+
+  const describeBurnAfter = (summary) => (summary?.deltaVMS ? `${formatRocketSpeed(summary.deltaVMS / 1000)}` : '');
+
+  function flightNow() {
+    const { body, offsetKm } = rocket.place;
+    const heading = rocket.state.landedKm ? null : headingOverGround();
+    const summaries = stageSummaries(rocket.vehicle);
+    const deltaVMS = summaries.reduce((sum, { deltaVMS }) => sum + deltaVMS, 0);
+    return {
+      simMs: simNow(),
+      attitude: host.game.ship,
+      horizon: horizonOf(normalize(offsetKm), body.north ?? [0, 0, 1]),
+      markers: headingMarkers(heading),
+      ...flightReadings(body, offsetKm, heading),
+      deltaV: unlimitedFuelToggle.checked ? 'unlimited' : formatRocketSpeed(deltaVMS / 1000),
+      notice: [heatNotice(), burnNotice()].filter(Boolean).join(' · '),
+      throttle: { share: rocket.throttle, enginesOn: rocket.enginesOn, firing: rocket.firing > 0 },
+      stages: {
+        ahead: stagesAhead(rocket.vehicle).map(({ group, parts }) => ({ parts: parts.map(({ type, copies }) => ({ type, copies })), burnAfter: describeBurnAfter(summaries.find(({ afterGroup }) => afterGroup === group)) })),
+        nowBurn: describeBurnAfter(summaries[0]),
+      },
+    };
   }
 
   function openEditor() {
@@ -1119,14 +1144,17 @@ export function createSpaceAgency(host) {
     if (rocketOutside()) host.game.basis = outsideBasis();
   }
 
+  const flying = () => Boolean(rocketAboard() && host.solarFrame && rocket.place);
+
   function showInstruments() {
-    const flying = Boolean(rocketAboard() && host.solarFrame);
-    enginesField.hidden = !flying;
+    const shown = flying();
+    document.body.classList.toggle('fh-flying', shown);
     if (rocket?.plan && !burnPanel.hidden) refreshBurnPanel();
-    if (!flying) return false;
-    $('[data-speed-label]').textContent = 'Rocket';
-    $('[data-speed]').textContent = rocket.readout;
-    enginesReadout.textContent = rocket.engines;
+    if (!shown) {
+      flightHud.hide();
+      return false;
+    }
+    flightHud.show(flightNow());
     if (touchScreen.matches) showSpeedOnDial(rocket.throttle, { slowest: THROTTLE_RANGE[0], top: THROTTLE_RANGE[1], label: `${Math.round(rocket.throttle * 100)}% thrust` });
     return true;
   }
@@ -1140,7 +1168,7 @@ export function createSpaceAgency(host) {
 
   function showButtons() {
     rocketViewButton.hidden = !rocketAboard();
-    stageButton.hidden = !rocketAboard() || !rocket.vehicle || !stagesLeft(rocket.vehicle);
+    timeButton.hidden = !host.game.mode.solarSystem || flying();
     buildButton.hidden = !rocketAboard();
     rocketTurnButton.hidden = !rocketOutside();
     burnButton.hidden = !rocketAboard();
@@ -1148,7 +1176,6 @@ export function createSpaceAgency(host) {
   }
 
   rocketViewButton.addEventListener('click', nextRocketView);
-  stageButton.addEventListener('click', fireNextStage);
   buildButton.addEventListener('click', openEditor);
   editorPanel.querySelector('[data-editor-back]').addEventListener('click', closeEditor);
   editorPanel.querySelector('[data-editor-launch]').addEventListener('click', launchFromEditor);
