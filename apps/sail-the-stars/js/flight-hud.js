@@ -43,13 +43,15 @@ function stageCard({ parts, burnAfter }, position) {
   return card;
 }
 
-export function createFlightHud(root, { fireNextStage, openTimePanel, formatDate }) {
+export function createFlightHud(root, { fireNextStage, toggleSas, openTimePanel, formatDate }) {
   const $ = (selector) => root.querySelector(selector);
   const navball = createNavball($('[data-navball]'));
   const timeWarp = { fold: $('[data-time-warp-fold]'), body: $('[data-time-warp-body]'), pause: $('[data-time-warp-pause]'), rate: $('[data-time-warp-rate]'), rateName: $('[data-time-warp-rate-name]'), date: $('[data-time-warp-date]') };
   const stages = { fold: $('[data-stages-fold]'), body: $('[data-stages-body]'), now: $('[data-stages-now]'), list: $('[data-stages-list]'), fire: $('[data-stages-fire]') };
   const readouts = { altitude: $('[data-flight-altitude]'), speed: $('[data-flight-speed]'), speedFrame: $('[data-flight-speed-frame]'), deltaV: $('[data-flight-delta-v]'), notice: $('[data-flight-notice]'), attitude: $('[data-flight-attitude]') };
   const throttle = { fill: $('[data-throttle-fill]'), name: $('[data-throttle-name]'), lamp: $('[data-engines-lamp]') };
+  const sasButton = $('[data-sas]');
+  sasButton.addEventListener('click', toggleSas);
   const folds = recallFolds();
   let stagesShown = '';
   let draggingRate = false;
@@ -101,14 +103,16 @@ export function createFlightHud(root, { fireNextStage, openTimePanel, formatDate
     stages.fire.disabled = !ahead.length;
   }
 
-  function showReadouts({ altitude, speed, speedFrame, deltaV, notice, attitude, horizon }) {
+  function showReadouts({ altitude, speed, speedFrame, deltaV, notice, attitude, horizon, spin }) {
     setText(readouts.altitude, altitude);
     setText(readouts.speed, speed);
     setText(readouts.speedFrame, speedFrame);
     setText(readouts.deltaV, deltaV);
     setText(readouts.notice, notice);
     readouts.notice.hidden = !notice;
-    setText(readouts.attitude, `${Math.round(headingDegrees(attitude.forward, horizon)).toString().padStart(3, '0')}° · ${Math.round(pitchDegrees(attitude.forward, horizon))}° up`);
+    const spinning = spin.degreesPerS >= 1 ? ` · spin ${Math.round(spin.degreesPerS)}°/s` : '';
+    setText(readouts.attitude, `${Math.round(headingDegrees(attitude.forward, horizon)).toString().padStart(3, '0')}° · ${Math.round(pitchDegrees(attitude.forward, horizon))}° up${spinning}`);
+    sasButton.setAttribute('aria-pressed', String(spin.sas));
   }
 
   function showThrottle({ share, enginesOn, firing }) {
