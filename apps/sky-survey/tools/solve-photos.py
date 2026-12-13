@@ -34,6 +34,11 @@ PAIR_ANGLE_SLACK = 0.015
 HYPOTHESES_REFINED = 4
 REFINEMENT = [(6.0, 12, 2), (6.5, 6, 3), (7.5, 4, 3), (8.5, 3, 3), (9, 3, 3)]
 MAXIMUM_ACCEPTED_RMS_PX = 4
+GLOW_CELLS_ACROSS = 48
+GLOW_DEGREE = 4
+GLOW_FLOOR_PERCENTILE = 30
+BLACK_LEVEL = 0.0015
+GLOW_SAMPLE_STEP = 8
 DEG = math.pi / 180
 CATALOGUE_DTYPE = np.dtype([('ra', '<f4'), ('dec', '<f4'), ('mag', '<i2'), ('bv', '<i2'), ('hip', '<u4')])
 
@@ -326,6 +331,42 @@ def constellation_title(tangent_point, coef, width, height, mask):
     return ' & '.join(ranked[:2])
 
 
+def to_linear(srgb):
+    return np.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4)
+
+
+def to_srgb(linear):
+    linear = np.clip(linear, 0, 1)
+    return np.where(linear <= 0.0031308, linear * 12.92, 1.055 * linear ** (1 / 2.4) - 0.055)
+
+
+def glow_terms(u, v):
+    return np.stack([u ** (d - q) * v ** q for d in range(GLOW_DEGREE + 1) for q in range(d + 1)], -1)
+
+
+def without_sky_glow(rgb, mask):
+    linear = to_linear(rgb)
+    h, w, _ = linear.shape
+    cell = max(h, w) // GLOW_CELLS_ACROSS
+    gh, gw = h // cell, w // cell
+    tiles = linear[:gh * cell, :gw * cell].reshape(gh, cell, gw, cell, 3).transpose(0, 2, 1, 3, 4).reshape(gh, gw, -1, 3)
+    floor = np.percentile(tiles, GLOW_FLOOR_PERCENTILE, axis=2)
+    ys, xs = np.mgrid[0:gh, 0:gw]
+    sky = full_size(mask, gh, gw)
+    terms = glow_terms((xs + 0.5) / gw - 0.5, (ys + 0.5) / gh - 0.5)[sky]
+    levels = floor[sky]
+    kept = np.ones(len(terms), bool)
+    for _ in range(10):
+        coef, *_ = np.linalg.lstsq(terms[kept], levels[kept], rcond=None)
+        excess = (levels - terms @ coef).mean(axis=1)
+        sigma = 1.4826 * np.median(np.abs(excess[kept]))
+        kept = (excess < 1.5 * sigma) & (excess > -4 * sigma)
+    ys, xs = np.mgrid[0:h:GLOW_SAMPLE_STEP, 0:w:GLOW_SAMPLE_STEP]
+    coarse = glow_terms((xs + 0.5) / w - 0.5, (ys + 0.5) / h - 0.5) @ coef
+    glow = np.stack([zoom(coarse[..., c], (h / coarse.shape[0], w / coarse.shape[1]), order=1)[:h, :w] for c in range(3)], -1)
+    return to_srgb(linear - glow + BLACK_LEVEL)
+
+
 def soft_alpha(mask, width, height):
     edge = binary_erosion(mask, iterations=1, border_value=1)
     alpha = Image.fromarray((edge * 255).astype(np.uint8)).resize((width, height), Image.BILINEAR)
@@ -339,7 +380,8 @@ def write_photo(path, catalogue, manifest):
     shrink = min(1, OUTPUT_LONG_SIDE / max(width, height))
     out_size = (round(width * shrink), round(height * shrink))
     photo_id = taken.strftime('%Y-%m-%d-%H%M%S') if taken else path.stem.replace(' ', '-')
-    out = image.resize(out_size, Image.LANCZOS)
+    flattened = without_sky_glow(np.asarray(image, dtype=np.float32) / 255, mask)
+    out = Image.fromarray((flattened * 255 + 0.5).astype(np.uint8)).resize(out_size, Image.LANCZOS)
     out.putalpha(soft_alpha(mask, *out_size))
     PHOTO_DIR.mkdir(exist_ok=True)
     out.save(PHOTO_DIR / f'{photo_id}.webp', quality=WEBP_QUALITY, method=6)

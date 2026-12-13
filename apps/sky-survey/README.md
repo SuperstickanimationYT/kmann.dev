@@ -25,6 +25,7 @@ For each photo it:
 3. Finds stars twice, once with diffuse glow such as the Milky Way removed and once without.
 4. Turns the ten brightest into camera rays. Each pair is matched to Hipparcos pairs at the same angle; the rotation those two pairs imply is kept when the next 40 stars land on catalogue stars far more often than chance.
 5. Fits a cubic map from tangent-plane coordinates to pixels, growing from bright stars to Hp 9, and rejects the solve if stars miss by more than 4 px on average.
+6. Removes sky glow in linear light: a quartic surface through the 30th-percentile level of 48 cells across, fitted to the sky with bright cells (stars, Milky Way) rejected, is subtracted so the sky sits near black and photos blend into one mosaic.
 
 It writes `photos/<taken>.webp` (at most 3072 px, foreground in alpha) and merges the entry into `data/photos.json`:
 
