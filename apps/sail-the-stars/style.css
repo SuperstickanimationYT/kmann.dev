@@ -2166,3 +2166,50 @@ body.fh-flying .fh-hud {
     display: none;
   }
 }
+
+body:not(.fh-rocket) [data-agency-only],
+body.fh-rocket [data-not-agency],
+body.fh-rocket:not(.fh-help-open) [data-help] {
+  display: none !important;
+}
+
+body.fh-rocket .studio-stage {
+  right: 0;
+  bottom: 0;
+}
+
+body.fh-rocket:not(.fh-sheet-open) .studio-panel {
+  display: none;
+}
+
+body.fh-rocket .studio-panel-body {
+  display: block;
+}
+
+body.fh-rocket .studio-handle::after {
+  content: 'Close';
+}
+
+@media (pointer: fine), (pointer: none) {
+  body.fh-rocket.fh-sheet-open .studio-panel {
+    top: 50%;
+    right: auto;
+    bottom: auto;
+    left: 50%;
+    z-index: 6;
+    width: min(420px, calc(100% - 32px));
+    height: auto;
+    max-height: min(80dvh, 680px);
+    border-width: 1px;
+    border-radius: var(--radius);
+    transform: translate(-50%, -50%);
+  }
+
+  body.fh-rocket .studio-grabber {
+    display: none;
+  }
+
+  body.fh-rocket .studio-handle {
+    justify-content: space-between;
+  }
+}

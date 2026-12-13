@@ -688,6 +688,7 @@ function setMode(name) {
   longExposureField.hidden = !mode.longExposure;
   if (mode.rocket || agency.rocketOn()) agency.setRocket(mode.rocket);
   if (mode.rocket) changeTime(keepForward);
+  showPanelAs(mode);
   exploreBrief.hidden = mode !== MODES.explore;
   spaceAgencyBrief.hidden = mode !== MODES.spaceAgency;
   missionBrief.hidden = mode.solarSystem;
@@ -711,6 +712,15 @@ function setMode(name) {
   if (photo) developPhoto();
   const greeting = mode.greeting(labelsShown());
   if (greeting) showStatus(greeting, 6);
+}
+
+function showPanelAs(mode) {
+  if (!touchScreen.matches) setSheet(false);
+  setHelp(false);
+  panelTitle.textContent = mode.rocket ? 'Settings' : 'Instruments';
+  nameButton(moreButton, mode.rocket ? 'Settings' : 'More');
+  moreButton.setAttribute('aria-description', mode.rocket ? 'Options and help' : 'Mode, settings, camera, help');
+  window.dispatchEvent(new Event('resize'));
 }
 
 function setLabels(shown) {
@@ -2377,6 +2387,7 @@ window.addEventListener('keydown', (event) => {
   else if (event.code === 'KeyL' && game.mode.labels) setLabels(!labelsToggle.checked);
   else if (event.code === 'KeyP' && game.mode.longExposure) setLongExposure(!longExposureToggle.checked);
   else if (event.code === 'Escape') {
+    if (panelIsSheet()) setSheet(false);
     closePhoto();
     atlasFrame.hidden = true;
     clearSelection();
@@ -2461,7 +2472,10 @@ const trayButton = $('[data-tray]');
 const fullscreenButton = $('[data-fullscreen]');
 const trayOpen = () => dock.classList.contains('fh-tray-open');
 const sheetOpen = () => document.body.classList.contains('fh-sheet-open');
-const showPanelState = () => moreButton.setAttribute('aria-expanded', String(touchScreen.matches ? sheetOpen() : studioPanelOpen()));
+const panelIsSheet = () => touchScreen.matches || Boolean(game?.mode.rocket);
+const showPanelState = () => moreButton.setAttribute('aria-expanded', String(panelIsSheet() ? sheetOpen() : studioPanelOpen()));
+const panelTitle = $('[data-panel-title]');
+const helpToggle = $('[data-help-toggle]');
 const agency = createSpaceAgency({
   get game() {
     return game;
@@ -2522,16 +2536,23 @@ function setSheet(open) {
   showPanelState();
 }
 
+function setHelp(open) {
+  document.body.classList.toggle('fh-help-open', open);
+  helpToggle.setAttribute('aria-expanded', String(open));
+  helpToggle.textContent = open ? 'Hide help' : 'Help';
+}
+
 function closeTouchPanels() {
-  const anyOpen = touchScreen.matches && (trayOpen() || sheetOpen());
+  const anyOpen = panelIsSheet() && (trayOpen() || sheetOpen());
   setTray(false);
   setSheet(false);
   return anyOpen;
 }
 
 trayButton.addEventListener('click', () => setTray(!trayOpen()));
+helpToggle.addEventListener('click', () => setHelp(!document.body.classList.contains('fh-help-open')));
 moreButton.addEventListener('click', () => {
-  if (touchScreen.matches) {
+  if (panelIsSheet()) {
     setTray(false);
     setSheet(!sheetOpen());
     return;
@@ -2544,7 +2565,7 @@ for (const type of ['pointerdown', 'click']) {
   sheetHandle.addEventListener(
     type,
     (event) => {
-      if (!touchScreen.matches) return;
+      if (!panelIsSheet()) return;
       event.stopImmediatePropagation();
       if (type === 'click') setSheet(false);
     },
