@@ -682,6 +682,15 @@ body:has(.fh-loading:not([hidden])) .studio-panel {
   cursor: crosshair;
 }
 
+.fh-photo.fh-telescope canvas {
+  object-fit: contain;
+  cursor: default;
+}
+
+body:has(.fh-photo:not([hidden])) .fh-flight {
+  display: none;
+}
+
 .fh-photo figcaption {
   position: absolute;
   inset: auto 16px 48px;

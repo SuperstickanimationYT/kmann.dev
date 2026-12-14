@@ -11,7 +11,7 @@ import { ARM_MAP_SIZE } from './galaxy-arms.js';
 import { createRandom } from './random.js';
 import { planckNanomaggies } from './warp.js';
 import {
-  BODIES_FRAGMENT, CAMERA_STAR_FRAGMENT, CAMERA_STAR_VERTEX, CLOUD_BAKED_OCTAVES, CLOUD_BILLOWS_FRAGMENT, CLOUD_FRAGMENT, CLOUD_MAP_SIZE, CLOUD_NEARBY_FRAGMENT, CLOUD_NEARBY_WIDTH, DEVELOP_FRAGMENT, EARTH_CLOUDS, LAYERS_PER_MAP,
+  BODIES_FRAGMENT, CAMERA_BODIES_FRAGMENT, CAMERA_STAR_FRAGMENT, CAMERA_STAR_VERTEX, CLOUD_BAKED_OCTAVES, CLOUD_BILLOWS_FRAGMENT, CLOUD_FRAGMENT, CLOUD_MAP_SIZE, CLOUD_NEARBY_FRAGMENT, CLOUD_NEARBY_WIDTH, DEVELOP_FRAGMENT, EARTH_CLOUDS, LAYERS_PER_MAP,
   EYE_FRAGMENT, EYE_STAR_FRAGMENT, EYE_STAR_VERTEX, FULLSCREEN_VERTEX,
   GROUND_DETAIL_PERIOD_CELLS, GROUND_DETAIL_SLOPE_RANGE, GROUND_SKY_FRAGMENT, FILL_STAR_TRAIL, LATTICE_PERIOD, MAX_BODIES, MAX_HAZY, MAX_GALAXIES, MAX_NEBULAE, NOISE_SIZE, OTHER_SUNS_PER_BODY,
   PATCH_FRAGMENT, PATCH_VERTEX, RIVER_FRAGMENT, RIVER_VERTEX, SAMPLE_FRAGMENT, SAMPLE_LOG_FLOOR, SAMPLE_LOG_SPAN, ROCK_SHADOW_LAYER, SHADOW_CASCADES, SHADOW_FRAGMENT, SHADOW_VERTEX,
@@ -40,6 +40,8 @@ import { RING_PROFILE_LEVELS } from './ring-profile.js';
 import { apparentMagnitude, KM_PER_PC, longestRadiusKm, narrowAxis, SATURN_RING_OUTER_KM, sunShareVisible } from './solar-system.js';
 import { lattice, mapCoordinates, PATCH_FLOATS, patchIndices } from './terrain.js';
 import { nebulaLight, nebulaRadius, STAR_FLOATS } from './stars.js';
+import { DISPLAY_GAMMA } from './exoplanets.js';
+import { cross, dot, normalize } from './vectors.js';
 
 const NANOMAGGIES_PER_LIGHT_AT_PC = 1.169e9;
 const NOISE_SEED = 1;
@@ -426,14 +428,20 @@ function companionStarPoints(entries) {
   return { values: Float32Array.from(values), count: values.length / STAR_FLOATS };
 }
 
-function pointsOf(planets) {
+function pointsOf(planets, faintest = FAINTEST_FAR_PLANET) {
   const values = planets.flatMap(({ body, offsetKm }) => {
     const apparent = apparentMagnitude(body, offsetKm);
     const offset = offsetKm.map((value) => value / KM_PER_PC);
-    return apparent > FAINTEST_FAR_PLANET ? [] : [...offset, apparent - 5 * Math.log10(Math.hypot(...offset) / 10), FAR_PLANET_COLOUR, 0, 0, 0, 0];
+    return apparent > faintest ? [] : [...offset, apparent - 5 * Math.log10(Math.hypot(...offset) / 10), FAR_PLANET_COLOUR, 0, 0, 0, 0];
   });
   return { values: Float32Array.from(values), count: values.length / STAR_FLOATS };
 }
+
+const CALIBRATION_PIXELS = 256;
+const CALIBRATION_MARGIN = 1.3;
+const CALIBRATION_WIDEST_HALF_ANGLE = Math.PI / 3;
+const nanomaggiesOf = (magnitude) => 10 ** (-0.4 * (magnitude - 22.5));
+const nearestToCentre = ({ basis }, entries) => entries.reduce((best, entry) => (dot(normalize(entry.offsetKm), basis.forward) > dot(normalize(best.offsetKm), basis.forward) ? entry : best));
 
 const DRAWN_HOWEVER_DARK_RADIUS = 3e-4;
 const drawnHoweverDark = ({ body, offsetKm }) => body.kind === 'star' || body.kind === 'mirror' || body.radiusKm / Math.hypot(...offsetKm) > DRAWN_HOWEVER_DARK_RADIUS;
@@ -556,6 +564,7 @@ const PROGRAM_SOURCES = {
   shadowProgram: [SHADOW_VERTEX, SHADOW_FRAGMENT],
   eyeStarProgram: [EYE_STAR_VERTEX, EYE_STAR_FRAGMENT],
   cameraStarProgram: [CAMERA_STAR_VERTEX, CAMERA_STAR_FRAGMENT],
+  cameraBodiesProgram: [FULLSCREEN_VERTEX, CAMERA_BODIES_FRAGMENT],
   developProgram: [FULLSCREEN_VERTEX, DEVELOP_FRAGMENT],
   sampleProgram: [FULLSCREEN_VERTEX, SAMPLE_FRAGMENT],
   meterProgram: [FULLSCREEN_VERTEX, METER_FRAGMENT],
@@ -572,7 +581,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   const inventedGround = createInventedGround(gl, { emptyVao, latticeUnit: LATTICE_UNIT, colourUnit: INVENTED_COLOUR_UNIT, landUnit: INVENTED_LAND_UNIT, heightUnit: BODY_HEIGHT_UNIT, heightLayerOf: (name) => mapSlotOf(name), heightRangeOf: (slot) => mapRanges[slot] });
   const {
     skyProgram, skyFromCubeProgram, eyeProgram, surfacesProgram, inventedSurfacesProgram, bodiesProgram, groundSkyProgram, cloudProgram, cloudNearbyProgram, cloudBillowsProgram, patchProgram, riverProgram, shadowProgram,
-    eyeStarProgram, cameraStarProgram, developProgram, sampleProgram, meterProgram,
+    eyeStarProgram, cameraStarProgram, cameraBodiesProgram, developProgram, sampleProgram, meterProgram,
   } = await createPrograms(gl, PROGRAM_SOURCES, showProgress, {
     cloudProgram: (program) => compileVariantForTarget(gl, program, CLOUD_PASS_OUTPUTS, emptyVao),
   });
@@ -852,6 +861,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   const eyeStars = makeStarBuffer();
   const companionStars = makeStarBuffer();
   const cameraStars = makeStarBuffer();
+  const cameraBodyPoints = makeStarBuffer();
   const farStars = makeStarBuffer();
   const farPlanets = makeStarBuffer();
   let farStarsShown = null;
@@ -1587,6 +1597,18 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     }
   }
 
+  const drawFullscreen = () => {
+    gl.bindVertexArray(emptyVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  };
+
+  const bindSeen = (program, uniform, unit, texture) => {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(program.uniforms[uniform], unit);
+  };
+
   function renderEye({ view, nebulae, stars, starsChanged, seed, skyResolution, skySharpening, cockpit, planet, bodies: placedBodies, beyond, craft = [], cloudSeconds, ground, warp, plumes, adaptation, longExposure, blurMotion, starlight, flash, host, atmospheres = true }) {
     cloudsShown = atmospheres;
     systemLight = starlight ?? SUNLIGHT;
@@ -1632,16 +1654,6 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
       setUniforms(gl, program, planetValues);
       setBodies(program, bodies, ground, view.pixelAngle);
       bindWarp(program, warp, adaptation);
-    };
-    const drawFullscreen = () => {
-      gl.bindVertexArray(emptyVao);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-    };
-    const bindSeen = (program, uniform, unit, texture) => {
-      gl.activeTexture(gl.TEXTURE0 + unit);
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.uniform1i(program.uniforms[uniform], unit);
     };
     const bodiesSeen = bodiesSeenTargetsFitting();
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -1697,7 +1709,103 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.colorMask(true, true, true, true);
   }
 
-  function exposeCamera({ view, nebulae, stars, width, height, electronsPerNanomaggy, electronsPerUnit, psfPixels }) {
+  const photographedTargets = new Map();
+
+  function photographedTargetsFitting(width, height) {
+    const key = `${width}x${height}`;
+    if (!photographedTargets.has(key)) {
+      const [surfaces, invented, bodies] = [0, 1, 2].map(() => createFullFloatTarget(gl, width, height));
+      photographedTargets.set(key, { surfaces, invented, bodies });
+    }
+    return photographedTargets.get(key);
+  }
+
+  function photographBodies(view, entries, cockpit, width, height) {
+    const targets = photographedTargetsFitting(width, height);
+    const bind = (program) => {
+      gl.useProgram(program.program);
+      setUniforms(gl, program, { ...viewUniforms(view), uLongExposure: 0 });
+      blackHoleView.bindDeflections(program, null, false);
+      setCockpit(program, cockpit);
+      setUniforms(gl, program, NO_PLANET);
+      setBodies(program, entries, null, view.pixelAngle);
+      bindWarp(program, null, 0);
+    };
+    gl.viewport(0, 0, width, height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, targets.surfaces.framebuffer);
+    bind(surfacesProgram);
+    drawFullscreen();
+    const inventedShown = entries.some(({ body }) => body.invented);
+    if (inventedShown) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, targets.invented.framebuffer);
+      bind(inventedSurfacesProgram);
+      drawFullscreen();
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, targets.bodies.framebuffer);
+    bind(bodiesProgram);
+    bindSeen(bodiesProgram, 'uSurfacesSeen', SURFACES_SEEN_UNIT, targets.surfaces.texture);
+    bindSeen(bodiesProgram, 'uInventedSurfacesSeen', INVENTED_SURFACES_SEEN_UNIT, (inventedShown ? targets.invented : targets.surfaces).texture);
+    drawFullscreen();
+    return targets.bodies;
+  }
+
+  function linearGreenSum(target) {
+    const { width, height } = target;
+    const values = new Float32Array(width * height * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.FLOAT, values);
+    let sum = 0;
+    for (let i = 1; i < values.length; i += 4) sum += Math.max(0, values[i]) ** (1 / DISPLAY_GAMMA);
+    return sum;
+  }
+
+  function calibrationView(view, { body, offsetKm }) {
+    const distance = Math.hypot(...offsetKm);
+    const forward = offsetKm.map((value) => value / distance);
+    const reach = Math.asin(Math.min(1, (body.rings ? body.ringOuterKm : body.radiusKm) / distance)) * CALIBRATION_MARGIN;
+    const right = normalize(cross(forward, view.basis.up));
+    const tanHalf = Math.tan(Math.min(reach, CALIBRATION_WIDEST_HALF_ANGLE));
+    return { ...view, basis: { right, up: cross(right, forward), forward }, tanHalf: [tanHalf, tanHalf], pixelAngle: (2 * Math.atan(tanHalf)) / CALIBRATION_PIXELS };
+  }
+
+  function bandScaleOf(view, reference, cockpit, electronsPerNanomaggy, electronsPerUnit) {
+    const calibration = calibrationView(view, reference);
+    const greenSum = linearGreenSum(photographBodies(calibration, [reference], cockpit, CALIBRATION_PIXELS, CALIBRATION_PIXELS)) * (calibration.pixelAngle / view.pixelAngle) ** 2;
+    if (!greenSum) return [0, 0, 0];
+    const signal = (nanomaggiesOf(apparentMagnitude(reference.body, reference.offsetKm)) * electronsPerNanomaggy) / electronsPerUnit;
+    return WHITE_BALANCE.map((share) => ((share / WHITE_BALANCE[1]) * signal) / greenSum);
+  }
+
+  function addBodyPoints(view, entries, camera) {
+    uploadStars(cameraBodyPoints, pointsOf(entries, Infinity));
+    if (cameraBodyPoints.count) drawStars(cameraStarProgram, cameraBodyPoints, view, { ...camera, uAnchorShift: NO_STAR_SHIFT });
+  }
+
+  function addPhotographedBodies(view, { resolved, unresolved }, cockpit, camera, width, height) {
+    const reference = resolved.length ? nearestToCentre(view, resolved) : null;
+    const nearestResolvedKm = Math.min(...resolved.map(({ offsetKm }) => Math.hypot(...offsetKm)));
+    const behind = unresolved.filter(({ offsetKm }) => Math.hypot(...offsetKm) >= nearestResolvedKm);
+    const before = unresolved.filter(({ offsetKm }) => Math.hypot(...offsetKm) < nearestResolvedKm);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, cameraSignal.framebuffer);
+    gl.viewport(0, 0, width, height);
+    addBodyPoints(view, behind, camera);
+    if (reference) {
+      const bandScale = bandScaleOf(view, reference, cockpit, camera.uElectronsPerNanomaggy, camera.uElectronsPerUnit);
+      const seen = photographBodies(view, resolved, cockpit, width, height);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, cameraSignal.framebuffer);
+      gl.viewport(0, 0, width, height);
+      gl.useProgram(cameraBodiesProgram.program);
+      bindSeen(cameraBodiesProgram, 'uBodiesSeen', BODIES_SEEN_UNIT, seen.texture);
+      setUniforms(gl, cameraBodiesProgram, { uBandScale: bandScale });
+      gl.enable(gl.BLEND);
+      gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+      drawFullscreen();
+      gl.disable(gl.BLEND);
+    }
+    addBodyPoints(view, before, camera);
+  }
+
+  function exposeCamera({ view, nebulae, stars, width, height, electronsPerNanomaggy, electronsPerUnit, psfPixels, bodies = null, cockpit = null }) {
     if (!cameraSignal || cameraSignal.width !== width || cameraSignal.height !== height) {
       cameraSignal?.destroy();
       cameraPicture?.destroy();
@@ -1709,7 +1817,9 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.viewport(0, 0, width, height);
     const pixelArcsec2 = (view.pixelAngle * 206264.8) ** 2;
     drawSky(view, nebulae, stars.reaches, (pixelArcsec2 * electronsPerNanomaggy) / electronsPerUnit, 1);
-    drawStars(cameraStarProgram, cameraStars, view, { uElectronsPerNanomaggy: electronsPerNanomaggy, uElectronsPerUnit: electronsPerUnit, uPsfPixels: psfPixels, uAnchorShift: view.anchorShift });
+    const camera = { uElectronsPerNanomaggy: electronsPerNanomaggy, uElectronsPerUnit: electronsPerUnit, uPsfPixels: psfPixels };
+    drawStars(cameraStarProgram, cameraStars, view, { ...camera, uAnchorShift: view.anchorShift });
+    if (bodies) addPhotographedBodies(view, bodies, cockpit, camera, width, height);
     return sampleSignal(width, height);
   }
 

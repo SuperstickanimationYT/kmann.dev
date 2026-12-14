@@ -1,5 +1,5 @@
 {
-  "bytes": 11253753,
+  "bytes": 11270616,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -186,6 +186,7 @@
     "js/surface-details.js",
     "js/surface-scatter.js",
     "js/system-generator.js",
+    "js/telescope.js",
     "js/terraforming.js",
     "js/terrain-worker.js",
     "js/terrain.js",

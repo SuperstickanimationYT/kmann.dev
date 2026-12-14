@@ -12,6 +12,7 @@ export const PARTS = {
   heatShield: { widthM: 3.7, heightM: 0.5, kg: 1000 },
   parachute: { widthM: 1.2, heightM: 0.8, kg: 600, canopyDragAreaM2: 1500, tearsAtPa: 10000 },
   legs: { widthM: 1, heightM: 3, kg: 300 },
+  telescope: { widthM: 0.4, heightM: 0.9, kg: 8.8 },
 };
 
 const stack = (types) => {

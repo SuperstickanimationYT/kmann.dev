@@ -16,6 +16,7 @@ export const MAX_BODIES = 12;
 export const OTHER_SUNS_PER_BODY = 2;
 export const FILL_STAR_TRAIL = { points: 20, nearestPc: 0.25, coarseStepPc: 4096 };
 export const GROUND_HIT = 2;
+const STAR_HIT_MARK = 2;
 export const SHUTTER_SHARE = 0.5;
 export const LONGEST_BLUR_PIXELS = 40;
 export const MAX_HAZY = 4;
@@ -2842,7 +2843,7 @@ const float CORONA_THREAD_CONTRAST = 0.16;
 const float CORONA_PLUME_CONTRAST = 0.4;
 const vec3 CORONA_COLOUR = vec3(1.0, 0.98, 0.96);
 bool starHit = false;
-const float STAR_HIT_MARK = 2.0;
+const float STAR_HIT_MARK = ${STAR_HIT_MARK.toFixed(1)};
 
 float angleApart(float a, float b) {
   return atan(sin(a - b), cos(a - b));
@@ -4998,6 +4999,19 @@ void main() {
     spikes = edge * spikeCross(offset, vSigma, vSpikeReach) / (4.0 * vSpikeReach * 2.5066 * vSigma);
   }
   outColour = vec4(vRate * (0.94 * core + 0.06 * halo + SPIKE_LIGHT * spikes), 1.0);
+}`;
+
+export const CAMERA_BODIES_FRAGMENT = `#version 300 es
+precision highp float;
+uniform sampler2D uBodiesSeen;
+uniform vec3 uBandScale;
+out vec4 outColour;
+const float STAR_HIT_MARK = ${STAR_HIT_MARK.toFixed(1)};
+const float DISPLAY_DECODING = ${(1 / DISPLAY_GAMMA).toFixed(4)};
+void main() {
+  vec4 seen = texelFetch(uBodiesSeen, ivec2(gl_FragCoord.xy), 0);
+  float cover = clamp(seen.a >= STAR_HIT_MARK ? seen.a - STAR_HIT_MARK : seen.a, 0.0, 1.0);
+  outColour = vec4(pow(max(seen.rgb, vec3(0.0)), vec3(DISPLAY_DECODING)) * uBandScale, cover);
 }`;
 
 export const SAMPLE_LOG_FLOOR = -40;

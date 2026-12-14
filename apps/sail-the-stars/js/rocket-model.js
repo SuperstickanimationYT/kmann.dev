@@ -11,6 +11,7 @@ const CAPSULE_TOP_SHARE = 0.36;
 const ENGINE = { mountShare: 0.3, mountRadiusShare: 0.22, throatShare: 0.2, exitShare: 0.45 };
 const PARACHUTE = { radiusShare: 0.4, tipShare: 0.12, wallShare: 0.55 };
 const POD_LIFT_SHARE = 0.3;
+const TELESCOPE = { tubeShare: 0.3, shadeShare: 0.5, shadeFromShare: 0.4, mirrorDepthShare: 0.8 };
 const LEG = { strutRadiusM: 0.12, braceRadiusM: 0.07, footRadiusM: 0.4, braceShare: 0.45 };
 const CANOPY = { depthShare: 0.45, linesShare: 1.3, lines: 16, lineRadiusM: 0.04, splayRadians: 0.3 };
 export const CANOPY_STEPS = 4;
@@ -52,6 +53,12 @@ const SHAPES = {
   },
   sideSeparator(b, at, { widthM, heightM }) {
     b.box(at(heightM / 2), [widthM, widthM * 1.5, heightM], grey);
+  },
+  telescope(b, at, { widthM, heightM }) {
+    const shadeFrom = heightM * TELESCOPE.shadeFromShare;
+    b.tube(at(0), at(shadeFrom), widthM * TELESCOPE.tubeShare, grey);
+    b.tube(at(shadeFrom), at(heightM), widthM * TELESCOPE.shadeShare, white, { open: true });
+    b.disc(at(heightM * TELESCOPE.mirrorDepthShare), [0, 0, 1], widthM * TELESCOPE.shadeShare, black);
   },
 };
 

@@ -7,6 +7,7 @@ export const OUTLINES = {
   separator: [[0, 0], [1, 0], [1, 1], [0, 1]],
   sideSeparator: [[0, 0], [1, 0], [1, 1], [0, 1]],
   legs: [[0, 0], [0.3, 0], [1, 0.9], [1, 1], [0.6, 1], [0.6, 0.9], [0, 0.2]],
+  telescope: [[0, 0], [1, 0], [1, 0.4], [0.8, 0.5], [0.8, 1], [0.2, 1], [0.2, 0.5], [0, 0.4]],
 };
 
 const PAINT = {
@@ -18,6 +19,7 @@ const PAINT = {
   separator: [148, 154, 162],
   sideSeparator: [148, 154, 162],
   legs: [112, 118, 126],
+  telescope: [224, 200, 120],
 };
 const CHUTE_ORANGE = [232, 118, 44];
 const STEEL = [150, 156, 163];
@@ -102,6 +104,11 @@ const DETAILS = {
   },
   sideSeparator(context, box) {
     bolts(context, box, [0.2, 0.5, 0.8].map((v) => [0.5, v]));
+  },
+  telescope(context, box) {
+    context.fillStyle = WINDOW;
+    context.fillRect(box.left + 0.1 * box.width, box.top, 0.8 * box.width, 0.08 * box.height);
+    line(context, box, [0, 0.4], [1, 0.4], SEAM);
   },
 };
 

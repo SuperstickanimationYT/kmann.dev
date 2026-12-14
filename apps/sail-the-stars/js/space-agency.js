@@ -147,7 +147,7 @@ export function createSpaceAgency(host) {
   function setRocket(on) {
     if (rocket && rocket.view !== 'inside') backInsideRocket();
     editor.leave();
-    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], parachutes: [], hasLegs: false, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), warnedHeat: false, trail: null, launch: null, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, place: null, path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, turning: false, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null, spin: [0, 0, 0], sas: rocket?.sas ?? true } : null;
+    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], parachutes: [], hasLegs: false, hasTelescope: false, aim: null, aimLeft: Infinity, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), warnedHeat: false, trail: null, launch: null, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, place: null, path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, turning: false, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null, spin: [0, 0, 0], sas: rocket?.sas ?? true } : null;
     showBurnPanel(false);
     unlimitedFuelField.hidden = !on;
     rocketViewButton.setAttribute('aria-pressed', 'false');
@@ -211,6 +211,7 @@ export function createSpaceAgency(host) {
     rocket.warnedHeat = false;
     rocket.enginesOn = false;
     rocket.trail = null;
+    rocket.aim = null;
     refreshRocketLook();
   }
 
@@ -222,6 +223,7 @@ export function createSpaceAgency(host) {
     ({ lengthM: rocket.lengthM, coreRadiusM: rocket.coreRadiusM } = shapeOf(rocket.vehicle));
     rocket.parachutes = parts.filter(({ type }) => type === 'parachute');
     rocket.hasLegs = parts.some(({ type }) => type === 'legs');
+    rocket.hasTelescope = parts.some(({ type }) => type === 'telescope');
   }
 
   const canopies = () => rocket.parachutes.reduce((sum, { copies }) => sum + copies, 0);
@@ -763,11 +765,13 @@ export function createSpaceAgency(host) {
 
   function setBurnPointing(on) {
     if (rocket) rocket.pointing = on;
+    if (rocket && on) rocket.aim = null;
     burnPointButton.setAttribute('aria-pressed', String(on));
   }
 
   function setAutopilot(on, news) {
     rocket.plan.autopilot = on;
+    if (on) rocket.aim = null;
     burnAutopilotButton.setAttribute('aria-pressed', String(on));
     showStatus(news, 6);
   }
@@ -1134,7 +1138,7 @@ export function createSpaceAgency(host) {
   }
 
   const spinHeld = () => rocket.sas || Boolean(rocket.trail) || Boolean(rocket.state?.landedKm);
-  const attitudeHeld = () => Boolean(rocket.plan && (rocket.plan.autopilot || rocket.pointing));
+  const attitudeHeld = () => Boolean(rocket.aim) || Boolean(rocket.plan && (rocket.plan.autopilot || rocket.pointing));
 
   function slowedSpin(seconds) {
     const rate = Math.hypot(...rocket.spin);
@@ -1148,8 +1152,33 @@ export function createSpaceAgency(host) {
     showStatus(rocket.sas ? 'SAS on: spin is cancelled when you let go.' : 'SAS off: the rocket keeps spinning until you push the other way.', 4);
   }
 
+  const carriesTelescope = () => Boolean(rocket?.hasTelescope) && rocketAboard() && Boolean(host.solarFrame);
+
+  function pointTelescope(towardOf) {
+    if (!carriesTelescope()) return;
+    if (rocket.plan?.autopilot) setAutopilot(false, 'Autopilot off: the telescope is turning the rocket.');
+    setBurnPointing(false);
+    rocket.aim = towardOf;
+    rocket.aimLeft = Infinity;
+  }
+
+  function dropTelescopeAim() {
+    if (rocket) rocket.aim = null;
+  }
+
+  function holdTelescopeAim(seconds, turned) {
+    const toward = turned ? null : rocket.aim();
+    if (!toward) {
+      rocket.aim = null;
+      if (turned) showStatus('Telescope pointing off: you have the controls.', 4);
+      return;
+    }
+    rocket.aimLeft = turnToward(toward, seconds);
+  }
+
   function holdCourse(seconds, thrusting, turned) {
-    if (rocket?.plan && rocketAboard() && host.solarFrame) steerToBurn(seconds, thrusting, turned);
+    if (rocket?.aim && rocketAboard() && host.solarFrame) holdTelescopeAim(seconds, turned);
+    else if (rocket?.plan && rocketAboard() && host.solarFrame) steerToBurn(seconds, thrusting, turned);
     else if (rocket?.trail && rocketAboard() && !turned) turnToward(rocket.trail, seconds);
   }
 
@@ -1255,6 +1284,11 @@ export function createSpaceAgency(host) {
     aimRocket,
     spinRocket,
     toggleSas,
+    carriesTelescope,
+    pointTelescope,
+    telescopeAimLeft: () => (rocket?.aim ? rocket.aimLeft : null),
+    dropTelescopeAim,
+    shipFromEyeKm: () => rocket?.shipFromEyeKm ?? [0, 0, 0],
     holdCourse,
     returnInsideWhenIdle,
     fly,
