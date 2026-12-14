@@ -89,6 +89,7 @@ const int SPIKE_LAYERS = 3;
 const float LAYER_SPIKES[SPIKE_LAYERS] = float[](13.0, 31.0, 73.0);
 const float LAYER_REACH[SPIKE_LAYERS] = float[](1.0, 0.85, 0.6);
 const float LAYER_LIGHT[SPIKE_LAYERS] = float[](1.0, 0.6, 0.4);
+uniform float uSpikesHidden;
 
 float spikeHash(float n) {
   return fract(sin(n * 127.1 + 3.7) * 43758.5453);
@@ -110,7 +111,7 @@ float starburst(vec2 offset, float reach) {
     float fade = max(1.0 - share, 0.0);
     total += LAYER_LIGHT[layer] * mix(0.35, 1.0, boldness) * fade * fade * exp(-aside * aside / (2.0 * SPIKE_WIDTH * SPIKE_WIDTH));
   }
-  return SPIKE_LIGHT * total;
+  return (1.0 - uSpikesHidden) * SPIKE_LIGHT * total;
 }
 `;
 
@@ -552,6 +553,8 @@ uniform float uOutputScale;
 uniform uint uFrameSeed;
 uniform vec3 uGasColour;
 uniform float uGasPerYoung;
+uniform float uStarsHidden;
+uniform float uGasHidden;
 
 in vec2 vUv;
 layout(location = 0) out vec4 outColour;
@@ -917,9 +920,9 @@ void main() {
       vec3 p = uCamera + direction * t;
       float footprint = max(t * uPixelAngle, ds * 0.25);
       Matter m = matterAt(p, t * uYearsPerPc, footprint);
-      vec4 stars = m.disk * lookupUnresolved(${TABLE_ROWS.oldUnresolved}, t) + m.bar * lookupUnresolved(${TABLE_ROWS.bulgeUnresolved}, t)
-        + m.armed * lookupUnresolved(${TABLE_ROWS.armedUnresolved}, t) + m.young * lookupUnresolved(${TABLE_ROWS.youngUnresolved}, t);
-      vec3 gasEmission = m.ionized * uGasPerYoung * uGasColour;
+      vec4 stars = (1.0 - uStarsHidden) * (m.disk * lookupUnresolved(${TABLE_ROWS.oldUnresolved}, t) + m.bar * lookupUnresolved(${TABLE_ROWS.bulgeUnresolved}, t)
+        + m.armed * lookupUnresolved(${TABLE_ROWS.armedUnresolved}, t) + m.young * lookupUnresolved(${TABLE_ROWS.youngUnresolved}, t));
+      vec3 gasEmission = (1.0 - uGasHidden) * m.ionized * uGasPerYoung * uGasColour;
       vec3 emission = stars.rgb + gasEmission;
       vec3 tau = m.dust * MAG_TO_TAU * EXTINCTION_BANDS * ds;
       vec3 transmit = exp(-depth);
@@ -3987,6 +3990,8 @@ float sampledStarFlux(float u) {
   return pow(faint - u * (faint - bright), -1.0 / STAR_COUNT_SLOPE);
 }
 
+uniform float uAiryDisksHidden;
+
 vec3 resolvedIntoStars(vec3 light, float resolvableShare, vec3 direction, float lightDistancePc) {
   float cell = exp2(ceil(log2(uPixelAngle)));
   float brightness = dot(light, vec3(1.0 / 3.0));
@@ -4042,7 +4047,7 @@ vec3 resolvedIntoStars(vec3 light, float resolvableShare, vec3 direction, float 
   }
   vec3 tint = light / max(brightness, 1e-30);
   vec3 starLight = (tint * stars + warmth * tint) * CANDELAS_PER_FLUX_PER_ARCSEC2 / pixelArcsec2;
-  return light * (1.0 - starChance * MEAN_RESOLVED_FLUX / max(cellFlux, 1e-30)) + starLight;
+  return light * (1.0 - starChance * MEAN_RESOLVED_FLUX / max(cellFlux, 1e-30)) + (1.0 - uAiryDisksHidden) * starLight;
 }
 
 const float PHOTO_IONIZED_GAS_BOOST = 50.0;

@@ -78,6 +78,45 @@
   color: var(--text-dim);
 }
 
+.fh-visibility {
+  position: absolute;
+  right: 12px;
+  bottom: calc(100% + 21px);
+  width: min(360px, calc(100vw - 24px));
+  padding: 12px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
+}
+
+.fh-visibility h2 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  color: var(--text-strong);
+}
+
+.fh-visibility-layers {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.fh-dock .fh-visibility-layers button {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 8px 4px;
+  font-size: 11px;
+  font-weight: 400;
+  white-space: normal;
+  line-height: 1.2;
+}
+
+.fh-dock .fh-visibility-layers button[aria-pressed="false"] {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
 .fh-dock button:disabled {
   cursor: default;
   opacity: 0.45;
@@ -2134,7 +2173,7 @@ body.fh-flying .fh-hud {
     padding: 6px 10px;
   }
 
-  body.fh-flying .fh-recent {
+  body.fh-flying :is(.fh-recent, .fh-visibility) {
     top: calc(100% + 16px);
     bottom: auto;
   }

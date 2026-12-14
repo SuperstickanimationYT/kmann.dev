@@ -51,6 +51,7 @@ import { fieldStarSeenAt, galaxyStarSeenAt, gatherStars, KIND, loadNearbyStars, 
 import { add, cross, dot, normalize, orthonormal, rotateAbout, rotateBasis, scale, subtract } from './vectors.js';
 import { otherEnd, spokenHost, throughThroat, travel } from './wormholes.js';
 import { createSpaceAgency } from './space-agency.js';
+import { bodyShown, createVisibilityMenu, recallVisibility } from './visibility.js';
 
 const EYE_FIELD_HEIGHT = 50 * DEGREES;
 const WIDEST_FIELD_HEIGHT = 90 * DEGREES;
@@ -93,7 +94,6 @@ const TAP_DISTANCE = { mouse: 6, touch: 12 };
 const ARCSEC_PER_RADIAN = 206264.8;
 const GUIDE_FONT = 13;
 const MOTION_BLUR_STORAGE_KEY = 'sail-the-stars-motion-blur';
-const ATMOSPHERES_STORAGE_KEY = 'sail-the-stars-atmospheres';
 const PULSAR_SOUND_STORAGE_KEY = 'sail-the-stars-pulsar-sound';
 const TRUE_SIZE_STORAGE_KEY = 'sail-the-stars-true-size';
 const MUSIC_STORAGE_KEY = 'find-home-music';
@@ -133,7 +133,7 @@ const restartButton = $('[data-restart]');
 const selectField = $('[data-select-field]');
 const longExposureField = $('[data-long-exposure-field]');
 const motionBlurToggle = $('[data-motion-blur]');
-const atmospheresToggle = $('[data-atmospheres]');
+const visibility = recallVisibility();
 const pulsarSoundToggle = $('[data-pulsar-sound]');
 const pulsarSound = createPulsarSound();
 const trueSizeToggle = $('[data-true-size]');
@@ -425,18 +425,14 @@ function rememberMotionBlur() {
   } catch {}
 }
 
-function recallAtmospheres() {
-  try {
-    atmospheresToggle.checked = localStorage.getItem(ATMOSPHERES_STORAGE_KEY) !== 'off';
-  } catch {}
+function visibilityChanged() {
+  renderer?.hideLayers(hiddenLayers());
+  viewChanged();
 }
 
-function atmospheresChanged() {
-  viewChanged();
-  try {
-    localStorage.setItem(ATMOSPHERES_STORAGE_KEY, atmospheresToggle.checked ? 'on' : 'off');
-  } catch {}
-}
+const hiddenLayers = () => ({ stars: !visibility.stars, airyDisks: !visibility.airyDisks, spikes: !visibility.spikes, nebulae: !visibility.nebulae, galaxies: !visibility.galaxies });
+const kindOfBody = (name) => bodyNamed(name)?.kind;
+const shownNow = ({ body }) => bodyShown(body, visibility, kindOfBody);
 
 function recallPulsarSound() {
   try {
@@ -581,7 +577,7 @@ const lineupLeftBehind = () => lineup && (lineup.system !== system || !solarFram
 function lineupShown() {
   lineupSeen = lineupInView(lineup, bodyNamed, { basis: game.basis, tanHalf: eyeTanHalf(), room: lineup.room });
   const shown = lineupSeen.seen.map(({ body, offsetKm }) => ({ body, offsetKm })).sort((a, b) => Math.hypot(...a.offsetKm) - Math.hypot(...b.offsetKm));
-  return atmospheresToggle.checked ? shown : shown.map((entry) => ({ ...entry, body: bodyWithoutAir(entry.body) }));
+  return visibility.atmospheres ? shown : shown.map((entry) => ({ ...entry, body: bodyWithoutAir(entry.body) }));
 }
 
 function guideScene(width, height) {
@@ -1536,8 +1532,8 @@ function groundInView() {
   const holder = bodyNamed(solarFrame.holder);
   const body = holder.kind === 'craft' ? bodyNamed(holder.parent) : holder;
   const found = groundFor(body);
-  if (!found) return null;
-  const settings = atmospheresToggle.checked ? found : groundWithoutAir(found);
+  if (!found || !shownNow({ body })) return null;
+  const settings = visibility.atmospheres ? found : groundWithoutAir(found);
   const cameraLocalKm = solarFrame.coRotating && body === holder ? solarFrame.localKm : toBodyLocal(body, subtract(cameraFromSunKm(), body.fromSunKm));
   const frame = groundFrame(cameraLocalKm, body.radiusKm);
   const highest = settings.viewFromKm ?? Math.min(GROUND_VIEW_SHARE_OF_RADIUS * body.radiusKm, GROUND_VIEW_HIGHEST_KM);
@@ -1560,8 +1556,8 @@ function bodiesInView() {
 }
 
 function bodiesShown() {
-  const seen = bodiesInView();
-  return atmospheresToggle.checked ? seen : seen?.map((entry) => ({ ...entry, body: bodyWithoutAir(entry.body) }));
+  const seen = bodiesInView()?.filter(shownNow);
+  return visibility.atmospheres ? seen : seen?.map((entry) => ({ ...entry, body: bodyWithoutAir(entry.body) }));
 }
 
 const beamSweepsCamera = ({ body, offsetKm }) => beamHereFor(body.pulsar, systemOf(body), () => offsetKm)();
@@ -1741,7 +1737,7 @@ function frame(now) {
       cockpit: { ...cockpitUniforms(game.ship), enabled: game.mode.cockpit && !agency.outside() },
       planet: intro?.planet ?? null,
       bodies: shown,
-      atmospheres: atmospheresToggle.checked,
+      atmospheres: visibility.atmospheres,
       flash: flashingEyeStar(),
       host: lineup ? hostBehindLineup() : hostEyeStar(),
       beyond: lineup ? null : seenThroughMouth(),
@@ -2710,8 +2706,8 @@ $('[data-pick-close]').addEventListener('click', clearSelection);
 $('[data-pick-fold]').addEventListener('click', togglePickDetails);
 motionBlurToggle.checked = motionBlurWanted();
 motionBlurToggle.addEventListener('change', rememberMotionBlur);
-recallAtmospheres();
-atmospheresToggle.addEventListener('change', atmospheresChanged);
+renderer?.hideLayers(hiddenLayers());
+createVisibilityMenu({ openButton: $('[data-visibility-open]'), panel: $('[data-visibility]'), layers: $('[data-visibility-layers]'), shown: visibility, changed: visibilityChanged });
 recallPulsarSound();
 pulsarSoundToggle.addEventListener('change', pulsarSoundChanged);
 for (const gesture of ['pointerdown', 'keydown']) addEventListener(gesture, () => pulsarSoundToggle.checked && pulsarSound.wake(), { once: true });

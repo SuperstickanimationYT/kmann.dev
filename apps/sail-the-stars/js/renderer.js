@@ -895,6 +895,19 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     return texture;
   };
   const skyCube = createSkyCube(SKY_CUBE_UNIT, SKY_CUBE_SIZE);
+  let layersHidden = { stars: false, airyDisks: false, spikes: false, nebulae: false, galaxies: false };
+  const pointStarsHidden = () => layersHidden.stars || layersHidden.airyDisks;
+  const hiddenLayerUniforms = () => ({ uSpikesHidden: layersHidden.spikes ? 1 : 0, uAiryDisksHidden: pointStarsHidden() ? 1 : 0 });
+
+  function hideLayers(hidden) {
+    const skyChanged = ['stars', 'nebulae', 'galaxies'].some((key) => hidden[key] !== layersHidden[key]);
+    layersHidden = { ...hidden };
+    if (!skyChanged) return;
+    keptSky.place = null;
+    farSky.place = null;
+    tiledSky.place = null;
+  }
+
   let [keptSky, farSky] = KEPT_SKY_UNITS.map((unit) => ({ unit, cube: createSkyCube(unit, KEPT_SKY_SIZE), distanceAndGasCube: createSkyCube(SKY_DISTANCE_AND_GAS_UNIT, KEPT_SKY_SIZE, gl.RG16F), place: null, ready: false }));
   const skyCubeFramebuffer = gl.createFramebuffer();
 
@@ -1040,7 +1053,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   function drawSky(view, nebulae, reaches, outputScale, seed) {
     gl.useProgram(skyProgram.program);
     bindGalaxyTextures(skyProgram);
-    setUniforms(gl, skyProgram, { ...viewUniforms(view), uOutputScale: outputScale, uFrameSeed: { uint: seed } });
+    setUniforms(gl, skyProgram, { ...viewUniforms(view), uOutputScale: outputScale, uFrameSeed: { uint: seed }, uStarsHidden: layersHidden.stars ? 1 : 0, uGasHidden: layersHidden.nebulae ? 1 : 0 });
     writeUnresolved(tableRow(tables, TABLE_ROWS.oldUnresolved), SMOOTH_OLD_BINS, reaches.slice(YOUNG_BINS.length));
     writeUnresolved(tableRow(tables, TABLE_ROWS.armedUnresolved), ARMED_BINS, reaches.slice(YOUNG_BINS.length));
     writeUnresolved(tableRow(tables, TABLE_ROWS.youngUnresolved), YOUNG_BINS, reaches.slice(0, YOUNG_BINS.length));
@@ -1053,7 +1066,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.uniform1i(skyProgram.uniforms.uTables, 2);
     gl.activeTexture(gl.TEXTURE0);
     setUniforms(gl, skyProgram, { uUnresolvedLogNear: UNRESOLVED_LOG_NEAR, uUnresolvedLogStep: UNRESOLVED_LOG_STEP });
-    gl.uniform1i(skyProgram.uniforms.uNebulaCount, nebulaCount);
+    gl.uniform1i(skyProgram.uniforms.uNebulaCount, layersHidden.nebulae ? 0 : nebulaCount);
     gl.activeTexture(gl.TEXTURE0 + GALAXY_YOUNG_MAP_UNIT);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, youngMapTexture);
     gl.uniform1i(skyProgram.uniforms.uGalaxyYoungMaps, GALAXY_YOUNG_MAP_UNIT);
@@ -1061,7 +1074,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, armMapTexture);
     gl.uniform1i(skyProgram.uniforms.uGalaxyArmMaps, GALAXY_ARM_MAP_UNIT);
     gl.activeTexture(gl.TEXTURE0);
-    gl.uniform1i(skyProgram.uniforms.uGalaxyCount, galaxyCount);
+    gl.uniform1i(skyProgram.uniforms.uGalaxyCount, layersHidden.galaxies ? 0 : galaxyCount);
     gl.bindVertexArray(emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
@@ -1648,7 +1661,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
         setArray(gl, program, 'uTrail', fillStarTrail.offsets(view.camera), 4);
         setUniforms(gl, program, { uTravelledCoarseAndFinePc: fillStarTrail.travelledCoarseAndFinePc() });
       }
-      setUniforms(gl, program, { ...viewUniforms(view), uWhiteBalance: WHITE_BALANCE, uFrameSeed: { uint: seed }, uLongExposure: longExposure ? 1 : 0, ...photoTone, uFlowOn: lens?.glowing ? 1 : 0, uResolvableInSky: lens?.sky ? 0 : 1, uDazzle: lens?.dazzle ?? 0 });
+      setUniforms(gl, program, { ...viewUniforms(view), uWhiteBalance: WHITE_BALANCE, uFrameSeed: { uint: seed }, uLongExposure: longExposure ? 1 : 0, ...photoTone, uFlowOn: lens?.glowing ? 1 : 0, uResolvableInSky: lens?.sky ? 0 : 1, uDazzle: lens?.dazzle ?? 0, ...hiddenLayerUniforms() });
       blackHoleView.bindDeflections(program, lens, holeInFront);
       setCockpit(program, cockpit);
       setUniforms(gl, program, planetValues);
@@ -1689,17 +1702,17 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     if (motion?.needed) motionBlur.apply(motion, groundView, cockpit, canvas);
     gl.useProgram(eyeStarProgram.program);
     setCockpit(eyeStarProgram, cockpit);
-    setUniforms(gl, eyeStarProgram, { ...planetValues, uLongExposure: longExposure ? 1 : 0 });
+    setUniforms(gl, eyeStarProgram, { ...planetValues, uLongExposure: longExposure ? 1 : 0, ...hiddenLayerUniforms() });
     setBodies(eyeStarProgram, bodies, null, 0, ground?.body);
     bindWarp(eyeStarProgram, warp, adaptation);
     blackHoleView.bindStarImages(eyeStarProgram);
     uploadStars(companionStars, companionStarPoints(bodies));
-    for (const image of lens?.starImages ?? ONE_STAR_IMAGE) {
+    for (const image of pointStarsHidden() ? [] : lens?.starImages ?? ONE_STAR_IMAGE) {
       const shared = { uWhiteBalance: WHITE_BALANCE, uStarShift: motion?.starShiftPc ?? NO_STAR_SHIFT, uHole: NO_HOLE, ...lens?.starUniforms, uHoleImage: { int: image } };
       drawStars(eyeStarProgram, eyeStars, view, { ...shared, uAnchorShift: view.anchorShift, ...flashUniforms(flash), ...hostUniforms(host) }, HIDDEN_BEHIND_FOREGROUND);
       if (companionStars.count) drawStars(eyeStarProgram, companionStars, view, { ...shared, uAnchorShift: NO_STAR_SHIFT, ...NO_FLASH, ...NO_HOST }, HIDDEN_BEHIND_FOREGROUND);
     }
-    if (lens?.farStarImages) drawFarStars(view, beyond, lens);
+    if (lens?.farStarImages && !pointStarsHidden()) drawFarStars(view, beyond, lens);
     const plumed = plumes && !warp && bodies?.find(({ body }) => body.plumes);
     if (plumed) plumeView.draw(plumed, { view, clock: plumes, light: systemLight, groundDepth: ground?.body?.plumes ? groundView?.depth : null, textureUnit: PLUME_UNIT });
     if (craft.length && !warp) craftView.draw({ craft, bodies, ground, groundDepth: groundView?.depth ?? null, view, width: canvas.width, height: canvas.height, light: systemLight, drawInto: null });
@@ -1818,7 +1831,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     const pixelArcsec2 = (view.pixelAngle * 206264.8) ** 2;
     drawSky(view, nebulae, stars.reaches, (pixelArcsec2 * electronsPerNanomaggy) / electronsPerUnit, 1);
     const camera = { uElectronsPerNanomaggy: electronsPerNanomaggy, uElectronsPerUnit: electronsPerUnit, uPsfPixels: psfPixels };
-    drawStars(cameraStarProgram, cameraStars, view, { ...camera, uAnchorShift: view.anchorShift });
+    if (!pointStarsHidden()) drawStars(cameraStarProgram, cameraStars, view, { ...camera, uAnchorShift: view.anchorShift });
     if (bodies) addPhotographedBodies(view, bodies, cockpit, camera, width, height);
     return sampleSignal(width, height);
   }
@@ -1877,5 +1890,5 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     return pixels;
   }
 
-  return { renderEye, exposeCamera, developCamera, captureSkyCube, loadWarpTable, loadMappedDust, loadRingProfile, loadBodyMap, releaseBodyMap, loadCloudMap, loadSimulatedClouds, loadCityLights, widestTexture: gl.getParameter(gl.MAX_TEXTURE_SIZE), inventGround: inventedGround.groundOf, releasePatch, releaseDetails, releaseRibbon };
+  return { renderEye, exposeCamera, hideLayers, developCamera, captureSkyCube, loadWarpTable, loadMappedDust, loadRingProfile, loadBodyMap, releaseBodyMap, loadCloudMap, loadSimulatedClouds, loadCityLights, widestTexture: gl.getParameter(gl.MAX_TEXTURE_SIZE), inventGround: inventedGround.groundOf, releasePatch, releaseDetails, releaseRibbon };
 }
