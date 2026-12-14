@@ -2045,6 +2045,33 @@ body.fh-flying .fh-hud {
   gap: 4px;
 }
 
+.fh-throttle-slider {
+  padding: 0 10px;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.fh-throttle-slider:focus-visible {
+  outline: 2px solid var(--edge-bright);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+.fh-throttle-key {
+  padding: 0 4px;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--text-dim);
+}
+
+@media (pointer: coarse) {
+  .fh-throttle-key {
+    display: none;
+  }
+}
+
 .fh-throttle-track {
   position: relative;
   width: 14px;

@@ -4,6 +4,7 @@ import { describeForwardStep, FORWARD_STEPS, forwardStep, paused, setForwardStep
 import { touchScreen } from './touch-controls.js';
 
 const FOLDS_STORAGE_KEY = 'sail-the-stars-flight-folds';
+const THROTTLE_SLIDER_KEYS = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 };
 
 function recallFolds() {
   const unfolded = { timeWarp: true, stages: !touchScreen.matches };
@@ -43,15 +44,16 @@ function stageCard({ parts, burnAfter }, position) {
   return card;
 }
 
-export function createFlightHud(root, { fireNextStage, toggleSas, openTimePanel, formatDate }) {
+export function createFlightHud(root, { fireNextStage, toggleSas, setThrottle, stepThrottle, openTimePanel, formatDate }) {
   const $ = (selector) => root.querySelector(selector);
   const navball = createNavball($('[data-navball]'));
   const timeWarp = { fold: $('[data-time-warp-fold]'), body: $('[data-time-warp-body]'), pause: $('[data-time-warp-pause]'), rate: $('[data-time-warp-rate]'), rateName: $('[data-time-warp-rate-name]'), date: $('[data-time-warp-date]') };
   const stages = { fold: $('[data-stages-fold]'), body: $('[data-stages-body]'), now: $('[data-stages-now]'), list: $('[data-stages-list]'), fire: $('[data-stages-fire]') };
   const readouts = { altitude: $('[data-flight-altitude]'), speed: $('[data-flight-speed]'), speedFrame: $('[data-flight-speed-frame]'), deltaV: $('[data-flight-delta-v]'), notice: $('[data-flight-notice]'), attitude: $('[data-flight-attitude]') };
-  const throttle = { fill: $('[data-throttle-fill]'), name: $('[data-throttle-name]'), lamp: $('[data-engines-lamp]') };
+  const throttle = { slider: $('[data-throttle-slider]'), track: $('[data-throttle-slider] .fh-throttle-track'), fill: $('[data-throttle-fill]'), name: $('[data-throttle-name]'), lamp: $('[data-engines-lamp]') };
   const sasButton = $('[data-sas]');
   sasButton.addEventListener('click', toggleSas);
+  wireThrottle();
   const folds = recallFolds();
   let stagesShown = '';
   let draggingRate = false;
@@ -115,9 +117,33 @@ export function createFlightHud(root, { fireNextStage, toggleSas, openTimePanel,
     sasButton.setAttribute('aria-pressed', String(spin.sas));
   }
 
+  function wireThrottle() {
+    const shareAt = (clientY) => {
+      const { top, height } = throttle.track.getBoundingClientRect();
+      return (top + height - clientY) / height;
+    };
+    throttle.slider.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      setThrottle(shareAt(event.clientY));
+      throttle.slider.setPointerCapture(event.pointerId);
+    });
+    throttle.slider.addEventListener('pointermove', (event) => {
+      if (throttle.slider.hasPointerCapture(event.pointerId)) setThrottle(shareAt(event.clientY));
+    });
+    throttle.slider.addEventListener('keydown', (event) => {
+      const steps = THROTTLE_SLIDER_KEYS[event.key];
+      if (!steps) return;
+      event.preventDefault();
+      event.stopPropagation();
+      stepThrottle(steps);
+    });
+  }
+
   function showThrottle({ share, enginesOn, firing }) {
-    throttle.fill.style.height = `${Math.round(share * 100)}%`;
-    setText(throttle.name, `${Math.round(share * 100)}%`);
+    const percent = Math.round(share * 100);
+    throttle.fill.style.height = `${percent}%`;
+    setText(throttle.name, `${percent}%`);
+    if (throttle.slider.getAttribute('aria-valuenow') !== String(percent)) throttle.slider.setAttribute('aria-valuenow', String(percent));
     throttle.lamp.classList.toggle('fh-engines-lit', firing);
     throttle.lamp.classList.toggle('fh-engines-armed', enginesOn && !firing);
   }
