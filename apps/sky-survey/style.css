@@ -48,7 +48,8 @@
   gap: 8px;
 }
 
-.sv-search input {
+.sv-search input,
+.sv-panel select {
   flex: 1;
   min-width: 0;
   padding: 7px 10px;
@@ -174,4 +175,18 @@
 .sv-photo small {
   margin-left: 6px;
   color: var(--text-dim);
+}
+
+.sv-release a {
+  color: var(--link);
+}
+
+.sv-release small {
+  display: block;
+  margin: 2px 0 0;
+  font-size: 12px;
+}
+
+.sv-panel select {
+  width: 100%;
 }

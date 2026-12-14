@@ -3,6 +3,7 @@ import { attachControls } from './controls.js';
 import { drawLabels, starNear } from './labels.js';
 import { createRenderer } from './renderer.js';
 import { buildSearchIndex, findTarget } from './search.js';
+import { SURVEY_CLOSE_UPS, wholeSkyLayers } from './survey.js';
 import { DEGREES, angleBetween, clampedDec, clampedField, fromRaDec, slerp, toRaDec, unproject } from './sphere.js';
 
 const ORION = { ra: 83.8 * DEGREES, dec: -1 * DEGREES, field: 70 * DEGREES };
@@ -13,7 +14,7 @@ const skyCanvas = document.querySelector('[data-sky]');
 const labelCanvas = document.querySelector('[data-labels]');
 const form = document.querySelector('[data-controls]');
 const status = document.querySelector('[data-status]');
-const readout = { centre: document.querySelector('[data-centre]'), cursor: document.querySelector('[data-cursor]'), star: document.querySelector('[data-star]') };
+const readout = { centre: document.querySelector('[data-centre]'), cursor: document.querySelector('[data-cursor]'), star: document.querySelector('[data-star]'), tiles: document.querySelector('[data-tiles]') };
 
 function sexagesimal(value, unitMarks, signed) {
   const sign = value < 0 ? '−' : signed ? '+' : '';
@@ -45,6 +46,7 @@ const OUTPUT_FORMATS = {
   depth: (value) => `mag ${Number(value).toFixed(1)} at 60°`,
   starBrightness: (value) => `${value}%`,
   photoOpacity: (value) => `${value}%`,
+  surveyOpacity: (value) => `${value}%`,
 };
 
 function layerSettings(photos) {
@@ -63,6 +65,9 @@ function layerSettings(photos) {
     depth: Number(data.get('depth')),
     starBrightness: Number(data.get('starBrightness')) / 100,
     photoOpacity: Number(data.get('photoOpacity')) / 100,
+    surveys: [...wholeSkyLayers(data.get('survey')), ...Object.keys(SURVEY_CLOSE_UPS).filter((id) => data.has(`closeUp-${id}`)).map((id) => SURVEY_CLOSE_UPS[id])],
+    releaseMissions: new Set(['Hubble', 'Webb', 'ESO'].filter((mission) => data.has(`release-${mission}`))),
+    surveyOpacity: Number(data.get('surveyOpacity')) / 100,
     hiddenPhotos: new Set(photos.filter((photo) => !data.has(`photo-${photo.id}`)).map((photo) => photo.id)),
   };
 }
@@ -93,15 +98,32 @@ function listPhotos(photos, onGo) {
   }
 }
 
+function listReleases(releases, onGo) {
+  const list = document.querySelector('[data-release-list]');
+  for (const release of releases) {
+    const row = document.createElement('div');
+    row.className = 'sv-photo sv-release';
+    const about = document.createElement('div');
+    const link = Object.assign(document.createElement('a'), { href: release.link, textContent: release.title, target: '_blank', rel: 'noopener' });
+    about.append(link, Object.assign(document.createElement('small'), { textContent: ` ${release.mission} · ${release.credit}` }));
+    const go = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Go' });
+    go.addEventListener('click', () => onGo(release));
+    row.append(about, go);
+    list.append(row);
+  }
+}
+
 async function start() {
   status.textContent = 'Loading the star catalogue…';
   status.hidden = false;
-  const [catalog, entries] = await Promise.all([loadCatalog(), fetch('data/photos.json').then((response) => response.json())]);
-  const renderer = createRenderer(skyCanvas, catalog);
+  const [catalog, entries, releases] = await Promise.all([loadCatalog(), fetch('data/photos.json').then((response) => response.json()), fetch('data/releases.json').then((response) => response.json())]);
+  const renderer = createRenderer(skyCanvas, catalog, requestRender);
   const photos = entries.map(photoSummary);
   const index = buildSearchIndex(catalog, photos);
 
   listPhotos(photos, (photo) => flyTo(photo.centre, photo.field));
+  renderer.setReleases(releases);
+  listReleases(releases, (release) => flyTo(fromRaDec(release.centre[0] * DEGREES, release.centre[1] * DEGREES), 2.3 * release.radiusDegrees * DEGREES));
   let view = viewFromHash();
   let layers = layerSettings(photos);
   let highlight = null;
@@ -114,6 +136,8 @@ async function start() {
     renderer.draw(view, layers);
     drawLabels(labelCanvas, view, layers, catalog, photos, highlight);
     readout.centre.textContent = `${formatSky(view)}  ·  ${formatField(view.field)} wide`;
+    const loading = renderer.tilesLoading();
+    readout.tiles.textContent = loading ? `Fetching ${loading} telescope tile${loading === 1 ? '' : 's'}…` : '';
   }
 
   function requestRender() {

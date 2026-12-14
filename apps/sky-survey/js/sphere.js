@@ -1,5 +1,5 @@
 export const DEGREES = Math.PI / 180;
-export const MIN_FIELD = 0.05 * DEGREES;
+export const MIN_FIELD = DEGREES / 60;
 export const MAX_FIELD = 180 * DEGREES;
 const POLE_MARGIN = 1e-4;
 
@@ -71,6 +71,11 @@ export function unproject(view, width, height, px, py) {
   const [x, y, z] = screenToLocal(view, width, height, px, py);
   const { forward, west, north } = viewBasis(view);
   return [0, 1, 2].map((i) => x * west[i] + y * north[i] + z * forward[i]);
+}
+
+export function viewRadius(view, width, height) {
+  const { forward } = viewBasis(view);
+  return Math.max(...[[0, 0], [width, 0], [0, height], [width, height]].map(([x, y]) => angleBetween(forward, unproject(view, width, height, x, y))));
 }
 
 export function clampedDec(dec) {

@@ -1,4 +1,8 @@
-import { DEGREES, eastAndNorth, fromRaDec, pixelsPerStereoUnit, viewBasis } from './sphere.js';
+import { compile } from './gl.js';
+import { coarsestFirst, drawRelease, prepareRelease } from './releases.js';
+import { DEGREES, eastAndNorth, fromRaDec, pixelsPerStereoUnit, viewBasis, viewRadius } from './sphere.js';
+import { drawSurvey } from './survey.js';
+import { createMeshDrawer, createTileStore, skyProjector } from './tiles.js';
 
 const PROJECTION = `
 uniform vec3 u_west;
@@ -108,7 +112,7 @@ uniform vec4 u_colour;
 in float v_depth;
 out vec4 colour;
 void main() {
-  if (v_depth < -0.4) discard;
+  if (v_depth < -0.9) discard;
   colour = u_colour;
 }`;
 
@@ -129,7 +133,7 @@ void main() {
   radius = clamp(radius, 1.2, 14.0);
   v_colour = a_colour * glow * u_brightness;
   gl_PointSize = radius * SPRITE_PER_RADIUS * u_pixelRatio;
-  gl_Position = l.z < -0.4 || a_magnitude > u_limit + 0.5 ? vec4(2.0, 2.0, 2.0, 1.0) : clipPosition(l);
+  gl_Position = l.z < -0.9 || a_magnitude > u_limit + 0.5 ? vec4(2.0, 2.0, 2.0, 1.0) : clipPosition(l);
 }`;
 
 const STAR_FRAGMENT = `#version 300 es
@@ -148,21 +152,6 @@ const DEC_STEPS = [30, 15, 10, 5, 2, 1, 1 / 2, 1 / 6, 1 / 12, 1 / 30, 1 / 60, 1 
 const RA_STEPS = [2, 1, 1 / 2, 1 / 3, 1 / 6, 1 / 12, 1 / 30, 1 / 60, 1 / 120, 1 / 180, 1 / 360, 1 / 720, 1 / 3600].map((hours) => hours * 15);
 const GRID_LINES_ACROSS = 5;
 const PHOTO_FEATHER = 0.06;
-
-function compile(gl, vertexSource, fragmentSource) {
-  const program = gl.createProgram();
-  for (const [type, source] of [[gl.VERTEX_SHADER, vertexSource], [gl.FRAGMENT_SHADER, fragmentSource]]) {
-    const shader = gl.createShader(type);
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
-    gl.attachShader(program, shader);
-  }
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
-  const uniforms = new Proxy({}, { get: (cache, name) => (cache[name] ??= gl.getUniformLocation(program, name)) });
-  return { program, uniforms, attribute: (name) => gl.getAttribLocation(program, name) };
-}
 
 function vertexArray(gl, shader, attributes) {
   const vao = gl.createVertexArray();
@@ -190,7 +179,7 @@ function widestFirst(a, b) {
   return b.entry.radiusDegrees - a.entry.radiusDegrees;
 }
 
-export function createRenderer(canvas, catalog) {
+export function createRenderer(canvas, catalog, onTileReady) {
   const gl = canvas.getContext('webgl2', { antialias: true, premultipliedAlpha: false });
   if (!gl) throw new Error('This browser has no WebGL 2.');
   const maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE);
@@ -208,6 +197,9 @@ export function createRenderer(canvas, catalog) {
   const figureVao = vertexArray(gl, lines, [['a_position', catalog.figureSegments, 3]]);
   const boundaryVao = vertexArray(gl, lines, [['a_position', catalog.boundarySegments, 3]]);
   const emptyVao = gl.createVertexArray();
+  const tileStore = createTileStore(gl, onTileReady);
+  const tileMesh = createMeshDrawer(gl);
+  let releases = [];
   const photos = [];
 
   function setView(shader, basis, width, height, ratio, scale) {
@@ -263,6 +255,17 @@ export function createRenderer(canvas, catalog) {
     const scale = pixelsPerStereoUnit(view.field, width);
     const fieldDegrees = view.field / DEGREES;
 
+    tileStore.beginFrame();
+    const shownReleases = releases.filter((release) => layers.releaseMissions.has(release.mission));
+    if (layers.surveys.length || shownReleases.length) {
+      const tiles = { store: tileStore, mesh: tileMesh, view, width, height, forward: basis.forward, radius: viewRadius(view, width, height), project: skyProjector(basis, scale, width, height) };
+      tileMesh.begin(layers.surveyOpacity);
+      for (const survey of layers.surveys) drawSurvey(survey, tiles);
+      for (const release of shownReleases) drawRelease(release, tiles);
+      tileMesh.end();
+    }
+    tileStore.endFrame();
+
     if (layers.photos) {
       setView(photo, basis, width, height, ratio, scale);
       gl.bindVertexArray(emptyVao);
@@ -309,5 +312,9 @@ export function createRenderer(canvas, catalog) {
     gl.bindVertexArray(null);
   }
 
-  return { draw, addPhoto };
+  function setReleases(entries) {
+    releases = entries.map(prepareRelease).sort(coarsestFirst);
+  }
+
+  return { draw, addPhoto, setReleases, tilesLoading: tileStore.loading };
 }

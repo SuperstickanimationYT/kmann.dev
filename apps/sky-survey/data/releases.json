@@ -1,0 +1,666 @@
+[
+ {
+  "id": "eso1701a",
+  "mission": "ESO",
+  "title": "The Orion a molecular cloud from VISTA",
+  "credit": "ESO/VISION survey",
+  "link": "https://www.eso.org/public/images/eso1701a/",
+  "tiles": "https://cdn.eso.org/images/zoomable/eso1701a/",
+  "size": [
+   39578,
+   23069
+  ],
+  "centre": [
+   84.08727,
+   -6.01145
+  ],
+  "radiusDegrees": 2.16362,
+  "tangentPoint": [
+   84.08733,
+   -6.01033
+  ],
+  "pixelFromStandard": {
+   "x": [
+    19778.4236,
+    4793.01301,
+    -9682.23386,
+    2.38898034,
+    1.73416866,
+    2.11084406,
+    -1.67862722,
+    0.587668981,
+    -0.454263776,
+    1.70008616
+   ],
+   "y": [
+    11540.4506,
+    9690.79323,
+    4791.46185,
+    -0.840514015,
+    4.03463589,
+    -1.24198599,
+    -1.71032956,
+    -1.30429496,
+    0.125688993,
+    -1.23565262
+   ]
+  },
+  "fit": {
+   "stars": 336,
+   "rmsPixels": 5.74
+  }
+ },
+ {
+  "id": "heic0506a",
+  "mission": "Hubble",
+  "title": "Out of this whirl: The Whirlpool Galaxy (M51) and companion galaxy",
+  "credit": "NASA , ESA , S. Beckwith ( STScI ), and The Hubble Heritage Team ( STScI / AURA )",
+  "link": "https://esahubble.org/images/heic0506a/",
+  "tiles": "https://cdn.esahubble.org/archives/images/zoomable/heic0506a/",
+  "size": [
+   11477,
+   7965
+  ],
+  "centre": [
+   202.46811,
+   47.21309
+  ],
+  "radiusDegrees": 0.09901,
+  "tangentPoint": [
+   202.46808,
+   47.21317
+  ],
+  "pixelFromStandard": {
+   "x": [
+    5744.37743,
+    2391.25753,
+    72003.4364,
+    -253.595773,
+    595.043436,
+    -207.778887,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "y": [
+    3984.13912,
+    -72031.245,
+    2395.69971,
+    -964.537673,
+    -12.1170131,
+    -675.989576,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  "fit": {
+   "stars": 28,
+   "rmsPixels": 3.25
+  }
+ },
+ {
+  "id": "heic0515a",
+  "mission": "Hubble",
+  "title": "Most detailed image of the Crab Nebula",
+  "credit": "NASA , ESA and Allison Loll/Jeff Hester (Arizona State University). Acknowledgement: Davide De Martin ( ESA / Hubble )",
+  "link": "https://esahubble.org/images/heic0515a/",
+  "tiles": "https://cdn.esahubble.org/archives/images/zoomable/heic0515a/",
+  "size": [
+   3864,
+   3864
+  ],
+  "centre": [
+   83.63557,
+   22.01521
+  ],
+  "radiusDegrees": 0.07709,
+  "tangentPoint": [
+   83.63554,
+   22.01524
+  ],
+  "pixelFromStandard": {
+   "x": [
+    1933.05874,
+    -36186.1245,
+    -13.8714661,
+    -262.09402,
+    -237.256985,
+    -474.012132,
+    -10479.7936,
+    10900.9465,
+    -6696.37018,
+    20005.3583
+   ],
+   "y": [
+    1931.00856,
+    -8.46506365,
+    -36166.1908,
+    -278.582473,
+    -466.1694,
+    -317.347264,
+    -15597.1402,
+    -4209.49277,
+    -9644.2565,
+    2207.07338
+   ]
+  },
+  "fit": {
+   "stars": 116,
+   "rmsPixels": 1.6
+  }
+ },
+ {
+  "id": "heic0601a",
+  "mission": "Hubble",
+  "title": "Hubble's sharpest view of the Orion Nebula",
+  "credit": "NASA , ESA , M. Robberto ( Space Telescope Science Institute / ESA ) and the Hubble Space Telescope Orion Treasury Project Team",
+  "link": "https://esahubble.org/images/heic0601a/",
+  "tiles": "https://cdn.esahubble.org/archives/images/zoomable/heic0601a/",
+  "size": [
+   18000,
+   18000
+  ],
+  "centre": [
+   83.7903,
+   -5.41425
+  ],
+  "radiusDegrees": 0.36126,
+  "tangentPoint": [
+   83.79054,
+   -5.41398
+  ],
+  "pixelFromStandard": {
+   "x": [
+    8991.30963,
+    -36003.4989,
+    2.02826788,
+    -37.9671493,
+    -3.45834113,
+    20.3717945,
+    20.0967066,
+    96.7264188,
+    66.3549831,
+    11.794507
+   ],
+   "y": [
+    8990.35227,
+    0.680024665,
+    -35997.6142,
+    56.2068089,
+    -9.86254393,
+    4.50212541,
+    517.216105,
+    168.80902,
+    71.2886158,
+    18.0297849
+   ]
+  },
+  "fit": {
+   "stars": 238,
+   "rmsPixels": 2.55
+  }
+ },
+ {
+  "id": "heic0602a",
+  "mission": "Hubble",
+  "title": "Largest ever galaxy portrait - stunning HD image of Pinwheel Galaxy",
+  "credit": "Image: European Space Agency & NASA Acknowledgements: Project Investigators for the original Hubble data: K.D. Kuntz (GSFC), F. Bresolin (University of Hawaii), J. Trauger (JPL), J. Mould (NOAO), and Y.-H. Chu (University of Illinois, Urbana) Image processing: Davide De Martin ( ESA / Hubble ) CFHT image: Canada-France-Hawaii Telescope/J.-C. Cuillandre/Coelum NOAO image: George Jacoby, Bruce Bohannan, Mark Hanna/NOAO/AURA/NSF",
+  "link": "https://esahubble.org/images/heic0602a/",
+  "tiles": "https://cdn.esahubble.org/archives/images/zoomable/heic0602a/",
+  "size": [
+   15852,
+   12392
+  ],
+  "centre": [
+   210.79861,
+   54.35046
+  ],
+  "radiusDegrees": 0.2186,
+  "tangentPoint": [
+   210.89463,
+   54.30101
+  ],
+  "pixelFromStandard": {
+   "x": [
+    3684.14241,
+    -71854.8713,
+    4590.95185,
+    412.226971,
+    -701.254022,
+    -5425.17807,
+    3438.64926,
+    -3670.30171,
+    -4269.64223,
+    35348.5282
+   ],
+   "y": [
+    9506.21933,
+    -4397.19532,
+    -71901.2604,
+    344.900143,
+    46.2861373,
+    3.14083938,
+    917.251437,
+    1956.66217,
+    -5170.94699,
+    -41.9282381
+   ]
+  },
+  "fit": {
+   "stars": 52,
+   "rmsPixels": 6.6
+  }
+ },
+ {
+  "id": "heic0707a",
+  "mission": "Hubble",
+  "title": "Star birth in the extreme",
+  "credit": "NASA , ESA , N. Smith (University of California, Berkeley), and The Hubble Heritage Team (STScI/AURA)",
+  "link": "https://esahubble.org/images/heic0707a/",
+  "tiles": "https://cdn.esahubble.org/archives/images/zoomable/heic0707a/",
+  "size": [
+   29566,
+   14321
+  ],
+  "centre": [
+   161.12014,
+   -59.59648
+  ],
+  "radiusDegrees": 0.23294,
+  "tangentPoint": [
+   161.12,
+   -59.59652
+  ],
+  "pixelFromStandard": {
+   "x": [
+    14783.6209,
+    -45993.3594,
+    55419.3754,
+    62.2066297,
+    59.3490816,
+    69.757037,
+    4487.27765,
+    5414.01323,
+    1642.21744,
+    801.89178
+   ],
+   "y": [
+    7166.5887,
+    -55490.4841,
+    -45994.0148,
+    19.3504598,
+    220.329038,
+    71.6398692,
+    2492.07384,
+    4621.19631,
+    5375.60422,
+    1013.84078
+   ]
+  },
+  "fit": {
+   "stars": 51,
+   "rmsPixels": 3.08
+  }
+ },
+ {
+  "id": "heic1307a",
+  "mission": "Hubble",
+  "title": "New infrared view of the Horsehead Nebula — Hubble’s 23rd anniversary image",
+  "credit": "NASA, ESA, and the Hubble Heritage Team ( AURA / STScI )",
+  "link": "https://esahubble.org/images/heic1307a/",
+  "tiles": "https://cdn.esahubble.org/archives/images/zoomable/heic1307a/",
+  "size": [
+   2704,
+   2826
+  ],
+  "centre": [
+   85.25415,
+   -2.45328
+  ],
+  "radiusDegrees": 0.07124,
+  "tangentPoint": [
+   85.25413,
+   -2.45331
+  ],
+  "pixelFromStandard": {
+   "x": [
+    1352.69619,
+    6293.92448,
+    -27312.1987,
+    -233.721053,
+    415.307116,
+    -720.174454,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "y": [
+    1412.21544,
+    27341.9532,
+    6333.58302,
+    879.553779,
+    1655.61069,
+    -127.287428,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  "fit": {
+   "stars": 25,
+   "rmsPixels": 2.34
+  }
+ },
+ {
+  "id": "heic1501a",
+  "mission": "Hubble",
+  "title": "New view of the Pillars of Creation — visible",
+  "credit": "NASA , ESA/Hubble and the Hubble Heritage Team",
+  "link": "https://esahubble.org/images/heic1501a/",
+  "tiles": "https://cdn.esahubble.org/archives/images/zoomable/heic1501a/",
+  "size": [
+   6780,
+   7071
+  ],
+  "centre": [
+   274.71986,
+   -13.84065
+  ],
+  "radiusDegrees": 0.05671,
+  "tangentPoint": [
+   274.71967,
+   -13.83944
+  ],
+  "pixelFromStandard": {
+   "x": [
+    3341.12653,
+    -73749.5966,
+    -51615.8747,
+    -328.378071,
+    -41.5847586,
+    -231.889982,
+    3605.67001,
+    4365.10879,
+    -852.22568,
+    210.954695
+   ],
+   "y": [
+    3435.8496,
+    51621.3209,
+    -73754.4562,
+    31.0106719,
+    114.313571,
+    -88.0470517,
+    1489.8344,
+    -4988.02164,
+    20589.3329,
+    -3562.95227
+   ]
+  },
+  "fit": {
+   "stars": 130,
+   "rmsPixels": 1.08
+  }
+ },
+ {
+  "id": "weic2205a",
+  "mission": "Webb",
+  "title": "NIRCam Image of the “Cosmic Cliffs” in Carina",
+  "credit": "NASA, ESA, CSA, and STScI More Information",
+  "link": "https://esawebb.org/images/weic2205a/",
+  "tiles": "https://cdn.esawebb.org/archives/images/zoomable/weic2205a/",
+  "size": [
+   14575,
+   8441
+  ],
+  "centre": [
+   159.21304,
+   -58.62017
+  ],
+  "radiusDegrees": 0.07177,
+  "tangentPoint": [
+   159.21263,
+   -58.62002
+  ],
+  "pixelFromStandard": {
+   "x": [
+    7299.77636,
+    27007.2662,
+    116944.124,
+    1.54820672,
+    -64.2962908,
+    105.576412,
+    8006.6916,
+    11924.2088,
+    -8656.09396,
+    2948.55408
+   ],
+   "y": [
+    4249.83837,
+    -116994.419,
+    27008.8872,
+    65.2421282,
+    39.0186899,
+    117.315338,
+    9100.21738,
+    -5866.91565,
+    7706.86795,
+    2481.73415
+   ]
+  },
+  "fit": {
+   "stars": 224,
+   "rmsPixels": 1.76
+  }
+ },
+ {
+  "id": "weic2208a",
+  "mission": "Webb",
+  "title": "Stephan’s Quintet (NIRCam + MIRI Imaging)",
+  "credit": "NASA, ESA, CSA, and STScI More Information",
+  "link": "https://esawebb.org/images/weic2208a/",
+  "tiles": "https://cdn.esawebb.org/archives/images/zoomable/weic2208a/",
+  "size": [
+   12654,
+   12132
+  ],
+  "centre": [
+   338.99752,
+   33.9605
+  ],
+  "radiusDegrees": 0.07641,
+  "tangentPoint": [
+   338.99821,
+   33.9584
+  ],
+  "pixelFromStandard": {
+   "x": [
+    6072.78181,
+    -56404.8728,
+    105955.566,
+    -126.947857,
+    373.075449,
+    -489.52369,
+    -6917.07408,
+    -29005.0158,
+    1798.89462,
+    4503.75779
+   ],
+   "y": [
+    6124.06499,
+    -105926.501,
+    -56389.3138,
+    317.346839,
+    -444.168641,
+    112.489783,
+    -1049.92722,
+    1079.51454,
+    545.168029,
+    2275.3071
+   ]
+  },
+  "fit": {
+   "stars": 74,
+   "rmsPixels": 1.98
+  }
+ },
+ {
+  "id": "weic2212a",
+  "mission": "Webb",
+  "title": "Tarantula Nebula (NIRCam Image)",
+  "credit": "NASA, ESA, CSA, and STScI More Information",
+  "link": "https://esawebb.org/images/weic2212a/",
+  "tiles": "https://cdn.esawebb.org/archives/images/zoomable/weic2212a/",
+  "size": [
+   14557,
+   8418
+  ],
+  "centre": [
+   84.69827,
+   -69.09528
+  ],
+  "radiusDegrees": 0.07148,
+  "tangentPoint": [
+   84.69837,
+   -69.09527
+  ],
+  "pixelFromStandard": {
+   "x": [
+    7273.95287,
+    -116736.304,
+    -27895.5521,
+    -26.3756008,
+    164.022044,
+    -104.325646,
+    -1564.68494,
+    -4785.52032,
+    4120.50653,
+    -12238.371
+   ],
+   "y": [
+    4208.41892,
+    27915.406,
+    -116780.289,
+    -172.979672,
+    -22.4352653,
+    -9.61719027,
+    3103.47702,
+    -3445.45662,
+    -4595.74849,
+    14033.019
+   ]
+  },
+  "fit": {
+   "stars": 252,
+   "rmsPixels": 1.78
+  }
+ },
+ {
+  "id": "weic2216b",
+  "mission": "Webb",
+  "title": "Webb Takes a Stunning, Star-Filled Portrait of the Pillars of Creation (Full View)",
+  "credit": "NASA, ESA, CSA, STScI; J. DePasquale, A. Koekemoer, A. Pagan (STScI). More Information",
+  "link": "https://esawebb.org/images/weic2216b/",
+  "tiles": "https://cdn.esawebb.org/archives/images/zoomable/weic2216b/",
+  "size": [
+   8423,
+   14589
+  ],
+  "centre": [
+   274.73028,
+   -13.85186
+  ],
+  "radiusDegrees": 0.07184,
+  "tangentPoint": [
+   274.72992,
+   -13.85174
+  ],
+  "pixelFromStandard": {
+   "x": [
+    4254.62627,
+    -119930.855,
+    5337.35411,
+    431.950015,
+    -855.745048,
+    -62.0446988,
+    -4414.06255,
+    -7973.74817,
+    20300.6239,
+    3819.59553
+   ],
+   "y": [
+    7281.69357,
+    -5338.88835,
+    -119885.443,
+    1076.31672,
+    -170.988128,
+    391.082864,
+    21347.8378,
+    -9416.70621,
+    -5153.47246,
+    -7810.37682
+   ]
+  },
+  "fit": {
+   "stars": 80,
+   "rmsPixels": 1.87
+  }
+ },
+ {
+  "id": "weic2411a",
+  "mission": "Webb",
+  "title": "Horsehead Nebula (NIRCam image)",
+  "credit": "ESA/Webb, NASA, CSA, K. Misselt (University of Arizona) and A. Abergel (IAS/University Paris-Saclay, CNRS) More Information",
+  "link": "https://esawebb.org/images/weic2411a/",
+  "tiles": "https://cdn.esawebb.org/archives/images/zoomable/weic2411a/",
+  "size": [
+   4159,
+   4187
+  ],
+  "centre": [
+   85.21921,
+   -2.47985
+  ],
+  "radiusDegrees": 0.02647,
+  "tangentPoint": [
+   85.21925,
+   -2.47986
+  ],
+  "pixelFromStandard": {
+   "x": [
+    2082.12932,
+    44280.6075,
+    -108573.627,
+    7878.8867,
+    18651.9688,
+    -9398.80088,
+    -2966193.78,
+    2410230.93,
+    -148281.706,
+    225436.762
+   ],
+   "y": [
+    2097.77689,
+    108358.499,
+    43998.4704,
+    41348.9932,
+    49599.1869,
+    -1909.58102,
+    -1699433.42,
+    5828274.01,
+    803161.44,
+    -70470.5806
+   ]
+  },
+  "fit": {
+   "stars": 43,
+   "rmsPixels": 4.24,
+   "reference": "heic1307a"
+  }
+ }
+]

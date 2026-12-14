@@ -11,7 +11,7 @@ const PLANET_COLOUR = 'rgba(255, 176, 140, 0.9)';
 const PLANET_RING_RADIUS = 7;
 
 function onScreen(point, width, height, margin = 0) {
-  return point.z > -0.3 && point.x > -margin && point.y > -margin && point.x < width + margin && point.y < height + margin;
+  return point.z > -0.9 && point.x > -margin && point.y > -margin && point.x < width + margin && point.y < height + margin;
 }
 
 function claimer() {
