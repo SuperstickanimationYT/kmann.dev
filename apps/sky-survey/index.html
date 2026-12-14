@@ -59,16 +59,17 @@
             <option value="twomass">2MASS infrared, whole sky</option>
           </select>
         </label>
-        <label class="sv-check"><input type="checkbox" name="closeUp-hubble" checked> Hubble press images</label>
-        <label class="sv-check"><input type="checkbox" name="closeUp-webb" checked> Webb press images</label>
+        <label class="sv-check"><input type="checkbox" name="release-Hubble" checked> Hubble press images</label>
+        <label class="sv-check"><input type="checkbox" name="release-Webb" checked> Webb press images</label>
+        <label class="sv-check"><input type="checkbox" name="release-ESO" checked> ESO press images</label>
         <label class="sv-check"><input type="checkbox" name="closeUp-phat" checked> Hubble PHAT mosaic of M31</label>
         <label class="sv-check"><input type="checkbox" name="closeUp-euclid" checked> Euclid first images</label>
-        <label class="sv-check"><input type="checkbox" name="closeUp-eso"> ESO press images</label>
         <label class="sv-field">
           <span>Opacity <output data-for="surveyOpacity"></output></span>
           <input type="range" name="surveyOpacity" min="0" max="100" step="1" value="100">
         </label>
-        <p class="sv-hint">Tiles stream in as you pan and zoom, only for the part of the sky in view.</p>
+        <p class="sv-hint">Tiles stream in as you pan and zoom, only for the part of the sky in view. Each press image is plate solved against Gaia.</p>
+        <div class="sv-photo-list" data-release-list></div>
       </fieldset>
 
       <fieldset>
@@ -115,7 +116,7 @@
       Bayer and Flamsteed letters: <a href="https://vizier.cds.unistra.fr/viz-bin/VizieR?-source=IV/27A">HD-DM-GC-HR-HIP-Bayer-Flamsteed cross index</a>.
       Constellation lines and IAU borders: <a href="https://github.com/Stellarium/stellarium-skycultures/tree/master/western">Stellarium western sky culture</a>, CC BY-SA; the borders are precessed from B1875 to J2000.
       Deep-sky objects: <a href="https://github.com/mattiaverga/OpenNGC">OpenNGC</a> by Mattia Verga, CC BY-SA 4.0.
-      Telescope images: HiPS tiles from <a href="https://aladin.cds.unistra.fr/hips/">CDS</a>, ODbL. DSS2: STScI/NASA. Pan-STARRS: PS1 Science Consortium. <a href="https://www.legacysurvey.org/acknowledgment/">DESI Legacy Imaging Surveys</a>. 2MASS: UMass and IPAC/Caltech. Hubble: NASA, ESA and STScI, via <a href="https://esahubble.org/images/">ESA/Hubble</a>. Webb: NASA, ESA, CSA and STScI, via <a href="https://esawebb.org/images/">ESA/Webb</a>. PHAT: PHAT team (Dalcanton et al. 2012), from MAST. Euclid: <a href="https://www.cosmos.esa.int/web/euclid/ero-credits">ESA Euclid Early Release Observations</a>. ESO press images: European Southern Observatory.
+      Telescope images: HiPS tiles from <a href="https://aladin.cds.unistra.fr/hips/">CDS</a>, ODbL. DSS2: STScI/NASA. Pan-STARRS: PS1 Science Consortium. <a href="https://www.legacysurvey.org/acknowledgment/">DESI Legacy Imaging Surveys</a>. 2MASS: UMass and IPAC/Caltech. Press images: <a href="https://esahubble.org/images/">ESA/Hubble</a>, <a href="https://esawebb.org/images/">ESA/Webb</a> and <a href="https://www.eso.org/public/images/">ESO</a>, CC BY 4.0, credited in the list above. PHAT: PHAT team (Dalcanton et al. 2012), from MAST. Euclid: <a href="https://www.cosmos.esa.int/web/euclid/ero-credits">ESA Euclid Early Release Observations</a>.
     </p>
     <p class="studio-footer"><a href="../../about.html">About me</a> &middot; &copy; 2026 kmann314</p>
     <button type="button" class="save-offline" data-save-offline hidden></button>

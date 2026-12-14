@@ -73,6 +73,11 @@ export function unproject(view, width, height, px, py) {
   return [0, 1, 2].map((i) => x * west[i] + y * north[i] + z * forward[i]);
 }
 
+export function viewRadius(view, width, height) {
+  const { forward } = viewBasis(view);
+  return Math.max(...[[0, 0], [width, 0], [0, height], [width, height]].map(([x, y]) => angleBetween(forward, unproject(view, width, height, x, y))));
+}
+
 export function clampedDec(dec) {
   return Math.max(-Math.PI / 2 + POLE_MARGIN, Math.min(Math.PI / 2 - POLE_MARGIN, dec));
 }

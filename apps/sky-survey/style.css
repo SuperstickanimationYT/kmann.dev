@@ -176,3 +176,17 @@
   margin-left: 6px;
   color: var(--text-dim);
 }
+
+.sv-release a {
+  color: var(--link);
+}
+
+.sv-release small {
+  display: block;
+  margin: 2px 0 0;
+  font-size: 12px;
+}
+
+.sv-panel select {
+  width: 100%;
+}

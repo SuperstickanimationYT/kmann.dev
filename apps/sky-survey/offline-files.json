@@ -1,8 +1,9 @@
 {
-  "bytes": 7000756,
+  "bytes": 7026061,
   "files": [
     "./",
     "data/photos.json",
+    "data/releases.json",
     "data/sky.json",
     "data/stars.bin",
     "index.html",
@@ -12,10 +13,12 @@
     "js/healpix.js",
     "js/labels.js",
     "js/main.js",
+    "js/releases.js",
     "js/renderer.js",
     "js/search.js",
     "js/sphere.js",
     "js/survey.js",
+    "js/tiles.js",
     "manifest.webmanifest",
     "photos/2026-06-29-210322.webp",
     "photos/2026-08-03-212031.webp",

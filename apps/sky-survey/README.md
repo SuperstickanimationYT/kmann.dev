@@ -54,23 +54,47 @@ The viewer evaluates the cubic per screen pixel, so lens distortion is drawn as 
 
 ## Telescope images
 
-Under the photos, `js/survey.js` streams [HiPS](https://www.ivoa.net/documents/HiPS/) tiles from CDS (`alasky.cds.unistra.fr`): one whole-sky survey (DSS2, Pan-STARRS, DESI Legacy DR11 or 2MASS) plus close-ups from the Hubble, Webb and ESO press images, the Hubble PHAT mosaic of M31 and Euclid's first images.
+Under the photos, the viewer streams two kinds of telescope image, fetching only tiles for the sky in view:
+
+- [HiPS](https://www.ivoa.net/documents/HiPS/) surveys from CDS (`alasky.cds.unistra.fr`): one whole-sky survey (DSS2, Pan-STARRS, DESI Legacy DR11 or 2MASS), plus Euclid's first images and the Hubble PHAT mosaic of M31 (`js/survey.js`).
+- Press images from ESA/Hubble, ESA/Webb and ESO, each drawn on its own from the archive's zoomable tiles (`js/releases.js`). CDS also offers these as HiPS, but it averages every release into one image. That leaves hard steps where releases overlap, and it keeps releases whose placement is wrong; Fomalhaut's ALMA ring there is about 300 times too big.
+
+Both share `js/tiles.js`: at most 8 tiles load at once, tiles that leave the view stop loading, and the least recently drawn textures past 200 are freed.
+Each tile is drawn as a mesh projected in double precision on the CPU, so tiles stay steady down to the 1′ field.
+Tiles need a connection; the rest of the app still works offline.
+
+### Surveys
 
 A HiPS tile is 512 × 512 px and covers one HEALPix cell; each order splits a cell into 4.
 `js/healpix.js` turns a nested cell number into its face and position, and that into a direction.
-
-Each frame:
-
-1. Picks the order whose tile pixels are no larger than a screen pixel, capped at the survey's deepest.
-2. Walks the cell tree from the 12 base cells, keeping cells whose bounding cap meets the view.
-3. Fetches tiles 3 orders coarser first, then the full-order tiles under coarse tiles that loaded. A tile that answers 404 is empty, so nothing under it is asked for. That keeps sparse layers like the Webb images from asking about empty sky.
-4. Draws each tile, or its nearest loaded ancestor until it arrives, as a mesh projected in double precision on the CPU. So tiles stay steady down to the 1′ field, where Webb and PHAT tiles are 0.025″ a pixel.
-
-At most 8 tiles load at once; tiles that leave the view stop loading, and the least recently drawn textures past 160 are freed.
 Image x runs along HEALPix y and image rows along HEALPix x, checked against Hipparcos stars on DSS2 tiles.
 
-The press-image layers are composites of many releases, each with its own crop and sky level, so they show as overlapping rectangles.
-Tiles need a connection; the rest of the app still works offline.
+Each frame picks the order whose tile pixels are no larger than a screen pixel, capped at the survey's deepest, and walks the cell tree from the 12 base cells, keeping cells that meet the view.
+Tiles 3 orders coarser load first, then full-order tiles under coarse tiles that loaded; a tile that answers 404 is empty, so nothing under it is asked for.
+Until a tile arrives, its nearest loaded ancestor is drawn.
+On the Euclid and PHAT layers, dark sky fades to transparent and the edges of each footprint feather over 24 tile pixels.
+
+### Press images
+
+`tools/solve-releases.py` places press images by plate solving them against Gaia DR3, so a release with wrong archive coordinates is caught:
+
+```sh
+python apps/sky-survey/tools/solve-releases.py heic1307a weic2411a eso1701a ...
+```
+
+For each release id (`heic…` ESA/Hubble, `weic…` ESA/Webb, `eso…` ESO) it:
+
+1. Reads the release page for title, credit, position, field of view and orientation, and `ImageProperties.xml` for the full size of the Zoomify pyramid.
+2. Builds the largest pyramid level at most 4096 px across from its 256 px tiles, so the solve sees exactly the pixels the viewer draws.
+3. Fetches a Gaia DR3 cone to G 19 over the field.
+4. Starts from the page's placement, both ways round, and grows a fit over all Gaia stars from 80 px tolerance down to 3 px, linear then cubic. If that fails, it falls back to the scale-free triangle search that `solve-photos.py` uses for close-ups.
+5. Refuses the release if fewer than 12 stars match or they miss by more than 4 px on average. A refused release is left out rather than drawn somewhere wrong.
+
+It merges entries into `data/releases.json`, with the same `centre`, `radiusDegrees`, `tangentPoint`, `pixelFromStandard` and `fit` fields as photos (in full-size pixels), plus `mission`, `title`, `credit`, `link`, `tiles` (the Zoomify base URL) and `size`.
+
+The viewer picks the pyramid level whose pixels are no larger than a screen pixel and maps the screen into image pixels to find which tiles are in view.
+Tile corners go from pixels to sky by inverting the cubic with Newton's method.
+Releases draw coarsest first, so finer images sit on top. Each fades out over the outer quarter of its shorter side, and dark sky in it fades to transparent, so frames blend into the survey underneath.
 
 ## Data
 

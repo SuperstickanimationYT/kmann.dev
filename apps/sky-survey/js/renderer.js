@@ -1,6 +1,8 @@
 import { compile } from './gl.js';
-import { DEGREES, eastAndNorth, fromRaDec, pixelsPerStereoUnit, viewBasis } from './sphere.js';
-import { createSurveyLayer } from './survey.js';
+import { coarsestFirst, drawRelease, prepareRelease } from './releases.js';
+import { DEGREES, eastAndNorth, fromRaDec, pixelsPerStereoUnit, viewBasis, viewRadius } from './sphere.js';
+import { drawSurvey } from './survey.js';
+import { createMeshDrawer, createTileStore, skyProjector } from './tiles.js';
 
 const PROJECTION = `
 uniform vec3 u_west;
@@ -195,7 +197,9 @@ export function createRenderer(canvas, catalog, onTileReady) {
   const figureVao = vertexArray(gl, lines, [['a_position', catalog.figureSegments, 3]]);
   const boundaryVao = vertexArray(gl, lines, [['a_position', catalog.boundarySegments, 3]]);
   const emptyVao = gl.createVertexArray();
-  const survey = createSurveyLayer(gl, onTileReady);
+  const tileStore = createTileStore(gl, onTileReady);
+  const tileMesh = createMeshDrawer(gl);
+  let releases = [];
   const photos = [];
 
   function setView(shader, basis, width, height, ratio, scale) {
@@ -251,7 +255,16 @@ export function createRenderer(canvas, catalog, onTileReady) {
     const scale = pixelsPerStereoUnit(view.field, width);
     const fieldDegrees = view.field / DEGREES;
 
-    if (layers.surveys.length) survey.draw(view, width, height, layers.surveys, layers.surveyOpacity);
+    tileStore.beginFrame();
+    const shownReleases = releases.filter((release) => layers.releaseMissions.has(release.mission));
+    if (layers.surveys.length || shownReleases.length) {
+      const tiles = { store: tileStore, mesh: tileMesh, view, width, height, forward: basis.forward, radius: viewRadius(view, width, height), project: skyProjector(basis, scale, width, height) };
+      tileMesh.begin(layers.surveyOpacity);
+      for (const survey of layers.surveys) drawSurvey(survey, tiles);
+      for (const release of shownReleases) drawRelease(release, tiles);
+      tileMesh.end();
+    }
+    tileStore.endFrame();
 
     if (layers.photos) {
       setView(photo, basis, width, height, ratio, scale);
@@ -299,5 +312,9 @@ export function createRenderer(canvas, catalog, onTileReady) {
     gl.bindVertexArray(null);
   }
 
-  return { draw, addPhoto, tilesLoading: survey.loading };
+  function setReleases(entries) {
+    releases = entries.map(prepareRelease).sort(coarsestFirst);
+  }
+
+  return { draw, addPhoto, setReleases, tilesLoading: tileStore.loading };
 }

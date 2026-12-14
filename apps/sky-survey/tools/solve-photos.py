@@ -439,10 +439,10 @@ def eyepiece_field(rgb):
     return binary_erosion(field, iterations=margin)
 
 
-def gaia_cone(near):
+def gaia_cone(near, radius_degrees=GAIA_CONE_DEGREES, magnitude_limit=GAIA_MAGNITUDE_LIMIT, most=100000):
     query = urllib.parse.urlencode({
-        '-source': 'I/355/gaiadr3', '-c': f'{near[0]:.4f} {near[1]:+.4f}', '-c.rd': GAIA_CONE_DEGREES,
-        'Gmag': f'<{GAIA_MAGNITUDE_LIMIT}', '-out': 'RA_ICRS,DE_ICRS,Gmag', '-out.max': 100000,
+        '-source': 'I/355/gaiadr3', '-c': f'{near[0]:.4f} {near[1]:+.4f}', '-c.rd': radius_degrees,
+        'Gmag': f'<{magnitude_limit}', '-out': 'RA_ICRS,DE_ICRS,Gmag', '-sort': 'Gmag', '-out.max': most,
     })
     for attempt in range(4):
         try:
