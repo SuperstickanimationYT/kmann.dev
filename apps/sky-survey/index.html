@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sky Survey &mdash; kmann314</title>
-<meta name="description" content="Stand at the centre of the celestial sphere and pan around a sky survey stitched from my own astrophotos, laid over 78,000 Hipparcos stars.">
+<meta name="description" content="Stand at the centre of the celestial sphere and pan around a sky survey stitched from my own astrophotos, laid over 78,000 Hipparcos stars and telescope surveys down to Hubble and Webb detail.">
 <link rel="icon" href="../../assets/img/mark.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="../../assets/css/site.css">
@@ -27,6 +27,7 @@
     <p data-centre></p>
     <p data-cursor></p>
     <p class="sv-star" data-star></p>
+    <p data-tiles></p>
   </div>
   <p class="sv-status" data-status hidden></p>
 </main>
@@ -46,6 +47,30 @@
     </form>
 
     <form class="sv-panel" data-controls>
+      <fieldset>
+        <legend>Telescope images</legend>
+        <label class="sv-field">
+          <span>Whole sky</span>
+          <select name="survey">
+            <option value="">None</option>
+            <option value="dss2" selected>DSS2 colour, whole sky</option>
+            <option value="panstarrs">Pan-STARRS, north of −30°</option>
+            <option value="legacy">DESI Legacy DR11, deepest, large tiles</option>
+            <option value="twomass">2MASS infrared, whole sky</option>
+          </select>
+        </label>
+        <label class="sv-check"><input type="checkbox" name="closeUp-hubble" checked> Hubble press images</label>
+        <label class="sv-check"><input type="checkbox" name="closeUp-webb" checked> Webb press images</label>
+        <label class="sv-check"><input type="checkbox" name="closeUp-phat" checked> Hubble PHAT mosaic of M31</label>
+        <label class="sv-check"><input type="checkbox" name="closeUp-euclid" checked> Euclid first images</label>
+        <label class="sv-check"><input type="checkbox" name="closeUp-eso"> ESO press images</label>
+        <label class="sv-field">
+          <span>Opacity <output data-for="surveyOpacity"></output></span>
+          <input type="range" name="surveyOpacity" min="0" max="100" step="1" value="100">
+        </label>
+        <p class="sv-hint">Tiles stream in as you pan and zoom, only for the part of the sky in view.</p>
+      </fieldset>
+
       <fieldset>
         <legend>My photos</legend>
         <label class="sv-check"><input type="checkbox" name="photos" checked> Show photos</label>
@@ -90,6 +115,7 @@
       Bayer and Flamsteed letters: <a href="https://vizier.cds.unistra.fr/viz-bin/VizieR?-source=IV/27A">HD-DM-GC-HR-HIP-Bayer-Flamsteed cross index</a>.
       Constellation lines and IAU borders: <a href="https://github.com/Stellarium/stellarium-skycultures/tree/master/western">Stellarium western sky culture</a>, CC BY-SA; the borders are precessed from B1875 to J2000.
       Deep-sky objects: <a href="https://github.com/mattiaverga/OpenNGC">OpenNGC</a> by Mattia Verga, CC BY-SA 4.0.
+      Telescope images: HiPS tiles from <a href="https://aladin.cds.unistra.fr/hips/">CDS</a>, ODbL. DSS2: STScI/NASA. Pan-STARRS: PS1 Science Consortium. <a href="https://www.legacysurvey.org/acknowledgment/">DESI Legacy Imaging Surveys</a>. 2MASS: UMass and IPAC/Caltech. Hubble: NASA, ESA and STScI, via <a href="https://esahubble.org/images/">ESA/Hubble</a>. Webb: NASA, ESA, CSA and STScI, via <a href="https://esawebb.org/images/">ESA/Webb</a>. PHAT: PHAT team (Dalcanton et al. 2012), from MAST. Euclid: <a href="https://www.cosmos.esa.int/web/euclid/ero-credits">ESA Euclid Early Release Observations</a>. ESO press images: European Southern Observatory.
     </p>
     <p class="studio-footer"><a href="../../about.html">About me</a> &middot; &copy; 2026 kmann314</p>
     <button type="button" class="save-offline" data-save-offline hidden></button>

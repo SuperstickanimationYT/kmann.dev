@@ -48,7 +48,8 @@
   gap: 8px;
 }
 
-.sv-search input {
+.sv-search input,
+.sv-panel select {
   flex: 1;
   min-width: 0;
   padding: 7px 10px;

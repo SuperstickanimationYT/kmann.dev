@@ -1,7 +1,7 @@
 {
   "name": "Sky Survey",
   "short_name": "Sky Survey",
-  "description": "Stand at the centre of the celestial sphere and pan around a sky survey stitched from my own astrophotos, laid over 78,000 Hipparcos stars.",
+  "description": "Stand at the centre of the celestial sphere and pan around a sky survey stitched from my own astrophotos, laid over 78,000 Hipparcos stars and telescope surveys down to Hubble and Webb detail.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

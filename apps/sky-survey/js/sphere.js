@@ -1,5 +1,5 @@
 export const DEGREES = Math.PI / 180;
-export const MIN_FIELD = 0.05 * DEGREES;
+export const MIN_FIELD = DEGREES / 60;
 export const MAX_FIELD = 180 * DEGREES;
 const POLE_MARGIN = 1e-4;
 

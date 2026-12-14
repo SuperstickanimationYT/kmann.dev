@@ -1,4 +1,6 @@
+import { compile } from './gl.js';
 import { DEGREES, eastAndNorth, fromRaDec, pixelsPerStereoUnit, viewBasis } from './sphere.js';
+import { createSurveyLayer } from './survey.js';
 
 const PROJECTION = `
 uniform vec3 u_west;
@@ -149,21 +151,6 @@ const RA_STEPS = [2, 1, 1 / 2, 1 / 3, 1 / 6, 1 / 12, 1 / 30, 1 / 60, 1 / 120, 1 
 const GRID_LINES_ACROSS = 5;
 const PHOTO_FEATHER = 0.06;
 
-function compile(gl, vertexSource, fragmentSource) {
-  const program = gl.createProgram();
-  for (const [type, source] of [[gl.VERTEX_SHADER, vertexSource], [gl.FRAGMENT_SHADER, fragmentSource]]) {
-    const shader = gl.createShader(type);
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
-    gl.attachShader(program, shader);
-  }
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
-  const uniforms = new Proxy({}, { get: (cache, name) => (cache[name] ??= gl.getUniformLocation(program, name)) });
-  return { program, uniforms, attribute: (name) => gl.getAttribLocation(program, name) };
-}
-
 function vertexArray(gl, shader, attributes) {
   const vao = gl.createVertexArray();
   gl.bindVertexArray(vao);
@@ -190,7 +177,7 @@ function widestFirst(a, b) {
   return b.entry.radiusDegrees - a.entry.radiusDegrees;
 }
 
-export function createRenderer(canvas, catalog) {
+export function createRenderer(canvas, catalog, onTileReady) {
   const gl = canvas.getContext('webgl2', { antialias: true, premultipliedAlpha: false });
   if (!gl) throw new Error('This browser has no WebGL 2.');
   const maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE);
@@ -208,6 +195,7 @@ export function createRenderer(canvas, catalog) {
   const figureVao = vertexArray(gl, lines, [['a_position', catalog.figureSegments, 3]]);
   const boundaryVao = vertexArray(gl, lines, [['a_position', catalog.boundarySegments, 3]]);
   const emptyVao = gl.createVertexArray();
+  const survey = createSurveyLayer(gl, onTileReady);
   const photos = [];
 
   function setView(shader, basis, width, height, ratio, scale) {
@@ -263,6 +251,8 @@ export function createRenderer(canvas, catalog) {
     const scale = pixelsPerStereoUnit(view.field, width);
     const fieldDegrees = view.field / DEGREES;
 
+    if (layers.surveys.length) survey.draw(view, width, height, layers.surveys, layers.surveyOpacity);
+
     if (layers.photos) {
       setView(photo, basis, width, height, ratio, scale);
       gl.bindVertexArray(emptyVao);
@@ -309,5 +299,5 @@ export function createRenderer(canvas, catalog) {
     gl.bindVertexArray(null);
   }
 
-  return { draw, addPhoto };
+  return { draw, addPhoto, tilesLoading: survey.loading };
 }

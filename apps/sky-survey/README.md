@@ -4,7 +4,7 @@ A camera at the centre of the celestial sphere, looking out at my astrophotos la
 
 ## View
 
-The camera keeps celestial north up and draws a stereographic projection, so shapes stay true from a 3′ field to a 180° one.
+The camera keeps celestial north up and draws a stereographic projection, so shapes stay true from a 1′ field to a 180° one.
 `js/sphere.js` holds the projection and `viewHoldingPointAt`, which solves for the view that keeps a grabbed sky point under the pointer.
 Drag, pinch and wheel zoom all go through it.
 
@@ -51,6 +51,26 @@ It writes `photos/<taken>.webp` (at most 3072 px, foreground in alpha, fading in
 | `planets` | `name` and `[ra, dec]` of each planet on the photo's sky at capture time |
 
 The viewer evaluates the cubic per screen pixel, so lens distortion is drawn as photographed.
+
+## Telescope images
+
+Under the photos, `js/survey.js` streams [HiPS](https://www.ivoa.net/documents/HiPS/) tiles from CDS (`alasky.cds.unistra.fr`): one whole-sky survey (DSS2, Pan-STARRS, DESI Legacy DR11 or 2MASS) plus close-ups from the Hubble, Webb and ESO press images, the Hubble PHAT mosaic of M31 and Euclid's first images.
+
+A HiPS tile is 512 × 512 px and covers one HEALPix cell; each order splits a cell into 4.
+`js/healpix.js` turns a nested cell number into its face and position, and that into a direction.
+
+Each frame:
+
+1. Picks the order whose tile pixels are no larger than a screen pixel, capped at the survey's deepest.
+2. Walks the cell tree from the 12 base cells, keeping cells whose bounding cap meets the view.
+3. Fetches tiles 3 orders coarser first, then the full-order tiles under coarse tiles that loaded. A tile that answers 404 is empty, so nothing under it is asked for. That keeps sparse layers like the Webb images from asking about empty sky.
+4. Draws each tile, or its nearest loaded ancestor until it arrives, as a mesh projected in double precision on the CPU. So tiles stay steady down to the 1′ field, where Webb and PHAT tiles are 0.025″ a pixel.
+
+At most 8 tiles load at once; tiles that leave the view stop loading, and the least recently drawn textures past 160 are freed.
+Image x runs along HEALPix y and image rows along HEALPix x, checked against Hipparcos stars on DSS2 tiles.
+
+The press-image layers are composites of many releases, each with its own crop and sky level, so they show as overlapping rectangles.
+Tiles need a connection; the rest of the app still works offline.
 
 ## Data
 
