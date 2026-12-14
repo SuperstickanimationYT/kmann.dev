@@ -1,7 +1,9 @@
 import { WHITE_BALANCE } from './population.js';
 
+export const ELECTRONS_PER_NANOMAGGY_PER_SQUARE_METRE_OF_OPENING = 3.9;
+
 export const CAMERA = {
-  electronsPerNanomaggy: 3.9 * (3.6 / 100) ** 2,
+  electronsPerNanomaggy: ELECTRONS_PER_NANOMAGGY_PER_SQUARE_METRE_OF_OPENING * (3.6 / 100) ** 2,
   readNoise: 3,
   dark: 0.01,
   fullWell: 50000,
@@ -25,12 +27,12 @@ export function measureSignal(bands) {
   });
 }
 
-export function levelsFor({ signal, seconds, frames, electronsPerUnit }) {
-  const noiseOf = (electrons) => Math.sqrt(electrons + CAMERA.dark * seconds + frames * CAMERA.readNoise ** 2);
+export function levelsFor({ signal, seconds, frames, electronsPerUnit }, detector = CAMERA) {
+  const noiseOf = (electrons) => Math.sqrt(electrons + detector.dark * seconds + frames * detector.readNoise ** 2);
   const visual = signal[1];
   const skyV = visual.dark * electronsPerUnit * seconds;
   const span = Math.max(SPAN_IN_NOISE * noiseOf(skyV), (visual.bright - visual.dark) * electronsPerUnit * seconds);
-  const saturation = CAMERA.fullWell * frames;
+  const saturation = detector.fullWell * frames;
   const black = signal.map(({ dark }) => {
     const sky = dark * electronsPerUnit * seconds;
     return Math.min(sky - 1.5 * noiseOf(sky), SATURATED_BLACK_SHARE * saturation);
@@ -39,8 +41,8 @@ export function levelsFor({ signal, seconds, frames, electronsPerUnit }) {
   return { black, white };
 }
 
-export const skyFillsPixels = ({ signal, electronsPerUnit }) =>
-  signal[1].median * electronsPerUnit * CAMERA.frameSeconds > SATURATED_BLACK_SHARE * CAMERA.fullWell;
+export const skyFillsPixels = ({ signal, electronsPerUnit }, detector = CAMERA) =>
+  signal[1].median * electronsPerUnit * detector.frameSeconds > SATURATED_BLACK_SHARE * detector.fullWell;
 
 export function imageFromRows(pixels, width, height) {
   const image = new ImageData(width, height);

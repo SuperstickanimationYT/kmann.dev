@@ -10,6 +10,7 @@ export const PART_NAMES = {
   separator: 'Separator',
   sideSeparator: 'Side separator',
   legs: 'Landing legs',
+  telescope: 'Telescope (LORRI)',
 };
 const PART_GROUPS = [
   { name: 'Command', types: ['capsule'] },
@@ -17,6 +18,7 @@ const PART_GROUPS = [
   { name: 'Fuel tanks', types: ['tank'] },
   { name: 'Engines', types: ['engine'] },
   { name: 'Separators', types: ['separator', 'sideSeparator'] },
+  { name: 'Science', types: ['telescope'] },
 ];
 
 const BLUEPRINT = {
@@ -118,7 +120,7 @@ function symmetryIcon(copies) {
 }
 
 const formatKmS = (metresPerSecond) => `${(metresPerSecond / 1000).toFixed(2)} km/s`;
-const formatTonnes = (kg) => `${(kg / 1000).toFixed(kg < 10000 ? 1 : 0)} t`;
+const formatTonnes = (kg) => (kg < 100 ? `${kg} kg` : `${(kg / 1000).toFixed(kg < 10000 ? 1 : 0)} t`);
 const describeBurn = (stage, thrustN) => (stage.deltaVMS ? `${formatKmS(stage.deltaVMS)}, ${Math.round(stage.burnSeconds)} s, thrust ${(thrustN / (stage.startKg * STANDARD_GRAVITY)).toFixed(2)} × weight` : 'no engine fires');
 const partLabel = ({ type, copies }) => `${PART_NAMES[type]}${copies > 1 ? ` ×${copies}` : ''}`;
 

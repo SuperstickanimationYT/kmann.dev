@@ -1,6 +1,7 @@
 import { drawAtlas } from './atlas.js';
 import { nameButton, showDockTips } from './dock-buttons.js';
 import { CAMERA, imageFromRows, levelsFor, measureSignal, skyFillsPixels } from './camera.js';
+import { bodiesInFrame, formatExposure, LORRI, TELESCOPE_SIGNAL_UNIT_NANOMAGGIES_PER_ARCSEC2, telescopeFrameSeconds } from './telescope.js';
 import { createCutscene } from './cutscene.js';
 import { bodyDestination, craftDestination, craftNow, galaxyDestination, isSpeculative, listDestinations, nebulaDestination, placedNow, plainStarDestination, speculativeBodiesNow, starDestination, SUN_DESTINATION } from './destinations.js';
 import { GALAXIES, placeGalaxies } from './galaxies.js';
@@ -112,6 +113,8 @@ const ending = $('[data-ending]');
 const exposureSelect = $('[data-exposure]');
 const stretchInput = $('[data-stretch]');
 const exposeButton = $('[data-expose]');
+const telescopeButton = $('[data-telescope]');
+const telescopeExposureSelect = $('[data-telescope-exposure]');
 const jumpInput = $('[data-jump-distance]');
 const guides = $('[data-guides]');
 const crosshair = $('[data-crosshair]');
@@ -177,6 +180,7 @@ let eyeGatheredIn = null;
 let starsShown = 0;
 let eyeStarsChanged = false;
 let photo = null;
+let telescopeShot = null;
 let statusTimer = 0;
 let frameSeed = 1;
 
@@ -652,6 +656,7 @@ function showCompanionButtons() {
   const near = Boolean(holder) && holder.kind !== 'star';
   followButton.hidden = !near || agency.aboard();
   agency.showButtons();
+  telescopeButton.hidden = !photo?.telescope && !agency.carriesTelescope();
   rotateButton.hidden = !near || holder.kind === 'wormhole' || game.mode.rocket;
   const lineupHidden = !game.mode.solarSystem || !solarFrame || agency.aboard() || !canLineUp(solarBodies);
   if (lineupButton.hidden !== lineupHidden) lineupButton.hidden = lineupHidden;
@@ -1287,6 +1292,7 @@ function flightStep(seconds) {
     if (pitch) game.ship = turn(game.ship, 'right', pitch * LOOK_RATE * zoomShare * seconds);
     if (roll) game.ship = turn(game.ship, 'forward', roll * ROLL_RATE * seconds);
   }
+  if (photo?.telescope && (thrusting || yaw || pitch || roll)) closePhoto();
   if (yaw || pitch || roll || spun) aimView();
   else if (moved) viewChanged();
   agency.holdCourse(seconds, thrusting, Boolean(yaw || pitch || roll));
@@ -1608,7 +1614,7 @@ let skySharp = false;
 function viewChanged() {
   skyStale = true;
   skySharp = false;
-  if (photo && !photo.running) closePhoto();
+  if (photo && !photo.running && !photo.telescope) closePhoto();
 }
 
 const longExposureShown = () => game.mode.longExposure && longExposureToggle.checked;
@@ -1717,6 +1723,7 @@ function frame(now) {
   inventGroundBelow();
   refreshEyeStars(now);
   refreshFlashes();
+  if (telescopeShot && eyeStars) followTelescopeShot();
   if (lineupLeftBehind() || (lineup && lineupButton.hidden)) setLineup(false);
   if (eyeStars && !agency.editing()) {
     frameSeed = (frameSeed + 1) >>> 0;
@@ -1809,18 +1816,30 @@ function toggleExposure() {
   }
   if (intro || warp || outOfPlay() || !eyeStars) return;
   const { width, height } = photoSize();
-  const pixelAngle = fieldHeight / height;
-  const electronsPerUnit = CAMERA.electronsPerNanomaggy * (pixelAngle * ARCSEC_PER_RADIAN) ** 2;
-  const pointing = { camera: [...game.camera], basis: { ...game.basis }, tanHalf: eyeTanHalf() };
+  startExposure({
+    pointing: { camera: [...game.camera], basis: { ...game.basis }, tanHalf: eyeTanHalf() },
+    width,
+    height,
+    pixelAngle: fieldHeight / height,
+    detector: CAMERA,
+    seconds: Number(exposureSelect.value),
+  });
+  if (skyFillsPixels(photo)) showStatus('Even a 10 s frame fills the pixels here. The bright parts will show as white.', 6);
+}
+
+function startExposure({ pointing, width, height, pixelAngle, detector, seconds, signalUnitNanomaggiesPerArcsec2 = 1, bodies = null, telescope = null }) {
+  const electronsPerUnit = detector.electronsPerNanomaggy * (pixelAngle * ARCSEC_PER_RADIAN) ** 2 * signalUnitNanomaggiesPerArcsec2;
   const samples = renderer.exposeCamera({
     view: { ...pointing, pixelAngle, anchorShift: subtract(pointing.camera, eyeAnchor) },
     nebulae,
     stars: eyeStars,
     width,
     height,
-    electronsPerNanomaggy: CAMERA.electronsPerNanomaggy,
+    electronsPerNanomaggy: detector.electronsPerNanomaggy,
     electronsPerUnit,
-    psfPixels: CAMERA.psfPixels,
+    psfPixels: detector.psfPixels,
+    bodies,
+    cockpit: { ...cockpitUniforms(game.ship), enabled: false },
   });
   photo = {
     pointing,
@@ -1828,22 +1847,29 @@ function toggleExposure() {
     height,
     signal: measureSignal(samples),
     electronsPerUnit,
+    detector,
+    telescope,
     frames: 0,
-    target: Number(exposureSelect.value) / CAMERA.frameSeconds,
+    target: Math.round(seconds / detector.frameSeconds),
     running: true,
     timer: setInterval(exposeFrame, CAMERA.realSecondsPerFrame * 1000),
   };
   game.exposures += 1;
-  nameButton(exposeButton, 'Stop photo', 'stop');
+  nameExposureButtons(true);
+  photoFrame.classList.toggle('fh-telescope', Boolean(telescope));
   atlasFrame.hidden = true;
   clearGuides();
   exposeFrame();
-  if (skyFillsPixels(photo)) showStatus('Even a 10 s frame fills the pixels here. The bright parts will show as white.', 6);
+}
+
+function nameExposureButtons(running) {
+  nameButton(exposeButton, running ? 'Stop photo' : 'Photo', running ? 'stop' : 'photo');
+  nameButton(telescopeButton, running && photo?.telescope ? 'Stop' : 'Telescope', running && photo?.telescope ? 'stop' : 'photo');
 }
 
 function exposeFrame() {
   photo.frames += 1;
-  if (game.mode.scored && !game.over) game.clock += CAMERA.frameSeconds;
+  if (game.mode.scored && !game.over) game.clock += photo.detector.frameSeconds;
   developPhoto();
   photoFrame.hidden = false;
   if (photo.frames >= photo.target) stopExposure();
@@ -1852,7 +1878,7 @@ function exposeFrame() {
 function stopExposure() {
   clearInterval(photo.timer);
   photo.running = false;
-  nameButton(exposeButton, 'Photo', 'photo');
+  nameExposureButtons(false);
   developPhoto();
 }
 
@@ -1860,22 +1886,86 @@ function closePhoto() {
   if (photo) clearInterval(photo.timer);
   photo = null;
   photoFrame.hidden = true;
-  nameButton(exposeButton, 'Photo', 'photo');
+  nameExposureButtons(false);
+}
+
+const TELESCOPE_ALIGNED_RADIANS = LORRI.fieldRadians / LORRI.pixels;
+const telescopeTanHalf = Math.tan(LORRI.fieldRadians / 2);
+
+function telescopeDirection() {
+  const offset = selection?.locate();
+  return offset ? normalize(subtract(scale(offset, KM_PER_PC), agency.shipFromEyeKm())) : null;
+}
+
+function useTelescope() {
+  if (photo?.running) {
+    stopExposure();
+    return;
+  }
+  if (!agency.carriesTelescope()) return;
+  if (!selection) {
+    showStatus('Select a target for the telescope first: type its name under Select, or click it.', 6);
+    return;
+  }
+  if (selection.kind === 'body' && selection.body.kind === 'star') {
+    showStatus('LORRI never looked at the Sun: its light would burn out the camera.', 6);
+    return;
+  }
+  const { title } = describePick(selection);
+  telescopeShot = { title, seconds: Number(telescopeExposureSelect.value) };
+  agency.pointTelescope(telescopeDirection);
+  showStatus(`Turning the telescope to ${title}…`, 4);
+}
+
+function followTelescopeShot() {
+  const left = agency.telescopeAimLeft();
+  if (left === null || !agency.carriesTelescope()) {
+    telescopeShot = null;
+    return;
+  }
+  if (left > TELESCOPE_ALIGNED_RADIANS) return;
+  const { title, seconds } = telescopeShot;
+  telescopeShot = null;
+  agency.dropTelescopeAim();
+  const shipFromEyeKm = agency.shipFromEyeKm();
+  const pointing = { camera: add(game.camera, scale(shipFromEyeKm, 1 / KM_PER_PC)), basis: { right: game.ship.right, up: game.ship.up, forward: game.ship.forward }, tanHalf: [telescopeTanHalf, telescopeTanHalf] };
+  const pixelAngle = LORRI.fieldRadians / LORRI.pixels;
+  const seen = (bodiesShown() ?? []).map((entry) => ({ ...entry, offsetKm: subtract(entry.offsetKm, shipFromEyeKm) }));
+  startExposure({
+    pointing,
+    width: LORRI.pixels,
+    height: LORRI.pixels,
+    pixelAngle,
+    detector: { ...LORRI, frameSeconds: telescopeFrameSeconds(seconds) },
+    seconds,
+    signalUnitNanomaggiesPerArcsec2: TELESCOPE_SIGNAL_UNIT_NANOMAGGIES_PER_ARCSEC2,
+    bodies: bodiesInFrame(seen, { ...pointing, pixelAngle }),
+    telescope: { title },
+  });
+}
+
+function photoCaptionText(frames, seconds) {
+  if (photo.telescope) {
+    const shot = `${LORRI.name} · ${photo.telescope.title} · ${formatExposure(seconds)}${frames > 1 ? ` in ${count(frames, 'frame')}` : ''}`;
+    return photo.running ? `Exposing… ${shot}.` : `${shot}. Turn or move to return to your eyes.`;
+  }
+  const progress = `${count(frames, 'frame')} × ${CAMERA.frameSeconds} s = ${formatClock(seconds)}`;
+  return photo.running ? `Exposing… ${progress}. Ship frozen until it ends.` : `${progress}. Move or look to return to your eyes.`;
 }
 
 function developPhoto() {
-  const { width, height, frames, signal, electronsPerUnit } = photo;
-  const seconds = frames * CAMERA.frameSeconds;
+  const { width, height, frames, signal, electronsPerUnit, detector } = photo;
+  const seconds = frames * detector.frameSeconds;
   const pixels = renderer.developCamera({
     electronsPerUnit,
     seconds,
     frames,
     seed: (game.seed * 7919 + frames * 104729 + game.exposures) >>> 0,
-    ...levelsFor({ signal, seconds, frames, electronsPerUnit }),
+    ...levelsFor({ signal, seconds, frames, electronsPerUnit }, detector),
     stretch: Number(stretchInput.value),
-    readNoise: CAMERA.readNoise,
-    dark: CAMERA.dark,
-    fullWell: CAMERA.fullWell,
+    readNoise: detector.readNoise,
+    dark: detector.dark,
+    fullWell: detector.fullWell,
   });
   photoCanvas.width = width;
   photoCanvas.height = height;
@@ -1884,8 +1974,7 @@ function developPhoto() {
   if (labelsShown()) {
     drawGuides(context, { ...photo.pointing, width, height, nebulae, galaxies, fontSize: (GUIDE_FONT * width) / stage.clientWidth });
   }
-  const progress = `${count(frames, 'frame')} × ${CAMERA.frameSeconds} s = ${formatClock(seconds)}`;
-  photoCaption.textContent = photo.running ? `Exposing… ${progress}. Ship frozen until it ends.` : `${progress}. Move or look to return to your eyes.`;
+  photoCaption.textContent = photoCaptionText(frames, seconds);
   $('[data-stretch-value]').textContent = stretchInput.value;
 }
 
@@ -2380,6 +2469,7 @@ window.addEventListener('keydown', (event) => {
   else if (event.code === 'KeyX') changeSpeed(2);
   else if (event.code === 'KeyT' && game.mode.interstellar) toggleExposure();
   else if (event.code === 'KeyT' && game.mode.rocket) agency.toggleSas();
+  else if (event.code === 'KeyK' && game.mode.rocket) useTelescope();
   else if (event.code === 'KeyJ' && game.mode.interstellar) jump();
   else if (event.code === 'KeyC') faceDirection(game.basis.forward);
   else if (event.code === 'KeyM' && game.mode.interstellar) toggleAtlas();
@@ -2426,7 +2516,7 @@ function toggleAtlas() {
   setTray(false);
 }
 
-photoCanvas.addEventListener('click', (event) => !photo?.running && claimInView(event.clientX, event.clientY, PICK_RADIUS_PX[handOf(event)]));
+photoCanvas.addEventListener('click', (event) => !photo?.running && !photo?.telescope && claimInView(event.clientX, event.clientY, PICK_RADIUS_PX[handOf(event)]));
 $('[data-photo-close]').addEventListener('click', closePhoto);
 $('[data-intro-skip]').addEventListener('click', endIntro);
 introFrame.addEventListener('pointerdown', (event) => intro?.waiting && !event.target.closest('[data-intro-skip]') && beginIntro());
@@ -2436,6 +2526,7 @@ musicToggle.addEventListener('change', () => setMusic(musicToggle.checked));
 $('[data-atlas-close]').addEventListener('click', () => (atlasFrame.hidden = true));
 $('[data-atlas-open]').addEventListener('click', toggleAtlas);
 exposeButton.addEventListener('click', toggleExposure);
+telescopeButton.addEventListener('click', useTelescope);
 stretchInput.addEventListener('input', () => photo && developPhoto());
 giveUpButton.addEventListener('click', () => {
   if (game.over) return;
