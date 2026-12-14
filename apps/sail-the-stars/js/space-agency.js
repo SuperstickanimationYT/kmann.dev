@@ -109,7 +109,7 @@ export function createSpaceAgency(host) {
   const unlimitedFuelToggle = $('[data-unlimited-fuel]');
   let rocketDesign = recallDesign();
   const editor = createRocketEditor(editorPanel);
-  const flightHud = createFlightHud($('[data-flight]'), { fireNextStage, toggleSas, openTimePanel: () => timeButton.click(), formatDate: host.formatSimDate });
+  const flightHud = createFlightHud($('[data-flight]'), { fireNextStage, toggleSas, setThrottle: setThrottleNear, stepThrottle: (steps) => rocket && stepThrottle(steps), openTimePanel: () => timeButton.click(), formatDate: host.formatSimDate });
 
   function recallDesign() {
     try {
@@ -198,6 +198,10 @@ export function createSpaceAgency(host) {
 
   function setThrottle(throttle) {
     rocket.throttle = Math.min(THROTTLE_RANGE[1], Math.max(THROTTLE_RANGE[0], throttle));
+  }
+
+  function setThrottleNear(share) {
+    if (rocket) setThrottle(Math.round(share / THROTTLE_STEP) * THROTTLE_STEP);
   }
 
   function stepThrottle(steps) {

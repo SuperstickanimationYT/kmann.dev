@@ -87,7 +87,11 @@
         <figcaption data-flight-attitude></figcaption>
       </figure>
       <div class="fh-throttle" role="group" aria-label="Throttle">
-        <div class="fh-throttle-track"><div class="fh-throttle-fill" data-throttle-fill></div></div>
+        <kbd class="fh-throttle-key" aria-hidden="true">X</kbd>
+        <div class="fh-throttle-slider" data-throttle-slider role="slider" tabindex="0" aria-label="Throttle" aria-valuemin="10" aria-valuemax="100" aria-keyshortcuts="X Z" title="Drag to set the throttle, or press X to raise it and Z to lower it">
+          <div class="fh-throttle-track"><div class="fh-throttle-fill" data-throttle-fill></div></div>
+        </div>
+        <kbd class="fh-throttle-key" aria-hidden="true">Z</kbd>
         <strong data-throttle-name></strong>
         <span class="fh-engines-lamp" data-engines-lamp>Engines</span>
         <button type="button" class="fh-sas" data-sas aria-pressed="true" aria-keyshortcuts="T" title="Stability assist: cancel spin when you let go (T)">SAS</button>
