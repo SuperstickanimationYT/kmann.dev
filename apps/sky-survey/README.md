@@ -72,7 +72,7 @@ Image x runs along HEALPix y and image rows along HEALPix x, checked against Hip
 Each frame picks the order whose tile pixels are no larger than a screen pixel, capped at the survey's deepest, and walks the cell tree from the 12 base cells, keeping cells that meet the view.
 Tiles 3 orders coarser load first, then full-order tiles under coarse tiles that loaded; a tile that answers 404 is empty, so nothing under it is asked for.
 Until a tile arrives, its nearest loaded ancestor is drawn.
-On the Euclid and PHAT layers, dark sky fades to transparent and the edges of each footprint feather over 24 tile pixels.
+Pan-STARRS and DESI Legacy leave parts of the sky empty, so DSS2 is drawn under them. On those layers and on Euclid and PHAT, black fades to transparent and coverage edges feather over 24 tile pixels.
 
 ### Press images
 

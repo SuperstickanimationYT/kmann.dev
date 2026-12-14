@@ -5,14 +5,20 @@ const CDS = 'https://alasky.cds.unistra.fr';
 
 export const WHOLE_SKY_SURVEYS = {
   dss2: { url: `${CDS}/DSS/DSSColor`, maxOrder: 9, format: 'jpg' },
-  panstarrs: { url: `${CDS}/Pan-STARRS/DR1/color-i-r-g`, maxOrder: 11, format: 'jpg' },
-  legacy: { url: `${CDS}/DESI-legacy-surveys/DR11/CDS_P_DESI-Legacy-Surveys_DR11_color`, maxOrder: 11, format: 'png' },
+  panstarrs: { url: `${CDS}/Pan-STARRS/DR1/color-i-r-g`, maxOrder: 11, format: 'jpg', overlay: true },
+  legacy: { url: `${CDS}/DESI-legacy-surveys/DR11/CDS_P_DESI-Legacy-Surveys_DR11_color`, maxOrder: 11, format: 'png', overlay: true },
   twomass: { url: `${CDS}/2MASS/Color`, maxOrder: 9, format: 'jpg' },
 };
 
+export function wholeSkyLayers(chosen) {
+  const survey = WHOLE_SKY_SURVEYS[chosen];
+  if (!survey) return [];
+  return survey.overlay ? [WHOLE_SKY_SURVEYS.dss2, survey] : [survey];
+}
+
 export const SURVEY_CLOSE_UPS = {
-  euclid: { url: `${CDS}/Euclid/ERO/CDS_P_Euclid_ERO_color`, maxOrder: 12, format: 'png', closeUp: true },
-  phat: { url: `${CDS}/PHAT/color`, maxOrder: 14, format: 'png', closeUp: true },
+  euclid: { url: `${CDS}/Euclid/ERO/CDS_P_Euclid_ERO_color`, maxOrder: 12, format: 'png', overlay: true },
+  phat: { url: `${CDS}/PHAT/color`, maxOrder: 14, format: 'png', overlay: true },
 };
 
 const TILE_PIXELS = 512;
@@ -116,6 +122,6 @@ export function drawSurvey(survey, { store, mesh, view, width, forward, radius, 
     const found = nearestReady(store, survey, shape);
     if (found) drawn.set(found.key, found);
   }
-  mesh.style({ blendIntoSky: Boolean(survey.closeUp), footprintFeatherTexels: survey.closeUp ? FOOTPRINT_FEATHER_TEXELS : 0 });
+  mesh.style({ blendIntoSky: Boolean(survey.overlay), footprintFeatherTexels: survey.overlay ? FOOTPRINT_FEATHER_TEXELS : 0 });
   for (const { shape, texture } of [...drawn.values()].sort((a, b) => a.shape.order - b.shape.order)) mesh.draw(shape, texture, project);
 }

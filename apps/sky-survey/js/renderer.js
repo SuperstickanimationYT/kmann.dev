@@ -112,7 +112,7 @@ uniform vec4 u_colour;
 in float v_depth;
 out vec4 colour;
 void main() {
-  if (v_depth < -0.4) discard;
+  if (v_depth < -0.9) discard;
   colour = u_colour;
 }`;
 
@@ -133,7 +133,7 @@ void main() {
   radius = clamp(radius, 1.2, 14.0);
   v_colour = a_colour * glow * u_brightness;
   gl_PointSize = radius * SPRITE_PER_RADIUS * u_pixelRatio;
-  gl_Position = l.z < -0.4 || a_magnitude > u_limit + 0.5 ? vec4(2.0, 2.0, 2.0, 1.0) : clipPosition(l);
+  gl_Position = l.z < -0.9 || a_magnitude > u_limit + 0.5 ? vec4(2.0, 2.0, 2.0, 1.0) : clipPosition(l);
 }`;
 
 const STAR_FRAGMENT = `#version 300 es

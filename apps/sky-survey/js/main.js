@@ -3,7 +3,7 @@ import { attachControls } from './controls.js';
 import { drawLabels, starNear } from './labels.js';
 import { createRenderer } from './renderer.js';
 import { buildSearchIndex, findTarget } from './search.js';
-import { SURVEY_CLOSE_UPS, WHOLE_SKY_SURVEYS } from './survey.js';
+import { SURVEY_CLOSE_UPS, wholeSkyLayers } from './survey.js';
 import { DEGREES, angleBetween, clampedDec, clampedField, fromRaDec, slerp, toRaDec, unproject } from './sphere.js';
 
 const ORION = { ra: 83.8 * DEGREES, dec: -1 * DEGREES, field: 70 * DEGREES };
@@ -65,7 +65,7 @@ function layerSettings(photos) {
     depth: Number(data.get('depth')),
     starBrightness: Number(data.get('starBrightness')) / 100,
     photoOpacity: Number(data.get('photoOpacity')) / 100,
-    surveys: [WHOLE_SKY_SURVEYS[data.get('survey')], ...Object.keys(SURVEY_CLOSE_UPS).filter((id) => data.has(`closeUp-${id}`)).map((id) => SURVEY_CLOSE_UPS[id])].filter(Boolean),
+    surveys: [...wholeSkyLayers(data.get('survey')), ...Object.keys(SURVEY_CLOSE_UPS).filter((id) => data.has(`closeUp-${id}`)).map((id) => SURVEY_CLOSE_UPS[id])],
     releaseMissions: new Set(['Hubble', 'Webb', 'ESO'].filter((mission) => data.has(`release-${mission}`))),
     surveyOpacity: Number(data.get('surveyOpacity')) / 100,
     hiddenPhotos: new Set(photos.filter((photo) => !data.has(`photo-${photo.id}`)).map((photo) => photo.id)),

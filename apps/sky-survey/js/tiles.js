@@ -4,7 +4,7 @@ import { dot } from './sphere.js';
 const MAX_IN_FLIGHT = 8;
 const MAX_TEXTURES = 200;
 const RETRY_MS = 20000;
-const NEAREST_HIDDEN_DEPTH = -0.5;
+const NEAREST_HIDDEN_DEPTH = -0.9;
 const MOST_MESH_VERTICES = 17 * 17;
 const SKY_FLOOR = 0.01;
 const SKY_RAMP = 0.04;
@@ -175,6 +175,8 @@ export function createMeshDrawer(gl) {
   const vao = gl.createVertexArray();
   const vertexBuffer = gl.createBuffer();
   const vertexData = new Float32Array(MOST_MESH_VERTICES * 6);
+  const hidden = new Uint8Array(MOST_MESH_VERTICES);
+  const partialIndexBuffer = gl.createBuffer();
   gl.bindVertexArray(vao);
   gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
   gl.bufferData(gl.ARRAY_BUFFER, vertexData.byteLength, gl.DYNAMIC_DRAW);
@@ -192,7 +194,7 @@ export function createMeshDrawer(gl) {
       const buffer = gl.createBuffer();
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffer);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
-      indexBuffers.set(steps, { buffer, count: indices.length });
+      indexBuffers.set(steps, { buffer, count: indices.length, indices });
     }
     return indexBuffers.get(steps);
   }
@@ -214,21 +216,35 @@ export function createMeshDrawer(gl) {
     },
     draw(mesh, texture, project) {
       let k = 0;
+      let hiddenCount = 0;
       for (let n = 0; n < mesh.points.length; n++) {
         const clip = project(mesh.points[n]);
-        if (!clip) return;
-        vertexData[k++] = clip[0];
-        vertexData[k++] = clip[1];
+        hidden[n] = clip ? 0 : 1;
+        hiddenCount += hidden[n];
+        vertexData[k++] = clip ? clip[0] : 0;
+        vertexData[k++] = clip ? clip[1] : 0;
         vertexData[k++] = mesh.texture[2 * n];
         vertexData[k++] = mesh.texture[2 * n + 1];
         vertexData[k++] = mesh.image[2 * n];
         vertexData[k++] = mesh.image[2 * n + 1];
       }
+      if (hiddenCount === mesh.points.length) return;
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertexData, 0, k);
-      const indices = indicesFor(mesh.steps);
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices.buffer);
+      const grid = indicesFor(mesh.steps);
       gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.drawElements(gl.TRIANGLES, indices.count, gl.UNSIGNED_SHORT, 0);
+      if (hiddenCount === 0) {
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, grid.buffer);
+        gl.drawElements(gl.TRIANGLES, grid.count, gl.UNSIGNED_SHORT, 0);
+        return;
+      }
+      const shown = [];
+      for (let t = 0; t < grid.count; t += 3) {
+        const [a, b, c] = [grid.indices[t], grid.indices[t + 1], grid.indices[t + 2]];
+        if (!hidden[a] && !hidden[b] && !hidden[c]) shown.push(a, b, c);
+      }
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, partialIndexBuffer);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(shown), gl.DYNAMIC_DRAW);
+      gl.drawElements(gl.TRIANGLES, shown.length, gl.UNSIGNED_SHORT, 0);
     },
     end() {
       gl.bindVertexArray(null);
