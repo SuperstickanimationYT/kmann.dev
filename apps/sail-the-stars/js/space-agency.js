@@ -780,8 +780,10 @@ export function createSpaceAgency(host) {
     showStatus(news, 6);
   }
 
+  const angleBetween = (a, b) => Math.acos(Math.min(1, Math.max(-1, dot(a, b))));
+
   function turnToward(direction, seconds) {
-    const angle = Math.acos(Math.min(1, Math.max(-1, dot(host.game.ship.forward, direction))));
+    const angle = angleBetween(host.game.ship.forward, direction);
     if (!angle) return 0;
     const across = cross(host.game.ship.forward, direction);
     const axis = Math.hypot(...across) > Number.EPSILON ? normalize(across) : host.game.ship.up;
@@ -1127,6 +1129,10 @@ export function createSpaceAgency(host) {
   }
 
   function spinRocket([pitch, yaw, roll], seconds) {
+    if (standingOnGround()) {
+      rocket.spin = [0, 0, 0];
+      return false;
+    }
     const { ship } = host.game;
     const pushed = Boolean(pitch || yaw || roll);
     const kick = add(add(scale(ship.right, pitch), scale(ship.up, -yaw)), scale(ship.forward, roll));
@@ -1141,7 +1147,8 @@ export function createSpaceAgency(host) {
     return true;
   }
 
-  const spinHeld = () => rocket.sas || Boolean(rocket.trail) || Boolean(rocket.state?.landedKm);
+  const spinHeld = () => rocket.sas || Boolean(rocket.trail);
+  const standingOnGround = () => Boolean(rocket?.state?.landedKm);
   const attitudeHeld = () => Boolean(rocket.aim) || Boolean(rocket.plan && (rocket.plan.autopilot || rocket.pointing));
 
   function slowedSpin(seconds) {
@@ -1177,13 +1184,13 @@ export function createSpaceAgency(host) {
       if (turned) showStatus('Telescope pointing off: you have the controls.', 4);
       return;
     }
-    rocket.aimLeft = turnToward(toward, seconds);
+    rocket.aimLeft = standingOnGround() ? angleBetween(host.game.ship.forward, toward) : turnToward(toward, seconds);
   }
 
   function holdCourse(seconds, thrusting, turned) {
     if (rocket?.aim && rocketAboard() && host.solarFrame) holdTelescopeAim(seconds, turned);
     else if (rocket?.plan && rocketAboard() && host.solarFrame) steerToBurn(seconds, thrusting, turned);
-    else if (rocket?.trail && rocketAboard() && !turned) turnToward(rocket.trail, seconds);
+    else if (rocket?.trail && rocketAboard() && !turned && !standingOnGround()) turnToward(rocket.trail, seconds);
   }
 
   function returnInsideWhenIdle() {
@@ -1291,6 +1298,7 @@ export function createSpaceAgency(host) {
     carriesTelescope,
     pointTelescope,
     telescopeAimLeft: () => (rocket?.aim ? rocket.aimLeft : null),
+    standingOnGround,
     dropTelescopeAim,
     shipFromEyeKm: () => rocket?.shipFromEyeKm ?? [0, 0, 0],
     holdCourse,

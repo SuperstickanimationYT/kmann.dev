@@ -1917,13 +1917,22 @@ function useTelescope() {
   showStatus(`Turning the telescope to ${title}…`, 4);
 }
 
+function refuseGroundedTelescope() {
+  telescopeShot = null;
+  agency.dropTelescopeAim();
+  showStatus('LORRI is fixed to the rocket, and a rocket standing on the ground can\'t turn. Launch first, or pick a target where the rocket already points.', 8);
+}
+
 function followTelescopeShot() {
   const left = agency.telescopeAimLeft();
   if (left === null || !agency.carriesTelescope()) {
     telescopeShot = null;
     return;
   }
-  if (left > TELESCOPE_ALIGNED_RADIANS) return;
+  if (left > TELESCOPE_ALIGNED_RADIANS) {
+    if (Number.isFinite(left) && agency.standingOnGround()) refuseGroundedTelescope();
+    return;
+  }
   const { title, seconds } = telescopeShot;
   telescopeShot = null;
   agency.dropTelescopeAim();
