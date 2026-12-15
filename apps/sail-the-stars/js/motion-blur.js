@@ -50,20 +50,41 @@ out vec4 outVelocity;
 const float SMALLEST_BODY_PIXELS = 8.0;
 const float CLOUD_SEEN = 0.5;
 
-vec2 pixelsMoved(vec3 past, vec3 right, vec3 up, vec3 forward) {
+vec2 pixelsFor(vec2 uvMoved) {
+  vec2 moved = uvMoved * uSize * ${SHUTTER_SHARE.toFixed(2)};
+  return moved * min(1.0, ${TILE_PIXELS.toFixed(1)} / max(length(moved), 1e-6));
+}
+
+vec2 uvMovedSince(vec3 past, vec3 right, vec3 up, vec3 forward) {
   float ahead = dot(past, forward);
   if (ahead <= 0.0) return vec2(0.0);
   vec2 pastUv = vec2(dot(past, right), dot(past, up)) / (ahead * uPastTanHalf) * 0.5 + 0.5;
-  vec2 moved = (vUv - pastUv) * uSize * ${SHUTTER_SHARE.toFixed(2)};
-  return moved * min(1.0, ${TILE_PIXELS.toFixed(1)} / max(length(moved), 1e-6));
+  return vUv - pastUv;
+}
+
+vec2 pixelsMoved(vec3 past, vec3 right, vec3 up, vec3 forward) {
+  return pixelsFor(uvMovedSince(past, right, up, forward));
+}
+
+vec2 uvNow(vec3 point) {
+  float ahead = max(dot(point, uForward), 1e-6);
+  return vec2(dot(point, uRight), dot(point, uUp)) / (ahead * uTanHalf) * 0.5 + 0.5;
 }
 
 vec4 moved(vec3 past, float distanceKm) {
   return vec4(pixelsMoved(past, uPastRight, uPastUp, uPastForward), distanceKm < 0.0 ? ${SKY_DEPTH.toFixed(1)} : log2(1.0 + distanceKm), 1.0);
 }
 
-vec3 pastPointOn(int i, vec3 fromCamera, vec3 fromCentre) {
-  return fromCamera + uBlurredShift[i].xyz - cross(uBlurredSpin[i].xyz, fromCentre);
+vec3 turnedBack(vec3 point, vec3 spin) {
+  float angle = length(spin);
+  if (angle < 1e-9) return point;
+  vec3 axis = spin / angle;
+  return point * cos(angle) - cross(axis, point) * sin(angle) + axis * dot(axis, point) * (1.0 - cos(angle));
+}
+
+vec2 uvSpunAcrossFrame(int i, vec3 centre, vec3 fromCentre) {
+  vec3 halfSpin = 0.5 * uBlurredSpin[i].xyz;
+  return uvNow(centre + turnedBack(fromCentre, -halfSpin)) - uvNow(centre + turnedBack(fromCentre, halfSpin));
 }
 
 bool ringCrossed(vec3 direction, out float hit) {
@@ -106,7 +127,9 @@ void main() {
     if (miss < radius) {
       float hit = place.w * (along - sqrt(max(radius * radius - miss * miss, 0.0)));
       if (ring && i == uBlurredRingBody && ringHit < hit) break;
-      outVelocity = moved(pastPointOn(i, direction * hit, direction * hit - place.xyz * place.w), hit);
+      vec3 centre = place.xyz * place.w;
+      vec2 travelled = uvMovedSince(direction * hit + uBlurredShift[i].xyz, uPastRight, uPastUp, uPastForward);
+      outVelocity = vec4(pixelsFor(travelled + uvSpunAcrossFrame(i, centre, direction * hit - centre)), log2(1.0 + hit), 1.0);
       return;
     }
     if (radius < 2.0 * uPixelAngle && miss < SMALLEST_BODY_PIXELS * uPixelAngle) {
