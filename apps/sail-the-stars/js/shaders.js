@@ -89,6 +89,7 @@ const int SPIKE_LAYERS = 3;
 const float LAYER_SPIKES[SPIKE_LAYERS] = float[](13.0, 31.0, 73.0);
 const float LAYER_REACH[SPIKE_LAYERS] = float[](1.0, 0.85, 0.6);
 const float LAYER_LIGHT[SPIKE_LAYERS] = float[](1.0, 0.6, 0.4);
+uniform float uSpikesHidden;
 
 float spikeHash(float n) {
   return fract(sin(n * 127.1 + 3.7) * 43758.5453);
@@ -110,7 +111,7 @@ float starburst(vec2 offset, float reach) {
     float fade = max(1.0 - share, 0.0);
     total += LAYER_LIGHT[layer] * mix(0.35, 1.0, boldness) * fade * fade * exp(-aside * aside / (2.0 * SPIKE_WIDTH * SPIKE_WIDTH));
   }
-  return SPIKE_LIGHT * total;
+  return (1.0 - uSpikesHidden) * SPIKE_LIGHT * total;
 }
 `;
 
@@ -552,6 +553,8 @@ uniform float uOutputScale;
 uniform uint uFrameSeed;
 uniform vec3 uGasColour;
 uniform float uGasPerYoung;
+uniform float uStarsHidden;
+uniform float uGasHidden;
 
 in vec2 vUv;
 layout(location = 0) out vec4 outColour;
@@ -917,9 +920,9 @@ void main() {
       vec3 p = uCamera + direction * t;
       float footprint = max(t * uPixelAngle, ds * 0.25);
       Matter m = matterAt(p, t * uYearsPerPc, footprint);
-      vec4 stars = m.disk * lookupUnresolved(${TABLE_ROWS.oldUnresolved}, t) + m.bar * lookupUnresolved(${TABLE_ROWS.bulgeUnresolved}, t)
-        + m.armed * lookupUnresolved(${TABLE_ROWS.armedUnresolved}, t) + m.young * lookupUnresolved(${TABLE_ROWS.youngUnresolved}, t);
-      vec3 gasEmission = m.ionized * uGasPerYoung * uGasColour;
+      vec4 stars = (1.0 - uStarsHidden) * (m.disk * lookupUnresolved(${TABLE_ROWS.oldUnresolved}, t) + m.bar * lookupUnresolved(${TABLE_ROWS.bulgeUnresolved}, t)
+        + m.armed * lookupUnresolved(${TABLE_ROWS.armedUnresolved}, t) + m.young * lookupUnresolved(${TABLE_ROWS.youngUnresolved}, t));
+      vec3 gasEmission = (1.0 - uGasHidden) * m.ionized * uGasPerYoung * uGasColour;
       vec3 emission = stars.rgb + gasEmission;
       vec3 tau = m.dust * MAG_TO_TAU * EXTINCTION_BANDS * ds;
       vec3 transmit = exp(-depth);
@@ -2948,6 +2951,8 @@ float mirrorCover(int i, vec3 direction, out vec3 colour) {
   return cover;
 }
 
+uniform float uAiryDisksHidden;
+uniform float uStarsHidden;
 ${EYE_SPIKES}
 float spikeReachOf(float pointBrightness) {
   float magnitude = 6.5 - log(max(pointBrightness, 1e-6) / 0.2) / (0.16 * log(10.0));
@@ -3063,12 +3068,16 @@ vec4 strikeColour(Strike strike, vec3 direction, vec3 points) {
   return vec4(body * cover + ring.rgb * (1.0 - cover) + points, cover + ring.a * (1.0 - cover));
 }
 
+bool starHidden(int i) {
+  return uStarsHidden > 0.5 && uBodyLook[i].w == STAR_KIND;
+}
+
 vec4 bodiesColour(vec3 direction) {
   vec3 points = vec3(0.0);
   Haze haze = NO_HAZE;
   Strike strike = Strike(-1, 0.0, 0.0, 0.0, vec4(0.0), -1.0);
   for (int i = 0; i < uBodyCount; i++) {
-    if (bodyOutOfSight(i, direction)) continue;
+    if (bodyOutOfSight(i, direction) || starHidden(i)) continue;
     if (i != uGround || uWarpAxis.w > 0.5) {
       Haze ahead = hazeAround(i, direction);
       haze = Haze(haze.light + haze.clear * ahead.light, haze.clear * ahead.clear);
@@ -3080,15 +3089,18 @@ vec4 bodiesColour(vec3 direction) {
     float radius = seen.radius;
     float along = seen.along;
     float miss = seen.miss;
-    float cover = seen.cover;
     float pointSigma = POINT_SIGMA_PIXELS * uPixelAngle;
-    float unresolved = 1.0 - smoothstep(0.5, 2.0, radius / uPixelAngle);
-    if (along > 0.0) points += uBodyLook[i].rgb * uBodyMap[i].w * unresolved * exp(-0.5 * miss * miss / (pointSigma * pointSigma));
+    float pointLike = 1.0 - smoothstep(0.5, 2.0, radius / uPixelAngle);
+    float pointShown = (1.0 - uAiryDisksHidden) * pointLike;
+    float shownAsDisk = 1.0 - uAiryDisksHidden * pointLike;
+    float cover = shownAsDisk * seen.cover;
+    ring *= shownAsDisk;
+    if (along > 0.0) points += uBodyLook[i].rgb * uBodyMap[i].w * pointShown * exp(-0.5 * miss * miss / (pointSigma * pointSigma));
     float spikeReach = spikeReachOf(uBodyMap[i].w);
-    if (along > 0.0 && unresolved > 0.0 && spikeReach > 0.0 && miss < spikeReach * uPixelAngle) {
-      points += uBodyLook[i].rgb * uBodyMap[i].w * unresolved * starburst(pixelsFrom(direction, place.xyz), spikeReach);
+    if (along > 0.0 && pointShown > 0.0 && spikeReach > 0.0 && miss < spikeReach * uPixelAngle) {
+      points += uBodyLook[i].rgb * uBodyMap[i].w * pointShown * starburst(pixelsFrom(direction, place.xyz), spikeReach);
     }
-    if (along > 0.0 && uBodyLook[i].w == STAR_KIND) points += coronaLight(i, direction);
+    if (along > 0.0 && uBodyLook[i].w == STAR_KIND) points += shownAsDisk * coronaLight(i, direction);
     if (uBodyLook[i].w == BODY_MIRROR) {
       vec3 mirror;
       float mirrored = mirrorCover(i, direction, mirror);
@@ -4042,7 +4054,7 @@ vec3 resolvedIntoStars(vec3 light, float resolvableShare, vec3 direction, float 
   }
   vec3 tint = light / max(brightness, 1e-30);
   vec3 starLight = (tint * stars + warmth * tint) * CANDELAS_PER_FLUX_PER_ARCSEC2 / pixelArcsec2;
-  return light * (1.0 - starChance * MEAN_RESOLVED_FLUX / max(cellFlux, 1e-30)) + starLight;
+  return light * (1.0 - starChance * MEAN_RESOLVED_FLUX / max(cellFlux, 1e-30)) + (1.0 - uAiryDisksHidden) * starLight;
 }
 
 const float PHOTO_IONIZED_GAS_BOOST = 50.0;
@@ -4737,6 +4749,7 @@ uniform int uFlashingStar;
 uniform vec2 uFlash;
 uniform int uHostStar;
 uniform vec3 uHostOffset;
+uniform int uOnlyHostStar;
 const float POINT_BRIGHTNESS_POWER = 2.5 * 0.16;
 const int FIRST_FAR_IMAGE = 2;
 const float BEHIND_HOLE = 2.0;
@@ -4832,6 +4845,10 @@ void hide() {
 const float PHOTO_DEPTH_MAGNITUDES = ${PHOTO_DEPTH_MAGNITUDES.toFixed(1)};
 
 void main() {
+  if (uOnlyHostStar == 1 && gl_VertexID != uHostStar) {
+    hide();
+    return;
+  }
   vec3 offset = gl_VertexID == uHostStar ? uHostOffset : aOffset + aDrift * uDriftYears - uAnchorShift;
   float distance = length(offset);
   vec3 seen = offset / distance;
