@@ -2952,6 +2952,7 @@ float mirrorCover(int i, vec3 direction, out vec3 colour) {
 }
 
 uniform float uAiryDisksHidden;
+uniform float uStarsHidden;
 ${EYE_SPIKES}
 float spikeReachOf(float pointBrightness) {
   float magnitude = 6.5 - log(max(pointBrightness, 1e-6) / 0.2) / (0.16 * log(10.0));
@@ -3067,12 +3068,16 @@ vec4 strikeColour(Strike strike, vec3 direction, vec3 points) {
   return vec4(body * cover + ring.rgb * (1.0 - cover) + points, cover + ring.a * (1.0 - cover));
 }
 
+bool starHidden(int i) {
+  return uStarsHidden > 0.5 && uBodyLook[i].w == STAR_KIND;
+}
+
 vec4 bodiesColour(vec3 direction) {
   vec3 points = vec3(0.0);
   Haze haze = NO_HAZE;
   Strike strike = Strike(-1, 0.0, 0.0, 0.0, vec4(0.0), -1.0);
   for (int i = 0; i < uBodyCount; i++) {
-    if (bodyOutOfSight(i, direction)) continue;
+    if (bodyOutOfSight(i, direction) || starHidden(i)) continue;
     if (i != uGround || uWarpAxis.w > 0.5) {
       Haze ahead = hazeAround(i, direction);
       haze = Haze(haze.light + haze.clear * ahead.light, haze.clear * ahead.clear);
@@ -4744,6 +4749,7 @@ uniform int uFlashingStar;
 uniform vec2 uFlash;
 uniform int uHostStar;
 uniform vec3 uHostOffset;
+uniform int uOnlyHostStar;
 const float POINT_BRIGHTNESS_POWER = 2.5 * 0.16;
 const int FIRST_FAR_IMAGE = 2;
 const float BEHIND_HOLE = 2.0;
@@ -4839,6 +4845,10 @@ void hide() {
 const float PHOTO_DEPTH_MAGNITUDES = ${PHOTO_DEPTH_MAGNITUDES.toFixed(1)};
 
 void main() {
+  if (uOnlyHostStar == 1 && gl_VertexID != uHostStar) {
+    hide();
+    return;
+  }
   vec3 offset = gl_VertexID == uHostStar ? uHostOffset : aOffset + aDrift * uDriftYears - uAnchorShift;
   float distance = length(offset);
   vec3 seen = offset / distance;
