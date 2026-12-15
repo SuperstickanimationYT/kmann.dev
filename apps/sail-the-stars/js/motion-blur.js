@@ -49,21 +49,65 @@ out vec4 outVelocity;
 
 const float SMALLEST_BODY_PIXELS = 8.0;
 const float CLOUD_SEEN = 0.5;
+const float SPIN_NUDGE = 0.01;
 
-vec2 pixelsMoved(vec3 past, vec3 right, vec3 up, vec3 forward) {
+vec2 shutterPixels(vec2 uvMoved) {
+  return uvMoved * uSize * ${SHUTTER_SHARE.toFixed(2)};
+}
+
+vec2 shortenedTo(vec2 moved, float longest) {
+  return moved * min(1.0, longest / max(length(moved), 1e-6));
+}
+
+vec2 pixelsFor(vec2 uvMoved) {
+  return shortenedTo(shutterPixels(uvMoved), ${TILE_PIXELS.toFixed(1)});
+}
+
+vec2 uvMovedSince(vec3 past, vec3 right, vec3 up, vec3 forward) {
   float ahead = dot(past, forward);
   if (ahead <= 0.0) return vec2(0.0);
   vec2 pastUv = vec2(dot(past, right), dot(past, up)) / (ahead * uPastTanHalf) * 0.5 + 0.5;
-  vec2 moved = (vUv - pastUv) * uSize * ${SHUTTER_SHARE.toFixed(2)};
-  return moved * min(1.0, ${TILE_PIXELS.toFixed(1)} / max(length(moved), 1e-6));
+  return vUv - pastUv;
+}
+
+vec2 pixelsMoved(vec3 past, vec3 right, vec3 up, vec3 forward) {
+  return pixelsFor(uvMovedSince(past, right, up, forward));
+}
+
+vec2 uvNow(vec3 point) {
+  float ahead = max(dot(point, uForward), 1e-6);
+  return vec2(dot(point, uRight), dot(point, uUp)) / (ahead * uTanHalf) * 0.5 + 0.5;
 }
 
 vec4 moved(vec3 past, float distanceKm) {
   return vec4(pixelsMoved(past, uPastRight, uPastUp, uPastForward), distanceKm < 0.0 ? ${SKY_DEPTH.toFixed(1)} : log2(1.0 + distanceKm), 1.0);
 }
 
-vec3 pastPointOn(int i, vec3 fromCamera, vec3 fromCentre) {
-  return fromCamera + uBlurredShift[i].xyz - cross(uBlurredSpin[i].xyz, fromCentre);
+vec2 uvSpunAcrossFrame(int i, vec3 point, vec3 fromCentre) {
+  vec3 nudge = cross(uBlurredSpin[i].xyz, fromCentre) * SPIN_NUDGE;
+  return (uvNow(point + nudge) - uvNow(point - nudge)) / (2.0 * SPIN_NUDGE);
+}
+
+float pixelsToLimb(vec3 centre, float sinRadius, vec3 aimed, vec2 heading) {
+  vec2 aimPerPixel = 2.0 * uTanHalf / uSize;
+  vec3 step = uRight * heading.x * aimPerPixel.x + uUp * heading.y * aimPerPixel.y;
+  float cosSquared = 1.0 - sinRadius * sinRadius;
+  float stepToward = dot(step, centre);
+  float aimedToward = dot(aimed, centre);
+  float a = stepToward * stepToward - cosSquared * dot(step, step);
+  if (a >= 0.0) return 1e6;
+  float b = 2.0 * (aimedToward * stepToward - cosSquared * dot(aimed, step));
+  float c = aimedToward * aimedToward - cosSquared * dot(aimed, aimed);
+  float spread = sqrt(max(b * b - 4.0 * a * c, 0.0));
+  float ahead = (-b - spread) / (2.0 * a);
+  float behind = (spread - b) / (2.0 * a);
+  return max(min(ahead, -behind), 0.0);
+}
+
+vec2 spunWithinDisk(vec2 spun, vec3 centre, float sinRadius, vec3 aimed) {
+  float spunLength = length(spun);
+  if (spunLength < 1e-6) return spun;
+  return shortenedTo(spun, 2.0 * pixelsToLimb(centre, sinRadius, aimed, spun / spunLength));
 }
 
 bool ringCrossed(vec3 direction, out float hit) {
@@ -106,7 +150,11 @@ void main() {
     if (miss < radius) {
       float hit = place.w * (along - sqrt(max(radius * radius - miss * miss, 0.0)));
       if (ring && i == uBlurredRingBody && ringHit < hit) break;
-      outVelocity = moved(pastPointOn(i, direction * hit, direction * hit - place.xyz * place.w), hit);
+      vec3 centre = place.xyz * place.w;
+      vec3 point = direction * hit;
+      vec2 travelled = shutterPixels(uvMovedSince(point + uBlurredShift[i].xyz, uPastRight, uPastUp, uPastForward));
+      vec2 spun = spunWithinDisk(shutterPixels(uvSpunAcrossFrame(i, point, point - centre)), place.xyz, radius, uForward + uRight * aim.x + uUp * aim.y);
+      outVelocity = vec4(shortenedTo(travelled + spun, ${TILE_PIXELS.toFixed(1)}), log2(1.0 + hit), 1.0);
       return;
     }
     if (radius < 2.0 * uPixelAngle && miss < SMALLEST_BODY_PIXELS * uPixelAngle) {
@@ -175,6 +223,12 @@ float inFrontShare(float depth, float other) { return clamp(1.0 + (other - depth
 
 float reaches(float away, float length) { return clamp(1.0 - away / max(length, 0.5), 0.0, 1.0); }
 
+float headedHere(vec2 offset, vec2 velocity) {
+  float speed = length(velocity);
+  if (speed < 1e-3) return 0.0;
+  return 1.0 - smoothstep(1.0, 2.0, abs(offset.x * velocity.y - offset.y * velocity.x) / speed);
+}
+
 float within(float away, float length) { return 1.0 - smoothstep(0.95 * length, 1.05 * length + 0.01, away); }
 
 void main() {
@@ -198,7 +252,7 @@ void main() {
     float away = abs(along) * 2.0 * reach;
     vec3 theirs = textureLod(uVelocity, place, 0.0).xyz;
     float theirReach = 0.5 * length(theirs.xy);
-    float weight = inFrontShare(theirs.z, mine.z) * reaches(away, theirReach)
+    float weight = inFrontShare(theirs.z, mine.z) * reaches(away, theirReach) * headedHere(fastest * along, theirs.xy)
       + inFrontShare(mine.z, theirs.z) * reaches(away, myReach)
       + within(away, theirReach) * within(away, myReach) * 2.0;
     total += weight;
