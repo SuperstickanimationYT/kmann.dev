@@ -54,7 +54,7 @@ The viewer evaluates the cubic per screen pixel, so lens distortion is drawn as 
 
 ## Telescope images
 
-Under the photos, the viewer streams two kinds of telescope image, fetching only tiles for the sky in view:
+Under the photos, the viewer can stream two kinds of telescope image, fetching only tiles for the sky in view. All are off by default, so only my own photos show until you turn one on under Telescope images:
 
 - [HiPS](https://www.ivoa.net/documents/HiPS/) surveys from CDS (`alasky.cds.unistra.fr`): one whole-sky survey (DSS2, Pan-STARRS, DESI Legacy DR11 or 2MASS), plus Euclid's first images and the Hubble PHAT mosaic of M31 (`js/survey.js`).
 - Press images from ESA/Hubble, ESA/Webb and ESO, each drawn on its own from the archive's zoomable tiles (`js/releases.js`). CDS also offers these as HiPS, but it averages every release into one image. That leaves hard steps where releases overlap, and it keeps releases whose placement is wrong; Fomalhaut's ALMA ring there is about 300 times too big.
