@@ -1790,7 +1790,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   }
 
   function addBodyPoints(view, entries, camera) {
-    uploadStars(cameraBodyPoints, pointsOf(entries, Infinity));
+    uploadStars(cameraBodyPoints, pointsOf(layersHidden.airyDisks ? [] : entries, Infinity));
     if (cameraBodyPoints.count) drawStars(cameraStarProgram, cameraBodyPoints, view, { ...camera, uAnchorShift: NO_STAR_SHIFT });
   }
 

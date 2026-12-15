@@ -4,7 +4,7 @@ const ATMOSPHERES_STORAGE_KEY = 'sail-the-stars-atmospheres';
 export const VISIBILITY_LAYERS = [
   { key: 'atmospheres', name: 'Atmospheres', icon: 'icon-atmospheres', about: 'Air, haze and clouds. Off shows each world bare; rockets still feel the air.' },
   { key: 'stars', name: 'Stars', icon: 'icon-stars', about: 'Every star, and the Milky Way glow of stars too faint to see one by one. Stars near enough to show a disk stay, since they light the planets.' },
-  { key: 'airyDisks', name: 'Airy disks', icon: 'icon-airy-disks', about: 'Stars too far away to show a disk: the eye sees each one only as a blur of light called an Airy disk. Off hides every star you are not close to.' },
+  { key: 'airyDisks', name: 'Airy disks', icon: 'icon-airy-disks', about: 'Stars, planets and moons too far away to show a disk: the eye sees each one only as a blur of light called an Airy disk. Off hides every one you are not close to.' },
   { key: 'spikes', name: 'Diffraction spikes', icon: 'icon-spikes', about: 'The rays the eye sees around bright stars and planets.' },
   { key: 'nebulae', name: 'Nebulae', icon: 'icon-nebulae', about: 'Glowing clouds of gas.' },
   { key: 'galaxies', name: 'Galaxies', icon: 'icon-galaxies', about: 'Galaxies beyond the Milky Way.' },

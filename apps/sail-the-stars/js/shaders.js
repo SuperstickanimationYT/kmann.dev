@@ -2951,6 +2951,7 @@ float mirrorCover(int i, vec3 direction, out vec3 colour) {
   return cover;
 }
 
+uniform float uAiryDisksHidden;
 ${EYE_SPIKES}
 float spikeReachOf(float pointBrightness) {
   float magnitude = 6.5 - log(max(pointBrightness, 1e-6) / 0.2) / (0.16 * log(10.0));
@@ -3083,15 +3084,18 @@ vec4 bodiesColour(vec3 direction) {
     float radius = seen.radius;
     float along = seen.along;
     float miss = seen.miss;
-    float cover = seen.cover;
     float pointSigma = POINT_SIGMA_PIXELS * uPixelAngle;
-    float unresolved = 1.0 - smoothstep(0.5, 2.0, radius / uPixelAngle);
-    if (along > 0.0) points += uBodyLook[i].rgb * uBodyMap[i].w * unresolved * exp(-0.5 * miss * miss / (pointSigma * pointSigma));
+    float pointLike = 1.0 - smoothstep(0.5, 2.0, radius / uPixelAngle);
+    float pointShown = (1.0 - uAiryDisksHidden) * pointLike;
+    float shownAsDisk = 1.0 - uAiryDisksHidden * pointLike;
+    float cover = shownAsDisk * seen.cover;
+    ring *= shownAsDisk;
+    if (along > 0.0) points += uBodyLook[i].rgb * uBodyMap[i].w * pointShown * exp(-0.5 * miss * miss / (pointSigma * pointSigma));
     float spikeReach = spikeReachOf(uBodyMap[i].w);
-    if (along > 0.0 && unresolved > 0.0 && spikeReach > 0.0 && miss < spikeReach * uPixelAngle) {
-      points += uBodyLook[i].rgb * uBodyMap[i].w * unresolved * starburst(pixelsFrom(direction, place.xyz), spikeReach);
+    if (along > 0.0 && pointShown > 0.0 && spikeReach > 0.0 && miss < spikeReach * uPixelAngle) {
+      points += uBodyLook[i].rgb * uBodyMap[i].w * pointShown * starburst(pixelsFrom(direction, place.xyz), spikeReach);
     }
-    if (along > 0.0 && uBodyLook[i].w == STAR_KIND) points += coronaLight(i, direction);
+    if (along > 0.0 && uBodyLook[i].w == STAR_KIND) points += shownAsDisk * coronaLight(i, direction);
     if (uBodyLook[i].w == BODY_MIRROR) {
       vec3 mirror;
       float mirrored = mirrorCover(i, direction, mirror);
@@ -3989,8 +3993,6 @@ float sampledStarFlux(float u) {
   float bright = pow(BRIGHTEST_RESOLVED_FLUX, -STAR_COUNT_SLOPE);
   return pow(faint - u * (faint - bright), -1.0 / STAR_COUNT_SLOPE);
 }
-
-uniform float uAiryDisksHidden;
 
 vec3 resolvedIntoStars(vec3 light, float resolvableShare, vec3 direction, float lightDistancePc) {
   float cell = exp2(ceil(log2(uPixelAngle)));
