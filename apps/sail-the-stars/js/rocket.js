@@ -142,7 +142,10 @@ export function relativeMotions(placeAt, ms, wells) {
   return motions;
 }
 
+const ANY_RANGE = { lowest: 0, highest: Infinity };
+
 function orbitRange(state, gm) {
+  if (gm <= 0) return ANY_RANGE;
   const { a, e } = elementsOf({ position: state.positionKm, velocity: state.velocityKmS }, gm);
   const lowest = a * (1 - e);
   return { lowest: Number.isFinite(lowest) ? lowest : 0, highest: e < 1 && a > 0 ? a * (1 + e) : Infinity };

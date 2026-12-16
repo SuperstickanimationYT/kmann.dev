@@ -24,7 +24,6 @@ import { EYE_HEIGHT_METRES } from './terrain.js';
 import { touchScreen } from './touch-controls.js';
 import { add, cross, dot, normalize, orthonormal, rotateBasis, scale, subtract } from './vectors.js';
 
-const UNLIMITED_FUEL_STORAGE_KEY = 'sail-the-stars-unlimited-fuel';
 const ROCKET_DESIGN_STORAGE_KEY = 'sail-the-stars-rocket-design';
 const GROUND_SPIN_SAMPLE_MS = 1000;
 const LOW_START_SHARE_OF_RADIUS = 1.1;
@@ -94,7 +93,7 @@ const W_PER_M2_PER_W_PER_CM2 = 1e4;
 const KELVIN_AT_0_C = 273.15;
 
 export function createSpaceAgency(host) {
-  const { aboveDock, aimView, bodyNamed, clearGuides, edgeDirection, faceDirection, frameOffsetKm, fromBodyLocal, groundFor, groundUnderKm, guideScene, letGo, lowestDistanceKm, setRotatingWith, setTray, showSpeedOnDial, showStatus, spokenName, spotOnStage, toBodyLocal, GROUND_CHECK_KM, LANDER_MARK_RAISED_RADII, SELECTION_FONT, timeButton, timePanel, view } = host;
+  const { cheats, aboveDock, aimView, bodyNamed, clearGuides, edgeDirection, faceDirection, frameOffsetKm, fromBodyLocal, groundFor, groundUnderKm, guideScene, letGo, lowestDistanceKm, setRotatingWith, setTray, showSpeedOnDial, showStatus, spokenName, spotOnStage, toBodyLocal, GROUND_CHECK_KM, LANDER_MARK_RAISED_RADII, SELECTION_FONT, timeButton, timePanel, view } = host;
 
   const $ = (selector) => document.querySelector(selector);
   const rocketViewButton = $('[data-rocket-view]');
@@ -105,8 +104,6 @@ export function createSpaceAgency(host) {
   const burnPanel = $('[data-burn]');
   const burnPointButton = $('[data-burn-point]');
   const burnAutopilotButton = $('[data-burn-autopilot]');
-  const unlimitedFuelField = $('[data-unlimited-fuel-field]');
-  const unlimitedFuelToggle = $('[data-unlimited-fuel]');
   let rocketDesign = recallDesign();
   const editor = createRocketEditor(editorPanel);
   const flightHud = createFlightHud($('[data-flight]'), { fireNextStage, toggleSas, setThrottle: setThrottleNear, stepThrottle: (steps) => rocket && stepThrottle(steps), openTimePanel: () => timeButton.click(), formatDate: host.formatSimDate });
@@ -126,18 +123,17 @@ export function createSpaceAgency(host) {
     } catch {}
   }
 
-  function recallUnlimitedFuel() {
-    try {
-      unlimitedFuelToggle.checked = localStorage.getItem(UNLIMITED_FUEL_STORAGE_KEY) === 'on';
-    } catch {}
+  function cheatChanged(key) {
+    if (!rocket?.vehicle) return;
+    if (key === 'noGravity' || key === 'noDrag') rocket.path = null;
+    if (!cheats[key]) return;
+    if (key === 'unlimitedFuel') refuel(rocket.vehicle);
+    if (key === 'noHeat') rocket.heat = coldHeat();
   }
 
-  function unlimitedFuelChanged() {
-    if (unlimitedFuelToggle.checked && rocket?.vehicle) refuel(rocket.vehicle);
-    try {
-      localStorage.setItem(UNLIMITED_FUEL_STORAGE_KEY, unlimitedFuelToggle.checked ? 'on' : 'off');
-    } catch {}
-  }
+  const feltWells = (wells) => (cheats.noGravity ? new Map([...wells].map(([name, well]) => [name, { ...well, gm: 0 }])) : wells);
+
+  const withoutDrag = (craft) => (cheats.noDrag ? { ...craft, endAreaM2: 0, sideAreaM2: 0, canopyDragAreaM2: 0 } : craft);
 
   let rocket = null;
 
@@ -149,7 +145,6 @@ export function createSpaceAgency(host) {
     editor.leave();
     rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], parachutes: [], hasLegs: false, hasTelescope: false, aim: null, aimLeft: Infinity, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), warnedHeat: false, trail: null, launch: null, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, place: null, path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, turning: false, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null, spin: [0, 0, 0], sas: rocket?.sas ?? true } : null;
     showBurnPanel(false);
-    unlimitedFuelField.hidden = !on;
     rocketViewButton.setAttribute('aria-pressed', 'false');
     document.body.classList.toggle('fh-rocket', on);
     clearGuides();
@@ -286,7 +281,7 @@ export function createSpaceAgency(host) {
     showStatus(`Stage fired: ${news.join(', ')}.`);
   }
 
-  const rocketCraft = () => ({ noseward: host.game.ship.forward, ...shapeOf(rocket.vehicle), canopyDragAreaM2: canopyShare() * canopies() * PARTS.parachute.canopyDragAreaM2 });
+  const rocketCraft = () => withoutDrag({ noseward: host.game.ship.forward, ...shapeOf(rocket.vehicle), canopyDragAreaM2: canopyShare() * canopies() * PARTS.parachute.canopyDragAreaM2 });
 
   function groundVelocityKmS(body, offsetKm, ms) {
     const [then, later] = [ms, ms + GROUND_SPIN_SAMPLE_MS].map((when) => host.system.place(when).find(({ name }) => name === body.name));
@@ -347,13 +342,14 @@ export function createSpaceAgency(host) {
     rocket.state = { holder: well.body.name, landedKm: toBodyLocal(well.body, offsetKm) };
     const name = spokenName(well.body);
     const safe = safeLanding();
-    showStatus(hitKmS <= safe.kmS ? `Touched down on ${name} at ${Math.round(hitKmS * 1000)} m/s.` : `Hit ${name} at ${formatRocketSpeed(hitKmS)}. A real ship would not survive that: ${safe.what} can take about ${Math.round(safe.kmS * 1000)} m/s.`, 6);
+    showStatus(cheats.indestructible || hitKmS <= safe.kmS ? `Touched down on ${name} at ${Math.round(hitKmS * 1000)} m/s.` : `Hit ${name} at ${formatRocketSpeed(hitKmS)}. A real ship would not survive that: ${safe.what} can take about ${Math.round(safe.kmS * 1000)} m/s.`, 6);
     if (well.body.kind !== 'star') setRotatingWith(well.body.name);
   }
 
   function flyRocket(bodiesBefore, framedFromSunKm) {
     const ms = simNow();
     const { star, wells } = gravityWells(host.solarBodies);
+    const felt = feltWells(wells);
     const fresh = !rocket.state || rocket.camera !== host.game.camera || rocket.system !== host.system || !wells.has(rocket.state.holder);
     if (fresh) {
       if (rocket.plan) endPlan();
@@ -367,20 +363,20 @@ export function createSpaceAgency(host) {
     } else if (rocket.state.landedKm) {
       const { body } = wells.get(rocket.state.holder);
       if (rocket.state.beforeGroundMap && !groundMapPending(body)) rocket.state = seatedOnGround(body, fromBodyLocal(body, rocket.state.landedKm));
-      liftOff(wells.get(rocket.state.holder), ms, (ms - rocket.ms) / 1000);
+      liftOff(felt.get(rocket.state.holder), ms, (ms - rocket.ms) / 1000);
     } else {
       const heatBefore = rocket.heat;
       const craft = rocketCraft();
-      const flight = flown(rocket.state, { wells, before: bodiesBefore ?? host.solarBodies, now: host.solarBodies, fromMs: rocket.ms, toMs: ms, pushKmS2: rocket.push, placeAt: host.system.place, groundKm: lowestDistanceKm, drag: { airOf: rocketAir, craft, throughAir: heatThroughAir(craft) } });
+      const flight = flown(rocket.state, { wells: felt, before: bodiesBefore ?? host.solarBodies, now: host.solarBodies, fromMs: rocket.ms, toMs: ms, pushKmS2: rocket.push, placeAt: host.system.place, groundKm: lowestDistanceKm, drag: { airOf: rocketAir, craft, throughAir: cheats.noHeat ? null : heatThroughAir(craft) } });
       rocket.state = flight.state;
       if (rocket.heat === heatBefore) rocket.heat = cooled(rocket.heat, (ms - rocket.ms) / 1000);
       warnOfHeat();
       if (flight.landed) touchDown(wells.get(flight.state.holder), flight.ms);
     }
-    if (!fresh) stepDroppedStages(wells, bodiesBefore, ms);
+    if (!fresh) stepDroppedStages(felt, bodiesBefore, ms);
     if (!fresh) watchParachute(wells.get(rocket.state.holder).body);
     rocket.stepSeconds = fresh ? 0 : (ms - rocket.ms) / 1000;
-    if (rocket.firing && rocket.stepSeconds > 0 && !unlimitedFuelToggle.checked) burn(rocket.vehicle, rocket.stepSeconds, rocket.firing);
+    if (rocket.firing && rocket.stepSeconds > 0 && !cheats.unlimitedFuel) burn(rocket.vehicle, rocket.stepSeconds, rocket.firing);
     rocket.ms = ms;
     rocket.system = host.system;
     const well = wells.get(rocket.state.holder);
@@ -449,7 +445,7 @@ export function createSpaceAgency(host) {
       const { body } = wells.get(state.holder);
       return { holder: state.holder, landedKm: toBodyLocal(body, scale(state.positionKm, lowestDistanceKm(body, state.positionKm) / Math.hypot(...state.positionKm))) };
     };
-    const flight = { wells, before: bodiesBefore ?? host.solarBodies, now: host.solarBodies, fromMs: rocket.ms, toMs: ms, placeAt: host.system.place, groundKm: lowestDistanceKm, airOf: rocketAir, settle };
+    const flight = { wells, before: bodiesBefore ?? host.solarBodies, now: host.solarBodies, fromMs: rocket.ms, toMs: ms, placeAt: host.system.place, groundKm: lowestDistanceKm, airOf: cheats.noDrag ? () => null : rocketAir, settle };
     const rocketKm = offsetOf(rocket.state);
     rocket.dropped = rocket.dropped
       .map((stage) => stepDropped(stage, flight))
@@ -661,7 +657,7 @@ export function createSpaceAgency(host) {
     if (same && ms >= kept.fromMs && ms < kept.staleMs && now - kept.madeAt < everyMs) return kept;
     if (rocket.motions?.system !== host.system || Math.abs(ms - rocket.motions.ms) > MOTIONS_LAST_SIM_MS) rocket.motions = { system: host.system, ms, motions: createMotions(wells, relativeMotions(host.system.place, ms, wells), ms) };
     const { motions } = rocket.motions;
-    const options = { wells, motions, groundKm: (body) => body.radiusKm, airKm: airTopKm, edgeKm: systemEdgeKm() };
+    const options = { wells: feltWells(wells), motions, groundKm: (body) => body.radiusKm, airKm: airTopKm, edgeKm: systemEdgeKm() };
     const ahead = !inAir && Boolean(plan) && plan.ms > ms;
     const forecast = forecastPath(rocket.state, { ...options, fromMs: ms, atLeastMs: ahead ? plan.ms : ms });
     let segments = forecast;
@@ -1066,7 +1062,7 @@ export function createSpaceAgency(host) {
       horizon: horizonOf(normalize(offsetKm), body.north ?? [0, 0, 1]),
       markers: headingMarkers(heading),
       ...flightReadings(body, offsetKm, heading),
-      deltaV: unlimitedFuelToggle.checked ? 'unlimited' : formatRocketSpeed(deltaVMS / 1000),
+      deltaV: cheats.unlimitedFuel ? 'unlimited' : formatRocketSpeed(deltaVMS / 1000),
       notice: [heatNotice(), burnNotice()].filter(Boolean).join(' · '),
       throttle: { share: rocket.throttle, enginesOn: rocket.enginesOn, firing: rocket.firing > 0 },
       spin: { sas: rocket.sas, degreesPerS: Math.hypot(...rocket.spin) / DEGREES },
@@ -1281,11 +1277,9 @@ export function createSpaceAgency(host) {
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(type, stop);
     button.addEventListener('click', (event) => event.detail === 0 && nudge(0));
   }
-  recallUnlimitedFuel();
-  unlimitedFuelToggle.addEventListener('change', unlimitedFuelChanged);
-
   return {
     rocketOn: () => Boolean(rocket),
+    cheatChanged,
     aboard: rocketAboard,
     outside: rocketOutside,
     stickTurnsRocket: () => rocketOutside() && rocket.turning,

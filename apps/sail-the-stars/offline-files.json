@@ -1,5 +1,5 @@
 {
-  "bytes": 11284548,
+  "bytes": 11289942,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -89,6 +89,7 @@
     "js/bright-galaxies.js",
     "js/bright-galaxy-catalogue.js",
     "js/camera.js",
+    "js/cheats.js",
     "js/civilizations.js",
     "js/clouds.js",
     "js/craft-path-line.js",
@@ -190,6 +191,7 @@
     "js/terraforming.js",
     "js/terrain-worker.js",
     "js/terrain.js",
+    "js/toggle-menu.js",
     "js/touch-controls.js",
     "js/vectors.js",
     "js/visibility.js",

@@ -52,6 +52,7 @@ import { add, cross, dot, normalize, orthonormal, rotateAbout, rotateBasis, scal
 import { otherEnd, spokenHost, throughThroat, travel } from './wormholes.js';
 import { createSpaceAgency } from './space-agency.js';
 import { bodyShown, createVisibilityMenu, recallVisibility } from './visibility.js';
+import { createCheatsMenu, recallCheats } from './cheats.js';
 
 const EYE_FIELD_HEIGHT = 50 * DEGREES;
 const WIDEST_FIELD_HEIGHT = 90 * DEGREES;
@@ -134,6 +135,7 @@ const selectField = $('[data-select-field]');
 const longExposureField = $('[data-long-exposure-field]');
 const motionBlurToggle = $('[data-motion-blur]');
 const visibility = recallVisibility();
+const cheats = recallCheats();
 const pulsarSoundToggle = $('[data-pulsar-sound]');
 const pulsarSound = createPulsarSound();
 const trueSizeToggle = $('[data-true-size]');
@@ -423,6 +425,11 @@ function rememberMotionBlur() {
   try {
     localStorage.setItem(MOTION_BLUR_STORAGE_KEY, motionBlurToggle.checked ? 'on' : 'off');
   } catch {}
+}
+
+function cheatChanged(_, key) {
+  agency.cheatChanged(key);
+  viewChanged();
 }
 
 function visibilityChanged() {
@@ -1339,7 +1346,7 @@ function inventGroundBelow() {
   const body = solarFrame && bodyNamed(solarFrame.holder);
   if (!body?.invented || body.flattening || (inventedGround?.name === body.name && inventedGround.version === body.invented.version)) return;
   if (!body.invented.terrain && Math.hypot(...solarFrame.offsetKm) > INVENT_GROUND_WITHIN_RADII * body.radiusKm) return;
-  const painted = renderer.inventGround(body, toBodyLocal(body, body.sunward));
+  const painted = renderer.inventGround(body, toBodyLocal(body, sunwardSeen(body)));
   const settings = painted && withRivers(body, painted);
   if (settings || inventedGround?.name !== body.name) inventedGround = settings && { name: body.name, version: settings.version, settings };
 }
@@ -1545,7 +1552,7 @@ function groundInView() {
   const seen = { body, settings, cameraLocalKm, frame, aboveGroundKm, blend: blend * blend * (3 - 2 * blend) };
   const { tanHalf, pixelAngle } = eyeView();
   const standing = solarCraft.filter((craft) => craft.landed && craft.parent === body.name && Math.hypot(...subtract(craft.localKm, cameraLocalKm)) < STANDING_SHADOWS_WITHIN_KM);
-  return { ...seen, standing, ...groundPatches.visible(seen, { basis: { right: toBodyLocal(body, game.basis.right), up: toBodyLocal(body, game.basis.up), forward: toBodyLocal(body, game.basis.forward) }, tanHalf, pixelAngle, sun: toBodyLocal(body, body.sunward) }) };
+  return { ...seen, standing, ...groundPatches.visible(seen, { basis: { right: toBodyLocal(body, game.basis.right), up: toBodyLocal(body, game.basis.up), forward: toBodyLocal(body, game.basis.forward) }, tanHalf, pixelAngle, sun: toBodyLocal(body, sunwardSeen(body)) }) };
 }
 
 function bodiesInView() {
@@ -1555,9 +1562,16 @@ function bodiesInView() {
     .sort((a, b) => Math.hypot(...a.offsetKm) - Math.hypot(...b.offsetKm));
 }
 
+const daylightEverywhere = () => cheats.daylight && agency.rocketOn();
+
+const litTowardCamera = (entry) => (entry.body.kind === 'star' ? entry : { ...entry, body: { ...entry.body, sunward: normalize(scale(entry.offsetKm, -1)), eclipsers: [], sunlitShare: entry.body.lightShare ?? 1 } });
+
+const sunwardSeen = (body) => (daylightEverywhere() ? normalize(subtract(cameraFromSunKm(), body.fromSunKm)) : body.sunward);
+
 function bodiesShown() {
   const seen = bodiesInView()?.filter(shownNow);
-  return visibility.atmospheres ? seen : seen?.map((entry) => ({ ...entry, body: bodyWithoutAir(entry.body) }));
+  const lit = daylightEverywhere() ? seen?.map(litTowardCamera) : seen;
+  return visibility.atmospheres ? lit : lit?.map((entry) => ({ ...entry, body: bodyWithoutAir(entry.body) }));
 }
 
 const beamSweepsCamera = ({ body, offsetKm }) => beamHereFor(body.pulsar, systemOf(body), () => offsetKm)();
@@ -2577,6 +2591,7 @@ const showPanelState = () => moreButton.setAttribute('aria-expanded', String(pan
 const panelTitle = $('[data-panel-title]');
 const helpToggle = $('[data-help-toggle]');
 const agency = createSpaceAgency({
+  cheats,
   get game() {
     return game;
   },
@@ -2708,6 +2723,7 @@ motionBlurToggle.checked = motionBlurWanted();
 motionBlurToggle.addEventListener('change', rememberMotionBlur);
 renderer?.hideLayers(hiddenLayers());
 createVisibilityMenu({ openButton: $('[data-visibility-open]'), panel: $('[data-visibility]'), layers: $('[data-visibility-layers]'), shown: visibility, changed: visibilityChanged });
+createCheatsMenu({ openButton: $('[data-cheats-open]'), panel: $('[data-cheats]'), grid: $('[data-cheats-list]'), on: cheats, changed: cheatChanged });
 recallPulsarSound();
 pulsarSoundToggle.addEventListener('change', pulsarSoundChanged);
 for (const gesture of ['pointerdown', 'keydown']) addEventListener(gesture, () => pulsarSoundToggle.checked && pulsarSound.wake(), { once: true });

@@ -23,7 +23,7 @@ function conicOf({ positionKm, velocityKmS }, gm) {
 const denserAtBothEnds = (share) => (1 - Math.cos(Math.PI * share)) / 2;
 const turnedForward = (angle) => ((angle % WHOLE_TURN) + WHOLE_TURN) % WHOLE_TURN;
 
-function straightUpOrDown({ start, finish, fromMs, toMs, gm }) {
+function sampledPath({ start, finish, fromMs, toMs, gm }) {
   const seconds = (toMs - fromMs) / 1000;
   const pointsKm = Array.from({ length: PATH_POINTS + 1 }, (_, k) => {
     const { position } = coastedState({ position: start.positionKm, velocity: start.velocityKmS }, gm, seconds * denserAtBothEnds(k / PATH_POINTS));
@@ -38,7 +38,7 @@ function straightUpOrDown({ start, finish, fromMs, toMs, gm }) {
 export function segmentPath(segment, groundKm) {
   const { start, finish, gm, wholeTurn } = segment;
   const momentum = Math.hypot(...cross(start.positionKm, start.velocityKmS));
-  if (momentum <= STRAIGHT_UP_OR_DOWN * Math.hypot(...start.positionKm) * Math.hypot(...start.velocityKmS)) return straightUpOrDown(segment);
+  if (gm <= 0 || momentum <= STRAIGHT_UP_OR_DOWN * Math.hypot(...start.positionKm) * Math.hypot(...start.velocityKmS)) return sampledPath(segment);
   const conic = conicOf(start, gm);
   const sweep = wholeTurn ? WHOLE_TURN : turnedForward(conic.angleOf(finish.positionKm) - conic.startAngle);
   const pointsKm = Array.from({ length: PATH_POINTS + 1 }, (_, k) => conic.pointAt(conic.startAngle + sweep * denserAtBothEnds(k / PATH_POINTS)));
