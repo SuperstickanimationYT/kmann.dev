@@ -1566,7 +1566,16 @@ const daylightEverywhere = () => cheats.daylight && agency.rocketOn();
 
 const litTowardCamera = (entry) => (entry.body.kind === 'star' ? entry : { ...entry, body: { ...entry.body, sunward: normalize(scale(entry.offsetKm, -1)), eclipsers: [], sunlitShare: entry.body.lightShare ?? 1 } });
 
+const SUN_DOWN_BELOW_SHARE = 0.5;
+
+const litOppositeSunWhenDown = (entry) => {
+  const { sunward, sunlitShare } = entry.body;
+  return { ...entry, body: { ...entry.body, sunward: sunlitShare < SUN_DOWN_BELOW_SHARE ? scale(sunward, -1) : sunward, sunlitShare: 1 } };
+};
+
 const sunwardSeen = (body) => (daylightEverywhere() ? normalize(subtract(cameraFromSunKm(), body.fromSunKm)) : body.sunward);
+
+const craftLit = (craft) => (daylightEverywhere() ? craft.map(litOppositeSunWhenDown) : craft);
 
 function bodiesShown() {
   const seen = bodiesInView()?.filter(shownNow);
@@ -1755,7 +1764,7 @@ function frame(now) {
       flash: flashingEyeStar(),
       host: lineup ? hostBehindLineup() : hostEyeStar(),
       beyond: lineup ? null : seenThroughMouth(),
-      craft: lineup ? [] : [...craftInView(), ...agency.inView()],
+      craft: lineup ? [] : craftLit([...craftInView(), ...agency.inView()]),
       starlight: system.light,
       plumes: lineup ? null : plumeClock(simNow()),
       cloudSeconds: paused() || prefersStillness.matches ? 0 : seconds,
