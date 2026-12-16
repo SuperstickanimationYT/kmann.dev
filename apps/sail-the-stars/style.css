@@ -78,7 +78,7 @@
   color: var(--text-dim);
 }
 
-.fh-visibility {
+.fh-toggle-panel {
   position: absolute;
   right: 12px;
   bottom: calc(100% + 21px);
@@ -89,19 +89,19 @@
   background: color-mix(in srgb, var(--bg) 94%, transparent);
 }
 
-.fh-visibility h2 {
+.fh-toggle-panel h2 {
   margin: 0 0 8px;
   font-size: 16px;
   color: var(--text-strong);
 }
 
-.fh-visibility-layers {
+.fh-toggle-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 6px;
 }
 
-.fh-dock .fh-visibility-layers button {
+.fh-dock .fh-toggle-grid button {
   display: grid;
   justify-items: center;
   gap: 4px;
@@ -112,9 +112,18 @@
   line-height: 1.2;
 }
 
-.fh-dock .fh-visibility-layers button[aria-pressed="false"] {
+.fh-dock .fh-toggle-grid button[aria-pressed="false"] {
   opacity: 0.45;
   text-decoration: line-through;
+}
+
+[data-cheats-list] {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.fh-dock [data-cheats-list] button[aria-pressed="false"] {
+  opacity: 1;
+  text-decoration: none;
 }
 
 .fh-dock button:disabled {
@@ -2173,7 +2182,7 @@ body.fh-flying .fh-hud {
     padding: 6px 10px;
   }
 
-  body.fh-flying :is(.fh-recent, .fh-visibility) {
+  body.fh-flying :is(.fh-recent, .fh-toggle-panel) {
     top: calc(100% + 16px);
     bottom: auto;
   }

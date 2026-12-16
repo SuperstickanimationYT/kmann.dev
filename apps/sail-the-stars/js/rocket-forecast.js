@@ -15,6 +15,7 @@ export const coast = (state, gm, seconds) => {
 };
 
 export function rangeOf(state, gm) {
+  if (gm <= 0) return { lowest: 0, highest: Infinity, periodSeconds: Infinity };
   const { a, e } = elementsOf({ position: state.positionKm, velocity: state.velocityKmS }, gm);
   const lowest = a * (1 - e);
   return { lowest: Number.isFinite(lowest) ? lowest : 0, highest: e < 1 && a > 0 ? a * (1 + e) : Infinity, periodSeconds: e < 1 && a > 0 ? 2 * Math.PI * Math.sqrt(a ** 3 / gm) : Infinity };

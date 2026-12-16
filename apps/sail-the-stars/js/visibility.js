@@ -1,3 +1,5 @@
+import { createToggleMenu } from './toggle-menu.js';
+
 const STORAGE_KEY = 'sail-the-stars-visibility';
 const ATMOSPHERES_STORAGE_KEY = 'sail-the-stars-atmospheres';
 
@@ -39,31 +41,16 @@ export function bodyShown(body, shown, kindOfParent) {
   return circlesStar ? shown.planets : shown.moons;
 }
 
-function layerButton({ key, name, icon, about }, shown, toggle) {
-  const button = Object.assign(document.createElement('button'), { type: 'button' });
-  button.dataset.tipName = name;
-  button.setAttribute('aria-pressed', String(shown[key]));
-  button.setAttribute('aria-description', about);
-  button.innerHTML = `<svg class="fh-icon" aria-hidden="true"><use href="#${icon}"/></svg>`;
-  button.append(Object.assign(document.createElement('span'), { textContent: name }));
-  button.addEventListener('click', () => {
-    toggle(key);
-    button.setAttribute('aria-pressed', String(shown[key]));
-  });
-  return button;
-}
-
 export function createVisibilityMenu({ openButton, panel, layers, shown, changed }) {
-  function toggle(key) {
-    shown[key] = !shown[key];
-    keepVisibility(shown);
-    changed(shown);
-  }
-  layers.replaceChildren(...VISIBILITY_LAYERS.map((layer) => layerButton(layer, shown, toggle)));
-  function setOpen(open) {
-    panel.hidden = !open;
-    openButton.setAttribute('aria-expanded', String(open));
-  }
-  openButton.addEventListener('click', () => setOpen(panel.hidden));
-  return { close: () => setOpen(false) };
+  return createToggleMenu({
+    openButton,
+    panel,
+    grid: layers,
+    items: VISIBILITY_LAYERS,
+    shown,
+    changed: (layersShown) => {
+      keepVisibility(layersShown);
+      changed(layersShown);
+    },
+  });
 }

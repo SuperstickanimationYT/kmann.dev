@@ -12,6 +12,7 @@ function stumpff(z) {
 }
 
 export function coastedState({ position, velocity }, mu, seconds) {
+  if (mu <= 0) return { position: add(position, scale(velocity, seconds)), velocity };
   const distance = Math.hypot(...position);
   const rootMu = Math.sqrt(mu);
   const alpha = 2 / distance - dot(velocity, velocity) / mu;
