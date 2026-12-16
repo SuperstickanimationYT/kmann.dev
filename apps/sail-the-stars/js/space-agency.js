@@ -105,7 +105,7 @@ export function createSpaceAgency(host) {
   const burnAutopilotButton = $('[data-burn-autopilot]');
   let rocketDesign = recallDesign();
   const editor = createRocketEditor(editorPanel);
-  const flightHud = createFlightHud($('[data-flight]'), { fireNextStage, toggleSas, setThrottle: setThrottleNear, stepThrottle: (steps) => rocket && stepThrottle(steps), openTimePanel: () => timeButton.click(), formatDate: host.formatSimDate });
+  const flightHud = createFlightHud($('[data-flight]'), { fireNextStage, toggleEngines, toggleSas, setThrottle: setThrottleNear, stepThrottle: (steps) => rocket && stepThrottle(steps), openTimePanel: () => timeButton.click(), formatDate: host.formatSimDate });
 
   function recallDesign() {
     try {
@@ -187,7 +187,7 @@ export function createSpaceAgency(host) {
   function toggleEngines() {
     if (!rocket.vehicle) return;
     rocket.enginesOn = !rocket.enginesOn;
-    showStatus(rocket.enginesOn ? `Engines on at ${Math.round(rocket.throttle * 100)}% throttle. Space shuts them off.` : 'Engines off.');
+    showStatus(rocket.enginesOn ? `Engines on at ${Math.round(rocket.throttle * 100)}% throttle. ${touchScreen.matches ? 'Tap Engines to shut them off' : 'Space shuts them off'}.` : 'Engines off.');
   }
 
   function setThrottle(throttle) {

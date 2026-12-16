@@ -2132,19 +2132,21 @@ body.fh-flying .fh-hud {
   color: var(--text-strong);
 }
 
-.fh-engines-lamp {
+.fh-flight .fh-engines-lamp {
   padding: 2px 6px;
-  border: 1px solid var(--edge);
+  border-color: var(--edge);
   border-radius: 6px;
   font-size: 11px;
+  font-weight: 400;
+  color: var(--text-dim);
 }
 
-.fh-engines-lamp.fh-engines-armed {
+.fh-flight .fh-engines-lamp.fh-engines-armed {
   border-color: #ffb36b;
   color: #ffb36b;
 }
 
-.fh-engines-lamp.fh-engines-lit {
+.fh-flight .fh-engines-lamp.fh-engines-lit {
   border-color: #ffb36b;
   background: #ffb36b;
   color: #1a0d00;
@@ -2346,9 +2348,7 @@ body.fh-flying .fh-hud {
   }
 
   .fh-throttle {
-    grid-template-columns: auto auto;
-    align-content: center;
-    align-items: center;
+    grid-template: auto 1fr 1fr / auto 1fr;
     gap: 6px 2px;
     padding: 8px 10px 8px 0;
     border-width: 0 1px 1px 0;
@@ -2367,6 +2367,15 @@ body.fh-flying .fh-hud {
 
   .fh-throttle > :not(.fh-throttle-slider) {
     grid-column: 2;
+    justify-self: stretch;
+  }
+
+  .fh-throttle strong {
+    text-align: center;
+  }
+
+  .fh-flight .fh-throttle :is(.fh-engines-lamp, .fh-sas) {
+    font-size: 13px;
   }
 }
 
