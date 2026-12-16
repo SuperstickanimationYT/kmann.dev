@@ -71,6 +71,16 @@ GLOW_DEGREE = 4
 GLOW_FLOOR_PERCENTILE = 30
 BLACK_LEVEL = 0.0015
 GLOW_SAMPLE_STEP = 8
+LUMA = np.array([0.2126, 0.7152, 0.0722], np.float32)
+BLOTCH_FRACTION = 0.006
+LOCAL_GLOW_FRACTION = 0.04
+STAR_FREE_SIGMAS = 3
+STAR_HALO_PX = 7
+MIN_SKY_COVERAGE = 1e-3
+BLUR_BIN_SIGMAS = 4
+MILKY_WAY_FADE_LATITUDES = (15, 30)
+LATITUDE_GRID = 24
+GALACTIC_NORTH = np.array([-0.8676661, -0.1980764, 0.4559838])
 DEG = math.pi / 180
 iers.conf.auto_download = False
 UNKNOWN_TIME_OF_NIGHT = time_of_day(22)
@@ -600,7 +610,7 @@ def glow_terms(u, v):
     return np.stack([u ** (d - q) * v ** q for d in range(GLOW_DEGREE + 1) for q in range(d + 1)], -1)
 
 
-def without_sky_glow(rgb, mask):
+def without_sky_glow(rgb, mask, away_from_milky_way):
     linear = to_linear(rgb)
     h, w, _ = linear.shape
     cell = max(h, w) // GLOW_CELLS_ACROSS
@@ -620,7 +630,55 @@ def without_sky_glow(rgb, mask):
     ys, xs = np.mgrid[0:h:GLOW_SAMPLE_STEP, 0:w:GLOW_SAMPLE_STEP]
     coarse = glow_terms((xs + 0.5) / w - 0.5, (ys + 0.5) / h - 0.5) @ coef
     glow = np.stack([zoom(coarse[..., c], (h / coarse.shape[0], w / coarse.shape[1]), order=1)[:h, :w] for c in range(3)], -1)
-    return to_srgb(linear - glow + BLACK_LEVEL)
+    residual = linear - glow
+    if away_from_milky_way is None:
+        return to_srgb(residual + BLACK_LEVEL)
+    weights = star_free_sky(residual @ LUMA, mask)
+    local = np.stack(weighted_blur([residual[..., c] for c in range(3)], weights, LOCAL_GLOW_FRACTION * max(h, w)), -1)
+    flattened = residual - away_from_milky_way[..., None] * local + BLACK_LEVEL
+    return to_srgb(without_colour_blotches(flattened, weights))
+
+
+def star_free_sky(brightness, mask):
+    smooth = gaussian_filter(brightness, 1.5)
+    floor = gaussian_filter(minimum_filter(smooth, STAR_HALO_PX * 2), STAR_HALO_PX * 2)
+    excess = smooth - floor
+    sky = full_size(mask, *brightness.shape)
+    noise = 1.4826 * np.median(np.abs(excess[sky] - np.median(excess[sky])))
+    quiet = sky & (excess < STAR_FREE_SIGMAS * noise)
+    return minimum_filter(quiet, STAR_HALO_PX).astype(np.float32)
+
+
+def weighted_blur(planes, weights, sigma):
+    h, w = weights.shape
+    shrink = max(1, int(sigma // BLUR_BIN_SIGMAS))
+    bh, bw = h // shrink, w // shrink
+
+    def binned(values):
+        return values[:bh * shrink, :bw * shrink].reshape(bh, shrink, bw, shrink).mean(axis=(1, 3))
+
+    coverage = np.maximum(gaussian_filter(binned(weights), sigma / shrink), MIN_SKY_COVERAGE)
+    return [zoom(gaussian_filter(binned(plane * weights), sigma / shrink) / coverage, (h / bh, w / bw), order=1)[:h, :w] for plane in planes]
+
+
+def without_colour_blotches(linear, weights):
+    brightness = linear @ LUMA
+    red_tint, blue_tint = weighted_blur([linear[..., 0] - brightness, linear[..., 2] - brightness], weights, BLOTCH_FRACTION * max(brightness.shape))
+    red, blue = linear[..., 0] - red_tint, linear[..., 2] - blue_tint
+    green = (brightness - LUMA[0] * red - LUMA[2] * blue) / LUMA[1]
+    return np.stack([red, green, blue], -1)
+
+
+def smoothstep(low, high, x):
+    t = np.clip((x - low) / (high - low), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def away_from_milky_way(coef, tangent_point, height, width):
+    ys, xs = np.linspace(0, height, LATITUDE_GRID), np.linspace(0, width, LATITUDE_GRID)
+    latitude = np.array([[math.degrees(math.asin(np.clip(sky_from_standard(standard_at_pixel(coef, np.array([x, y])), tangent_point) @ GALACTIC_NORTH, -1, 1))) for x in xs] for y in ys])
+    fade = smoothstep(*MILKY_WAY_FADE_LATITUDES, np.abs(latitude))
+    return zoom(fade, (height / LATITUDE_GRID, width / LATITUDE_GRID), order=1)[:height, :width]
 
 
 def soft_alpha(mask, width, height):
@@ -657,7 +715,8 @@ def write_photo(path, catalogue, manifest, near, night):
     shrink = min(1, OUTPUT_LONG_SIDE / max(width, height))
     out_size = (round(width * shrink), round(height * shrink))
     photo_id = taken.strftime('%Y-%m-%d-%H%M%S') if taken else path.stem.replace(' ', '-')
-    flattened = without_sky_glow(np.asarray(image, dtype=np.float32) / 255, mask)
+    away = None if near else away_from_milky_way(coef, tangent_point, height, width)
+    flattened = without_sky_glow(np.asarray(image, dtype=np.float32) / 255, mask, away)
     out = Image.fromarray((flattened * 255 + 0.5).astype(np.uint8)).resize(out_size, Image.LANCZOS)
     out.putalpha(soft_alpha(mask, *out_size))
     PHOTO_DIR.mkdir(exist_ok=True)
