@@ -175,8 +175,12 @@ export function limitingMagnitude(field, depth) {
   return Math.min(9.5, depth + 1.6 * Math.log10(60 / (field / DEGREES)));
 }
 
-function widestFirst(a, b) {
-  return b.entry.radiusDegrees - a.entry.radiusDegrees;
+function degreesPerPixel(entry) {
+  return entry.radiusDegrees / (Math.hypot(...entry.size) / 2);
+}
+
+function coarsestPhotoFirst(a, b) {
+  return degreesPerPixel(b.entry) - degreesPerPixel(a.entry);
 }
 
 export function createRenderer(canvas, catalog, onTileReady) {
@@ -234,7 +238,7 @@ export function createRenderer(canvas, catalog, onTileReady) {
     const [ra, dec] = entry.tangentPoint.map((degrees) => degrees * DEGREES);
     const { east, north } = eastAndNorth(ra, dec);
     photos.push({ entry, texture, tangentPoint: fromRaDec(ra, dec), east, north, minimumAlong: Math.cos(entry.radiusDegrees * DEGREES) });
-    photos.sort(widestFirst);
+    photos.sort(coarsestPhotoFirst);
   }
 
   function draw(view, layers) {

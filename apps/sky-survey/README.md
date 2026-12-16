@@ -51,7 +51,7 @@ It writes `photos/<taken>.webp` (at most 3072 px, foreground in alpha, fading in
 | `fit` | Stars matched and the RMS miss in output pixels |
 | `planets` | `name` and `[ra, dec]` of each planet on the photo's sky at capture time |
 
-The viewer evaluates the cubic per screen pixel, so lens distortion is drawn as photographed.
+The viewer evaluates the cubic per screen pixel, so lens distortion is drawn as photographed. Photos draw coarsest first, so the one with the finest detail sits on top.
 
 ## Telescope images
 
