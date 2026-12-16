@@ -1,5 +1,5 @@
 {
-  "bytes": 7109513,
+  "bytes": 7310004,
   "files": [
     "./",
     "data/photos.json",
@@ -30,6 +30,7 @@
     "photos/2026-12-10-192953.webp",
     "photos/corona-borealis.webp",
     "photos/m42.webp",
+    "photos/orion.webp",
     "photos/pleiades.webp",
     "photos/polaris.webp",
     "style.css",
