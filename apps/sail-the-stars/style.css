@@ -1566,15 +1566,6 @@ body.fh-building .studio-stage {
     text-align: center;
   }
 
-  .fh-touch-right .fh-turn {
-    grid-area: 1 / 2 / 3 / 3;
-  }
-
-  .fh-touch-right .fh-turn[aria-pressed='true'] {
-    border-color: var(--link);
-    background: rgba(22, 74, 122, 0.85);
-  }
-
   .fh-touch-right button:active {
     background: rgba(22, 74, 122, 0.85);
   }
@@ -2027,13 +2018,12 @@ body.fh-flying .fh-hud {
 }
 
 .fh-cockpit {
-  bottom: 12px;
-  left: 50%;
+  right: 16px;
+  bottom: 16px;
   display: flex;
   align-items: center;
   gap: 16px;
   padding: 10px 16px;
-  transform: translateX(-50%);
 }
 
 .fh-readouts dl {
@@ -2195,8 +2185,10 @@ body.fh-flying .fh-hud {
 
   body.fh-flying :is(.fh-time, .fh-burn) {
     right: 16px;
-    bottom: 16px;
+    bottom: 268px;
     left: auto;
+    max-height: calc(100% - 420px);
+    overflow-y: auto;
   }
 
   body.fh-flying .fh-pick {
@@ -2207,20 +2199,38 @@ body.fh-flying .fh-hud {
 @media (pointer: coarse) {
   .fh-time-warp {
     top: var(--edge-top);
-    left: calc(var(--edge-left) + 44px);
-    max-width: calc(100% - var(--edge-left) - var(--edge-right) - 44px);
+    right: var(--edge-right);
+    left: auto;
+    padding: 8px 12px;
   }
 
+  .fh-time-warp-fold,
+  .fh-time-warp-body [data-time-warp-pause],
+  .fh-flight .fh-time-warp-date {
+    display: none;
+  }
+
+  .fh-time-warp-body,
   .fh-time-warp-body:not([hidden]) {
+    display: grid;
+    justify-items: end;
+    gap: 2px;
     width: auto;
   }
 
   .fh-time-warp-body input {
-    width: 96px;
+    width: 150px;
+    height: 28px;
+  }
+
+  .fh-time-warp-body output {
+    min-width: 0;
+    font-size: 11px;
+    color: var(--text-dim);
   }
 
   .fh-flight-stages {
-    top: calc(var(--edge-top) + 76px);
+    top: calc(var(--edge-top) + 52px);
     bottom: auto;
     left: var(--edge-left);
     width: 170px;
@@ -2228,9 +2238,28 @@ body.fh-flying .fh-hud {
   }
 
   .fh-cockpit {
-    bottom: calc(var(--dock-height) + 168px);
-    gap: 10px;
-    padding: 6px 10px;
+    top: auto;
+    right: var(--edge-right);
+    bottom: calc(var(--dock-height) + 14px);
+    left: auto;
+    display: grid;
+    grid-template-areas: 'readouts throttle' 'navball throttle';
+    align-items: end;
+    gap: 8px 4px;
+    padding: 8px;
+    transform: none;
+  }
+
+  .fh-readouts {
+    grid-area: readouts;
+  }
+
+  .fh-navball {
+    grid-area: navball;
+  }
+
+  .fh-throttle {
+    grid-area: throttle;
   }
 
   .fh-navball canvas {
@@ -2238,16 +2267,56 @@ body.fh-flying .fh-hud {
     height: 104px;
   }
 
+  .fh-readouts dl {
+    gap: 4px;
+  }
+
   .fh-readouts dd {
     font-size: 13px;
   }
 
+  .fh-throttle-slider {
+    padding: 0 12px;
+  }
+
   .fh-throttle-track {
-    height: 76px;
+    width: 24px;
+    height: 200px;
+    border-radius: 12px;
   }
 
   .fh-flight-notice {
     display: none;
+  }
+
+  body.fh-rocket .fh-touch-right {
+    display: none;
+  }
+
+  body.fh-rocket .fh-dock:not(.fh-tray-open) {
+    justify-content: flex-end;
+    border-top: 0;
+    background: none;
+    backdrop-filter: none;
+    pointer-events: none;
+  }
+
+  body.fh-rocket .fh-dock:not(.fh-tray-open) .fh-dock-select {
+    display: none;
+  }
+
+  body.fh-rocket .fh-dock .fh-tray-toggle {
+    pointer-events: auto;
+  }
+}
+
+@media (pointer: coarse) and (orientation: landscape) {
+  .fh-cockpit {
+    grid-template-areas: 'readouts navball throttle';
+  }
+
+  .fh-throttle-track {
+    height: 120px;
   }
 }
 
