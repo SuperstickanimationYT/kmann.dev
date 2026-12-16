@@ -2281,7 +2281,7 @@ body.fh-flying .fh-hud {
 
   .fh-throttle-track {
     width: 24px;
-    height: 200px;
+    height: 120px;
     border-radius: 12px;
   }
 
@@ -2314,9 +2314,59 @@ body.fh-flying .fh-hud {
   .fh-cockpit {
     grid-template-areas: 'readouts navball throttle';
   }
+}
 
-  .fh-throttle-track {
-    height: 120px;
+@media (pointer: coarse) and (orientation: portrait) {
+  .fh-cockpit {
+    grid-template-areas: '. readouts' 'navball throttle';
+    align-items: stretch;
+    gap: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    backdrop-filter: none;
+  }
+
+  .fh-cockpit > * {
+    border: 0 solid var(--edge);
+    background: rgba(3, 8, 15, 0.78);
+    backdrop-filter: blur(6px);
+  }
+
+  .fh-readouts {
+    padding: 8px 10px 4px;
+    border-width: 1px 1px 0;
+    border-radius: 10px 10px 0 0;
+  }
+
+  .fh-navball {
+    padding: 8px 4px 8px 8px;
+    border-width: 1px 0 1px 1px;
+    border-radius: 10px 0 0 10px;
+  }
+
+  .fh-throttle {
+    grid-template-columns: auto auto;
+    align-content: center;
+    align-items: center;
+    gap: 6px 2px;
+    padding: 8px 10px 8px 0;
+    border-width: 0 1px 1px 0;
+    border-radius: 0 0 10px 0;
+  }
+
+  .fh-throttle-slider {
+    grid-row: 1 / span 3;
+    padding: 0 6px;
+  }
+
+  .fh-navball canvas {
+    width: 96px;
+    height: 96px;
+  }
+
+  .fh-throttle > :not(.fh-throttle-slider) {
+    grid-column: 2;
   }
 }
 
