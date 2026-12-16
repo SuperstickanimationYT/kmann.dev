@@ -7,7 +7,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time as time_of_day, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
@@ -73,7 +73,7 @@ BLACK_LEVEL = 0.0015
 GLOW_SAMPLE_STEP = 8
 DEG = math.pi / 180
 iers.conf.auto_download = False
-UNKNOWN_TIME_OF_NIGHT = time(22)
+UNKNOWN_TIME_OF_NIGHT = time_of_day(22)
 PLANETS = ('Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune')
 CATALOGUE_DTYPE = np.dtype([('ra', '<f4'), ('dec', '<f4'), ('mag', '<i2'), ('bv', '<i2'), ('hip', '<u4')])
 
