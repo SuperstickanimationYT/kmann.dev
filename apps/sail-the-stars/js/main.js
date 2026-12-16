@@ -2635,7 +2635,6 @@ const agency = createSpaceAgency({
   lowestDistanceKm,
   setRotatingWith,
   setTray,
-  showSpeedOnDial,
   showStatus,
   spokenName,
   spotOnStage,

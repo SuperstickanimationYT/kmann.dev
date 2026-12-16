@@ -44,7 +44,7 @@ function stageCard({ parts, burnAfter }, position) {
   return card;
 }
 
-export function createFlightHud(root, { fireNextStage, toggleSas, setThrottle, stepThrottle, openTimePanel, formatDate }) {
+export function createFlightHud(root, { fireNextStage, toggleEngines, toggleSas, setThrottle, stepThrottle, openTimePanel, formatDate }) {
   const $ = (selector) => root.querySelector(selector);
   const navball = createNavball($('[data-navball]'));
   const timeWarp = { fold: $('[data-time-warp-fold]'), body: $('[data-time-warp-body]'), pause: $('[data-time-warp-pause]'), rate: $('[data-time-warp-rate]'), rateName: $('[data-time-warp-rate-name]'), date: $('[data-time-warp-date]') };
@@ -53,6 +53,7 @@ export function createFlightHud(root, { fireNextStage, toggleSas, setThrottle, s
   const throttle = { slider: $('[data-throttle-slider]'), track: $('[data-throttle-slider] .fh-throttle-track'), fill: $('[data-throttle-fill]'), name: $('[data-throttle-name]'), lamp: $('[data-engines-lamp]') };
   const sasButton = $('[data-sas]');
   sasButton.addEventListener('click', toggleSas);
+  throttle.lamp.addEventListener('click', toggleEngines);
   wireThrottle();
   const folds = recallFolds();
   let stagesShown = '';
@@ -146,6 +147,7 @@ export function createFlightHud(root, { fireNextStage, toggleSas, setThrottle, s
     if (throttle.slider.getAttribute('aria-valuenow') !== String(percent)) throttle.slider.setAttribute('aria-valuenow', String(percent));
     throttle.lamp.classList.toggle('fh-engines-lit', firing);
     throttle.lamp.classList.toggle('fh-engines-armed', enginesOn && !firing);
+    if (throttle.lamp.getAttribute('aria-pressed') !== String(enginesOn)) throttle.lamp.setAttribute('aria-pressed', String(enginesOn));
   }
 
   return {

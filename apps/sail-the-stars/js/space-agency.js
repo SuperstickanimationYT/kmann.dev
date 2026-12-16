@@ -51,7 +51,7 @@ const CAMERA_ZOOM_RANGE = [0.2, 500];
 const NEXT_ROCKET_VIEW = { chase: 'orbit', orbit: 'chase' };
 const ROCKET_VIEW_NEWS = {
   chase: 'Chase view: drag to swing the camera, the wheel zooms. Space switches the engines on or off, Enter fires the next stage, G builds a rocket. More lists every key.',
-  chaseByTouch: 'Chase view: drag to swing the camera, pinch to zoom. Tap Turn to steer the rocket with the stick.',
+  chaseByTouch: 'Chase view: drag to swing the camera, pinch to zoom. The stick steers the rocket; the bar on the right is the throttle.',
   orbit: 'Orbit view: the whole path, from above the orbit. Zoom stays fixed as the path changes; the wheel or a pinch changes it.',
 };
 const FORECAST_EVERY_MS = { burning: 200, coasting: 2000 };
@@ -93,20 +93,19 @@ const W_PER_M2_PER_W_PER_CM2 = 1e4;
 const KELVIN_AT_0_C = 273.15;
 
 export function createSpaceAgency(host) {
-  const { cheats, aboveDock, aimView, bodyNamed, clearGuides, edgeDirection, faceDirection, frameOffsetKm, fromBodyLocal, groundFor, groundUnderKm, guideScene, letGo, lowestDistanceKm, setRotatingWith, setTray, showSpeedOnDial, showStatus, spokenName, spotOnStage, toBodyLocal, GROUND_CHECK_KM, LANDER_MARK_RAISED_RADII, SELECTION_FONT, timeButton, timePanel, view } = host;
+  const { cheats, aboveDock, aimView, bodyNamed, clearGuides, edgeDirection, faceDirection, frameOffsetKm, fromBodyLocal, groundFor, groundUnderKm, guideScene, letGo, lowestDistanceKm, setRotatingWith, setTray, showStatus, spokenName, spotOnStage, toBodyLocal, GROUND_CHECK_KM, LANDER_MARK_RAISED_RADII, SELECTION_FONT, timeButton, timePanel, view } = host;
 
   const $ = (selector) => document.querySelector(selector);
   const rocketViewButton = $('[data-rocket-view]');
   const buildButton = $('[data-build]');
   const editorPanel = $('[data-editor]');
-  const rocketTurnButton = $('[data-rocket-turn]');
   const burnButton = $('[data-burn-open]');
   const burnPanel = $('[data-burn]');
   const burnPointButton = $('[data-burn-point]');
   const burnAutopilotButton = $('[data-burn-autopilot]');
   let rocketDesign = recallDesign();
   const editor = createRocketEditor(editorPanel);
-  const flightHud = createFlightHud($('[data-flight]'), { fireNextStage, toggleSas, setThrottle: setThrottleNear, stepThrottle: (steps) => rocket && stepThrottle(steps), openTimePanel: () => timeButton.click(), formatDate: host.formatSimDate });
+  const flightHud = createFlightHud($('[data-flight]'), { fireNextStage, toggleEngines, toggleSas, setThrottle: setThrottleNear, stepThrottle: (steps) => rocket && stepThrottle(steps), openTimePanel: () => timeButton.click(), formatDate: host.formatSimDate });
 
   function recallDesign() {
     try {
@@ -143,7 +142,7 @@ export function createSpaceAgency(host) {
   function setRocket(on) {
     if (rocket && rocket.view !== 'inside') backInsideRocket();
     editor.leave();
-    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], parachutes: [], hasLegs: false, hasTelescope: false, aim: null, aimLeft: Infinity, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), warnedHeat: false, trail: null, launch: null, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, place: null, path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, turning: false, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null, spin: [0, 0, 0], sas: rocket?.sas ?? true } : null;
+    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], parachutes: [], hasLegs: false, hasTelescope: false, aim: null, aimLeft: Infinity, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), warnedHeat: false, trail: null, launch: null, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, place: null, path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null, spin: [0, 0, 0], sas: rocket?.sas ?? true } : null;
     showBurnPanel(false);
     rocketViewButton.setAttribute('aria-pressed', 'false');
     document.body.classList.toggle('fh-rocket', on);
@@ -188,7 +187,7 @@ export function createSpaceAgency(host) {
   function toggleEngines() {
     if (!rocket.vehicle) return;
     rocket.enginesOn = !rocket.enginesOn;
-    showStatus(rocket.enginesOn ? `Engines on at ${Math.round(rocket.throttle * 100)}% throttle. Space shuts them off.` : 'Engines off.');
+    showStatus(rocket.enginesOn ? `Engines on at ${Math.round(rocket.throttle * 100)}% throttle. ${touchScreen.matches ? 'Tap Engines to shut them off' : 'Space shuts them off'}.` : 'Engines off.');
   }
 
   function setThrottle(throttle) {
@@ -575,15 +574,9 @@ export function createSpaceAgency(host) {
       host.solarFrame = { ...host.solarFrame, offsetKm, localKm: host.solarFrame.coRotating ? toBodyLocal(body, offsetKm) : null };
     }
     rocket.view = 'inside';
-    setRocketTurning(false);
     rocketViewButton.setAttribute('aria-pressed', 'false');
     aimView();
     clearGuides();
-  }
-
-  function setRocketTurning(on) {
-    rocket.turning = on;
-    rocketTurnButton.setAttribute('aria-pressed', String(on));
   }
 
   function showRocketView(view) {
@@ -1225,7 +1218,6 @@ export function createSpaceAgency(host) {
       return false;
     }
     flightHud.show(flightNow());
-    if (touchScreen.matches) showSpeedOnDial(rocket.throttle, { slowest: THROTTLE_RANGE[0], top: THROTTLE_RANGE[1], label: `${Math.round(rocket.throttle * 100)}% thrust` });
     return true;
   }
 
@@ -1238,9 +1230,8 @@ export function createSpaceAgency(host) {
 
   function showButtons() {
     rocketViewButton.hidden = !rocketAboard();
-    timeButton.hidden = !host.game.mode.solarSystem || flying();
+    timeButton.hidden = !host.game.mode.solarSystem || (flying() && !touchScreen.matches);
     buildButton.hidden = !rocketAboard();
-    rocketTurnButton.hidden = !rocketOutside();
     burnButton.hidden = !rocketAboard();
     if (burnButton.hidden && !burnPanel.hidden) showBurnPanel(false);
   }
@@ -1249,7 +1240,6 @@ export function createSpaceAgency(host) {
   buildButton.addEventListener('click', openEditor);
   editorPanel.querySelector('[data-editor-back]').addEventListener('click', closeEditor);
   editorPanel.querySelector('[data-editor-launch]').addEventListener('click', launchFromEditor);
-  rocketTurnButton.addEventListener('click', () => rocket && setRocketTurning(!rocket.turning));
   burnButton.addEventListener('click', toggleBurnPanel);
   $('[data-burn-close]').addEventListener('click', () => showBurnPanel(false));
   $('[data-burn-delete]').addEventListener('click', () => rocket?.plan && endPlan('Burn plan deleted.'));
@@ -1282,7 +1272,7 @@ export function createSpaceAgency(host) {
     cheatChanged,
     aboard: rocketAboard,
     outside: rocketOutside,
-    stickTurnsRocket: () => rocketOutside() && rocket.turning,
+    stickTurnsRocket: rocketAboard,
     editing: () => !editorPanel.hidden,
     setRocket,
     idle,
