@@ -504,6 +504,22 @@
   overflow-y: auto;
 }
 
+.fh-menu-step {
+  display: contents;
+}
+
+.fh-menu-step[hidden] {
+  display: none;
+}
+
+.fh-menu-step-title {
+  margin: 0;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-dim);
+}
+
 .fh-menu-title {
   margin: 0 0 clamp(12px, 4vh, 36px);
   font-size: clamp(36px, 6vw, 72px);
@@ -2380,6 +2396,7 @@ body.fh-flying .fh-hud {
 }
 
 body:not(.fh-rocket) [data-agency-only],
+body.fh-realistic [data-sandbox-only],
 body.fh-rocket [data-not-agency],
 body.fh-rocket:not(.fh-help-open) [data-help] {
   display: none !important;

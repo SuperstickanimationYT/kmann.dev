@@ -29,6 +29,10 @@ function keepCheats(on) {
   } catch {}
 }
 
+export function cheatsInForce(chosen, allowed) {
+  return Object.defineProperties({}, Object.fromEntries(CHEATS.map(({ key }) => [key, { enumerable: true, get: () => allowed() && chosen[key] }])));
+}
+
 export function createCheatsMenu({ openButton, panel, grid, on, changed }) {
   return createToggleMenu({
     openButton,

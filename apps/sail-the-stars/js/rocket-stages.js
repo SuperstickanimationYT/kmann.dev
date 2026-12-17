@@ -1,4 +1,8 @@
 export const STANDARD_GRAVITY = 9.80665;
+const MERLIN_OXIDIZER_TO_FUEL = 2.36;
+const OXYGEN_SHARE = MERLIN_OXIDIZER_TO_FUEL / (MERLIN_OXIDIZER_TO_FUEL + 1);
+const CENTAUR_OXYGEN_BOIL_OFF_PER_DAY = 0.019;
+const SECONDS_PER_DAY = 86400;
 const TOUCHING_M = 0.01;
 const POSITION_DECIMALS = 1000;
 export const SYMMETRIES = [2, 3, 4, 6, 8];
@@ -74,7 +78,7 @@ export function settled(design) {
 }
 
 export function assemble(design) {
-  const entries = design.parts.map((part, id) => ({ ...part, id, fuelKg: (PARTS[part.type].fuelKg ?? 0) * part.copies }));
+  const entries = design.parts.map((part, id) => ({ ...part, id, fuelKg: (PARTS[part.type].fuelKg ?? 0) * part.copies, strandedKg: 0 }));
   const links = entries.map((entry) => entries.filter((other) => other !== entry && touching(entry, other)).map(({ id }) => id));
   const capsule = entries.find(({ type }) => type === 'capsule');
   const root = capsule ? capsule.id : entries.reduce((top, entry) => (rectOf(entry).top > rectOf(top).top ? entry : top)).id;
@@ -116,10 +120,24 @@ function sections(vehicle) {
 
 const nozzleFree = (vehicle, engine) => !vehicle.links[engine.id].some((id) => vehicle.attached.has(id) && rests(engine, vehicle.entries[id]));
 
-export const massKg = (vehicle) => attachedEntries(vehicle).reduce((sum, entry) => sum + PARTS[entry.type].kg * entry.copies + entry.fuelKg, 0);
+export const massKg = (vehicle) => attachedEntries(vehicle).reduce((sum, entry) => sum + PARTS[entry.type].kg * entry.copies + entry.fuelKg + entry.strandedKg, 0);
+
+const fullFuelKg = (entry) => (PARTS[entry.type].fuelKg ?? 0) * entry.copies;
 
 export function refuel(vehicle) {
-  attachedEntries(vehicle).forEach((entry) => (entry.fuelKg = (PARTS[entry.type].fuelKg ?? 0) * entry.copies));
+  for (const entry of attachedEntries(vehicle)) {
+    entry.fuelKg = fullFuelKg(entry);
+    entry.strandedKg = 0;
+  }
+}
+
+export function boilOff(vehicle, seconds) {
+  for (const tank of attachedEntries(vehicle)) {
+    const boiledOxygenKg = Math.min(tank.fuelKg * OXYGEN_SHARE, (fullFuelKg(tank) * OXYGEN_SHARE * CENTAUR_OXYGEN_BOIL_OFF_PER_DAY * seconds) / SECONDS_PER_DAY);
+    if (!(boiledOxygenKg > 0)) continue;
+    tank.fuelKg -= boiledOxygenKg / OXYGEN_SHARE;
+    tank.strandedKg += boiledOxygenKg / MERLIN_OXIDIZER_TO_FUEL;
+  }
 }
 
 function engineAt(pressureShare) {

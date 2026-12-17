@@ -52,7 +52,8 @@ import { add, cross, dot, normalize, orthonormal, rotateAbout, rotateBasis, scal
 import { otherEnd, spokenHost, throughThroat, travel } from './wormholes.js';
 import { createSpaceAgency } from './space-agency.js';
 import { bodyShown, createVisibilityMenu, recallVisibility } from './visibility.js';
-import { createCheatsMenu, recallCheats } from './cheats.js';
+import { AGENCY_RULES, rulesNamed } from './agency-rules.js';
+import { cheatsInForce, createCheatsMenu, recallCheats } from './cheats.js';
 
 const EYE_FIELD_HEIGHT = 50 * DEGREES;
 const WIDEST_FIELD_HEIGHT = 90 * DEGREES;
@@ -135,7 +136,10 @@ const selectField = $('[data-select-field]');
 const longExposureField = $('[data-long-exposure-field]');
 const motionBlurToggle = $('[data-motion-blur]');
 const visibility = recallVisibility();
-const cheats = recallCheats();
+const chosenCheats = recallCheats();
+let agencyRulesName = rulesNamed(new URL(window.location.href).searchParams.get('rules'));
+const agencyRules = () => AGENCY_RULES[agencyRulesName];
+const cheats = cheatsInForce(chosenCheats, () => agencyRules().cheats);
 const pulsarSoundToggle = $('[data-pulsar-sound]');
 const pulsarSound = createPulsarSound();
 const trueSizeToggle = $('[data-true-size]');
@@ -151,6 +155,8 @@ const missionBrief = $('[data-mission-brief]');
 const spaceAgencyBrief = $('[data-space-agency-brief]');
 const menuFrame = $('[data-menu]');
 const menuResume = $('[data-menu-resume]');
+const menuModes = $('[data-menu-step="modes"]');
+const menuRules = $('[data-menu-step="rules"]');
 
 const armMap = buildArmMap();
 const galaxies = placeGalaxies(GALAXIES);
@@ -255,7 +261,8 @@ function chooseMenuScene() {
 }
 
 function parkedGame() {
-  return { game, system, solarFrame, fieldHeight, following, rotatingWith, modeLabel: menuFrame.querySelector(`[data-menu-mode="${modeSelect.value}"] strong`).textContent };
+  const modeName = menuFrame.querySelector(`[data-menu-mode="${modeSelect.value}"] strong`).textContent;
+  return { game, system, solarFrame, fieldHeight, following, rotatingWith, modeLabel: game.mode.rocket ? `${modeName}: ${agencyRules().name}` : modeName };
 }
 
 function openMenu() {
@@ -285,6 +292,7 @@ function openMenu() {
   viewChanged();
   menuResume.hidden = !menu.parked;
   if (menu.parked) menuResume.firstElementChild.textContent = `Continue ${menu.parked.modeLabel}`;
+  showMenuStep(menuModes);
   menuFrame.hidden = false;
   document.body.classList.add('fh-menu-open');
 }
@@ -317,6 +325,22 @@ function resumeFromMenu() {
   eyeStars = null;
   setField(parked.fieldHeight);
   aimView();
+}
+
+function showMenuStep(step) {
+  menuModes.hidden = step !== menuModes;
+  menuRules.hidden = step !== menuRules;
+  step.querySelector('button:not([hidden])')?.focus({ preventScroll: true });
+}
+
+function chooseFromMenu(modeName) {
+  if (MODES[modeFromName(modeName)].rocket) showMenuStep(menuRules);
+  else startFromMenu(modeName);
+}
+
+function startAgencyFromMenu(rulesName) {
+  agencyRulesName = rulesNamed(rulesName);
+  startFromMenu('spaceAgency');
 }
 
 function startFromMenu(modeName) {
@@ -700,7 +724,8 @@ function setMode(name) {
   exploreBrief.hidden = mode !== MODES.explore;
   spaceAgencyBrief.hidden = mode !== MODES.spaceAgency;
   missionBrief.hidden = mode.solarSystem;
-  clockLabel.textContent = mode.clockLabel;
+  clockLabel.textContent = mode.rocket ? `${mode.clockLabel}: ${agencyRules().name}` : mode.clockLabel;
+  document.body.classList.toggle('fh-realistic', !agencyRules().cheats);
   alignButton.hidden = !mode.cockpit;
   energyField.hidden = !mode.interstellar || (touchScreen.matches && !mode.scored);
   for (const element of interstellarOnly) element.hidden = !mode.interstellar;
@@ -712,6 +737,8 @@ function setMode(name) {
   else url.searchParams.set('seed', game.seed);
   if (mode === MODES[DEFAULT_MODE]) url.searchParams.delete('mode');
   else url.searchParams.set('mode', modeSelect.value);
+  if (mode.rocket) url.searchParams.set('rules', agencyRulesName);
+  else url.searchParams.delete('rules');
   window.history.replaceState(null, '', url);
   clearSelection();
   aim = null;
@@ -2480,7 +2507,9 @@ window.addEventListener('keydown', (event) => {
     return;
   }
   if (menu) {
-    if (event.code === 'Escape' && menu.parked) resumeFromMenu();
+    if (event.code !== 'Escape') return;
+    if (!menuRules.hidden) showMenuStep(menuModes);
+    else if (menu.parked) resumeFromMenu();
     return;
   }
   if (intro) {
@@ -2600,6 +2629,7 @@ const showPanelState = () => moreButton.setAttribute('aria-expanded', String(pan
 const panelTitle = $('[data-panel-title]');
 const helpToggle = $('[data-help-toggle]');
 const agency = createSpaceAgency({
+  agencyRules,
   cheats,
   get game() {
     return game;
@@ -2731,7 +2761,7 @@ motionBlurToggle.checked = motionBlurWanted();
 motionBlurToggle.addEventListener('change', rememberMotionBlur);
 renderer?.hideLayers(hiddenLayers());
 createVisibilityMenu({ openButton: $('[data-visibility-open]'), panel: $('[data-visibility]'), layers: $('[data-visibility-layers]'), shown: visibility, changed: visibilityChanged });
-createCheatsMenu({ openButton: $('[data-cheats-open]'), panel: $('[data-cheats]'), grid: $('[data-cheats-list]'), on: cheats, changed: cheatChanged });
+createCheatsMenu({ openButton: $('[data-cheats-open]'), panel: $('[data-cheats]'), grid: $('[data-cheats-list]'), on: chosenCheats, changed: cheatChanged });
 recallPulsarSound();
 pulsarSoundToggle.addEventListener('change', pulsarSoundChanged);
 for (const gesture of ['pointerdown', 'keydown']) addEventListener(gesture, () => pulsarSoundToggle.checked && pulsarSound.wake(), { once: true });
@@ -2745,7 +2775,9 @@ speculationToggle.addEventListener('change', () => showSpeculation(speculationTo
 longExposureToggle.addEventListener('change', () => setLongExposure(longExposureToggle.checked));
 $('[data-menu-open]').addEventListener('click', openMenu);
 menuResume.addEventListener('click', resumeFromMenu);
-menuFrame.querySelectorAll('[data-menu-mode]').forEach((button) => button.addEventListener('click', () => startFromMenu(button.dataset.menuMode)));
+menuFrame.querySelectorAll('[data-menu-mode]').forEach((button) => button.addEventListener('click', () => chooseFromMenu(button.dataset.menuMode)));
+menuFrame.querySelectorAll('[data-menu-rules]').forEach((button) => button.addEventListener('click', () => startAgencyFromMenu(button.dataset.menuRules)));
+$('[data-menu-back]').addEventListener('click', () => showMenuStep(menuModes));
 restartButton.addEventListener('click', () => newGame());
 $('[data-new-game]').addEventListener('click', () => newGame());
 new ResizeObserver(resize).observe(stage);

@@ -1,5 +1,5 @@
 {
-  "bytes": 11292430,
+  "bytes": 11297451,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -81,6 +81,7 @@
     "data/spacecraft-paths.json",
     "data/warp-optics.bin",
     "index.html",
+    "js/agency-rules.js",
     "js/air-drag.js",
     "js/atlas.js",
     "js/black-hole-view.js",

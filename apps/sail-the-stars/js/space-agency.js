@@ -10,7 +10,7 @@ import { dropAway, FARTHEST_DROPPED_KM, MOST_DROPPED, stepDropped } from './drop
 import { exhaustOf } from './rocket-exhaust.js';
 import { glowOf } from './reentry-glow.js';
 import { airAround, airVelocityKmS, densityAt, dynamicPressurePa, fallThroughAir, insideAir, seaLevelsOfPressure } from './air-drag.js';
-import { assemble, attachedEntries, burn, DEFAULT_DESIGN, designFrom, fireStage, firingEngines, lowestOf, massKg, PARTS, refuel, shapeOf, stagesAhead, stagesLeft, stageSummaries, thrustOf } from './rocket-stages.js';
+import { assemble, attachedEntries, boilOff, burn, DEFAULT_DESIGN, designFrom, fireStage, firingEngines, lowestOf, massKg, PARTS, refuel, shapeOf, stagesAhead, stagesLeft, stageSummaries, thrustOf } from './rocket-stages.js';
 import { createFlightHud } from './flight-hud.js';
 import { horizonOf } from './navball.js';
 import { createRocketEditor } from './rocket-editor.js';
@@ -93,7 +93,7 @@ const W_PER_M2_PER_W_PER_CM2 = 1e4;
 const KELVIN_AT_0_C = 273.15;
 
 export function createSpaceAgency(host) {
-  const { cheats, aboveDock, aimView, bodyNamed, clearGuides, edgeDirection, faceDirection, frameOffsetKm, fromBodyLocal, groundFor, groundUnderKm, guideScene, letGo, lowestDistanceKm, setRotatingWith, setTray, showStatus, spokenName, spotOnStage, toBodyLocal, GROUND_CHECK_KM, LANDER_MARK_RAISED_RADII, SELECTION_FONT, timeButton, timePanel, view } = host;
+  const { agencyRules, cheats, aboveDock, aimView, bodyNamed, clearGuides, edgeDirection, faceDirection, frameOffsetKm, fromBodyLocal, groundFor, groundUnderKm, guideScene, letGo, lowestDistanceKm, setRotatingWith, setTray, showStatus, spokenName, spotOnStage, toBodyLocal, GROUND_CHECK_KM, LANDER_MARK_RAISED_RADII, SELECTION_FONT, timeButton, timePanel, view } = host;
 
   const $ = (selector) => document.querySelector(selector);
   const rocketViewButton = $('[data-rocket-view]');
@@ -132,6 +132,8 @@ export function createSpaceAgency(host) {
 
   const feltWells = (wells) => (cheats.noGravity ? new Map([...wells].map(([name, well]) => [name, { ...well, gm: 0 }])) : wells);
 
+  const leftGround = () => rocket.liftedOff || !rocket.state.landedKm;
+  const rulesNews = () => (agencyRules().boilOff ? ' Realistic: no cheats, and liquid oxygen boils off once you leave the pad.' : '');
   const withoutDrag = (craft) => (cheats.noDrag ? { ...craft, endAreaM2: 0, sideAreaM2: 0, canopyDragAreaM2: 0 } : craft);
 
   let rocket = null;
@@ -142,12 +144,12 @@ export function createSpaceAgency(host) {
   function setRocket(on) {
     if (rocket && rocket.view !== 'inside') backInsideRocket();
     editor.leave();
-    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], parachutes: [], hasLegs: false, hasTelescope: false, aim: null, aimLeft: Infinity, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), warnedHeat: false, trail: null, launch: null, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, place: null, path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null, spin: [0, 0, 0], sas: rocket?.sas ?? true } : null;
+    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], parachutes: [], hasLegs: false, hasTelescope: false, aim: null, aimLeft: Infinity, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), warnedHeat: false, trail: null, launch: null, liftedOff: false, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, place: null, path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null, spin: [0, 0, 0], sas: rocket?.sas ?? true } : null;
     showBurnPanel(false);
     rocketViewButton.setAttribute('aria-pressed', 'false');
     document.body.classList.toggle('fh-rocket', on);
     clearGuides();
-    if (on) showStatus(`Space Agency: gravity is real now. ${ROCKET_VIEW_NEWS[touchScreen.matches ? 'chaseByTouch' : 'chase']}`);
+    if (on) showStatus(`Space Agency: gravity is real now. ${ROCKET_VIEW_NEWS[touchScreen.matches ? 'chaseByTouch' : 'chase']}${rulesNews()}`);
   }
 
   function idleEngines() {
@@ -204,6 +206,7 @@ export function createSpaceAgency(host) {
 
   function rebuildRocket(design) {
     rocket.vehicle = assemble(design);
+    rocket.liftedOff = false;
     rocket.chute = { state: 'packed', openedMs: 0 };
     rocket.heat = coldHeat();
     rocket.warnedHeat = false;
@@ -322,7 +325,7 @@ export function createSpaceAgency(host) {
     const up = fromBodyLocal(earth.body, [Math.cos(latitude) * Math.cos(longitude), Math.cos(latitude) * Math.sin(longitude), Math.sin(latitude)]);
     faceDirection(up, earth.body.north);
     setRotatingWith(LAUNCH_PAD.world);
-    showStatus(`Standing on ${LAUNCH_PAD.name}: gravity is real now. ${ROCKET_VIEW_NEWS[touchScreen.matches ? 'chaseByTouch' : 'chase']}`);
+    showStatus(`Standing on ${LAUNCH_PAD.name}: gravity is real now. ${ROCKET_VIEW_NEWS[touchScreen.matches ? 'chaseByTouch' : 'chase']}${rulesNews()}`);
     return rocketStart(earth, up, ms, wells);
   }
 
@@ -331,6 +334,7 @@ export function createSpaceAgency(host) {
     const up = normalize(offsetKm);
     if (seconds <= 0 || dot(rocket.push, up) <= pullKmS2(well, Math.hypot(...offsetKm))) return;
     rocket.state = { holder: well.body.name, positionKm: offsetKm, velocityKmS: add(groundVelocityKmS(well.body, offsetKm, ms), scale(rocket.push, seconds)) };
+    rocket.liftedOff = true;
     setRotatingWith(null);
   }
 
@@ -376,6 +380,7 @@ export function createSpaceAgency(host) {
     if (!fresh) watchParachute(wells.get(rocket.state.holder).body);
     rocket.stepSeconds = fresh ? 0 : (ms - rocket.ms) / 1000;
     if (rocket.firing && rocket.stepSeconds > 0 && !cheats.unlimitedFuel) burn(rocket.vehicle, rocket.stepSeconds, rocket.firing);
+    if (agencyRules().boilOff && rocket.stepSeconds > 0 && leftGround()) boilOff(rocket.vehicle, rocket.stepSeconds);
     rocket.ms = ms;
     rocket.system = host.system;
     const well = wells.get(rocket.state.holder);
