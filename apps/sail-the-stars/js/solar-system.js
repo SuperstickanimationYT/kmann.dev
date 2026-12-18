@@ -333,6 +333,10 @@ function eclipticToFrame([x, y, z]) {
   return equatorialToFrame([x, y * c - z * s, y * s + z * c]);
 }
 
+export const ECLIPTIC_NORTH = eclipticToFrame([0, 0, 1]);
+const [[neptuneAu], [neptuneEccentricity]] = PLANET_ORBITS.Neptune;
+export const NEPTUNE_FARTHEST_KM = neptuneAu * (1 + neptuneEccentricity) * KM_PER_AU;
+
 const farFutureShare = (centuries) => Math.max(0, Math.min(1, (centuries - FAR_FUTURE_STARTS) / (FAR_FUTURE_FULL - FAR_FUTURE_STARTS)));
 const mixed = (near, far, share) => near * (1 - share) + far * share;
 

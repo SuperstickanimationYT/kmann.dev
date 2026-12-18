@@ -1,6 +1,6 @@
 import { LY_PER_PC, placeNow, SUN_POSITION } from './milky-way.js';
 import { civilizedPlanet, otherSystems, SOLAR_SYSTEM, systemAround, systemNamed, systemOf } from './planetary-systems.js';
-import { arrivalNear, BODIES, KM_PER_PC } from './solar-system.js';
+import { arrivalNear, BODIES, ECLIPTIC_NORTH, KM_PER_PC, NEPTUNE_FARTHEST_KM } from './solar-system.js';
 import { craftShown, isOut, placeSpacecraft } from './spacecraft.js';
 import { LANDED, SPACECRAFT } from './spacecraft-catalogue.js';
 import { simNow } from './sim-clock.js';
@@ -41,6 +41,13 @@ const approach = (name, group, targetNow, standoff, subject) => ({
 
 export const plainStarDestination = (star) => approach(star.name, 'Stars', () => star.position, STAR_STANDOFF, { kind: 'star', star });
 
+function aboveOrbitsFrom(from, { position, north, standoff, rise }) {
+  const toward = normalize(subtract(from, position));
+  const side = Math.sign(dot(toward, north)) || 1;
+  const across = subtract(toward, scale(north, dot(toward, north)));
+  return add(position, scale(normalize(add(normalize(across), scale(north, rise * side))), standoff));
+}
+
 function hostDestination(star) {
   const system = systemNamed(star.host);
   const { star: { north, hole, pulsar, radiusKm }, planets, outermostKm } = system;
@@ -51,13 +58,7 @@ function hostDestination(star) {
     iauName: star.iauName,
     ...(pulsar && { group: 'Pulsars' }),
     ...(compact && { group: hole ? 'Black holes' : 'Pulsars', up: north, speed: (radiusKm / HOLE_CROSSING_SECONDS / KM_PER_PC) * LY_PER_PC }),
-    arrival: (from) => {
-      const { position } = system;
-      const toward = normalize(subtract(from, position));
-      const side = Math.sign(dot(toward, north)) || 1;
-      const across = subtract(toward, scale(north, dot(toward, north)));
-      return add(position, scale(normalize(add(normalize(across), scale(north, rise * side))), standoff));
-    },
+    arrival: (from) => aboveOrbitsFrom(from, { position: system.position, north, standoff, rise }),
   });
 }
 
@@ -70,7 +71,9 @@ const nearestCivilizationDestination = (nearest) => ({ name: 'Nearest civilizati
 
 export const starDestination = (star) => hostDestination(systemAround(star).catalogueStar);
 
-export const SUN_DESTINATION = plainStarDestination({ name: 'Sun', position: SUN_POSITION, sun: true });
+export const SUN_DESTINATION = Object.assign(plainStarDestination({ name: 'Sun', position: SUN_POSITION, sun: true }), {
+  arrival: (from) => aboveOrbitsFrom(from, { position: SUN_POSITION, north: ECLIPTIC_NORTH, standoff: (SYSTEM_VIEW_ORBITS * NEPTUNE_FARTHEST_KM) / KM_PER_PC, rise: SYSTEM_VIEW_RISE }),
+});
 
 const DWARF_GROUPS = { agreed: 'Dwarf planets', likely: 'Likely dwarf planets' };
 
