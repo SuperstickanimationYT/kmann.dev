@@ -27,6 +27,17 @@ export const PLANE_PATTERNS = [
   { name: 'Replicator', rule: HIGHLIFE, rle: '2b3o$bo2bo$o3bo$o2bo$3o!' },
 ].map(({ name, rule, rle }) => ({ name, rule, ...parseRle(rle), opaque: false }));
 
+function rleState(char) {
+  if (char === 'b' || char === '.') return 0;
+  if (char >= 'A' && char <= 'X') return char.charCodeAt(0) - 64;
+  return 1;
+}
+
+function rleChar(value, manyStates) {
+  if (!manyStates) return value ? 'o' : 'b';
+  return value ? String.fromCharCode(64 + value) : '.';
+}
+
 export function parseRle(text) {
   const rows = [[]];
   let count = '';
@@ -41,7 +52,7 @@ export function parseRle(text) {
     if (char === '$') {
       for (let i = 0; i < times; i += 1) rows.push([]);
     } else {
-      rows.at(-1).push(...Array(times).fill(char === 'b' || char === '.' ? 0 : 1));
+      rows.at(-1).push(...Array(times).fill(rleState(char)));
     }
   }
   const width = Math.max(...rows.map((row) => row.length));
@@ -51,6 +62,7 @@ export function parseRle(text) {
 }
 
 export function toRle({ width, height, cells }) {
+  const manyStates = cells.some((value) => value > 1);
   const lines = [];
   for (let y = 0; y < height; y += 1) {
     let line = '';
@@ -59,7 +71,7 @@ export function toRle({ width, height, cells }) {
       const value = cells[y * width + x];
       let run = 1;
       while (x + run < width && cells[y * width + x + run] === value) run += 1;
-      if (value || x + run < width) line += `${run > 1 ? run : ''}${value ? 'o' : 'b'}`;
+      if (value || x + run < width) line += `${run > 1 ? run : ''}${rleChar(value, manyStates)}`;
       x += run;
     }
     lines.push(line);
@@ -70,7 +82,7 @@ export function toRle({ width, height, cells }) {
 
 export function parseClipboardText(text) {
   const body = text.split('\n').filter((line) => !line.startsWith('#') && !/^\s*x\s*=/.test(line)).join('');
-  if (/^[\dbo$!]+$/.test(body) && body.includes('o')) {
+  if (/^[\dbo.A-X$!]+$/.test(body) && /[oA-X]/.test(body)) {
     const pattern = parseRle(body);
     if (pattern.cells.some(Boolean)) return pattern;
   }

@@ -305,6 +305,184 @@
   color: var(--text);
 }
 
+.ca-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ca-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ca-swatch {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: var(--swatch);
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 0 0 3px #000, 0 0 2px #000;
+}
+
+.ca-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ca-line {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: rgba(4, 11, 20, 0.5);
+  font-size: 13px;
+}
+
+.ca-line-row,
+.ca-condition,
+.ca-seed {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ca-condition {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  padding-top: 6px;
+  border-top: 1px dashed var(--edge);
+}
+
+.ca-condition select {
+  grid-column: 2;
+}
+
+.ca-condition input {
+  grid-column: 2;
+}
+
+.ca-condition .ca-icon {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.ca-line-number {
+  min-width: 18px;
+  font-weight: 700;
+  color: var(--text-dim);
+}
+
+.ca-inline {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-strong);
+}
+
+.ca-line-row .ca-inline:first-of-type {
+  justify-content: flex-start;
+}
+
+.ca-inline span,
+.ca-condition > span,
+.ca-seed > span {
+  white-space: nowrap;
+  color: var(--text-dim);
+}
+
+.ca-line select,
+.ca-line input[type="text"] {
+  min-width: 0;
+  padding: 5px 7px;
+  font-size: 13px;
+}
+
+.ca-inline select {
+  width: auto;
+  max-width: 100%;
+}
+
+.ca-panel .ca-icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  line-height: 1;
+}
+
+.ca-panel .ca-link {
+  flex: none;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  color: var(--link);
+}
+
+.ca-panel .ca-link:hover {
+  background: none;
+  text-decoration: underline;
+}
+
+.ca-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ca-otherwise {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ca-seed input {
+  flex: 1;
+}
+
+.ca-paint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--edge);
+  border-left: 6px solid var(--swatch, var(--edge));
+  border-radius: 8px;
+  background: rgba(4, 11, 20, 0.85);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.ca-paint[hidden] {
+  display: none;
+}
+
+.ca-paint select {
+  padding: 5px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text-strong);
+  font: inherit;
+}
+
 @media (max-width: 820px) {
   .ca-readout {
     top: 8px;
