@@ -1,7 +1,7 @@
 {
   "name": "Cellular Automata",
   "short_name": "Cellular Automata",
-  "description": "Run 1D rules like Rule 110 and 2D B/S rules like Conway's Life on an endless or finite board, and start them inside an ether background found by search.",
+  "description": "Run 1D rules like Rule 110 and 2D B/S rules like Conway's Life, or write your own rules with up to 16 states and wider neighbourhoods, on an endless or finite board.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

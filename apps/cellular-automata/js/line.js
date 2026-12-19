@@ -1,13 +1,14 @@
-import { lineWindowTable, mod, stepLineCycle } from './background.js';
+import {
+  OFF_BOARD, lineWindowTable, mod, stepLineCycle, stepWindows,
+} from './background.js';
 
-const OFF_BOARD = 2;
 const HISTORY_CELL_BUDGET = 24_000_000;
 
 export class LineWorld {
-  constructor({ table, board, background }) {
-    this.table = table;
+  constructor({ rule, board, background }) {
+    this.rule = rule;
     this.board = board;
-    this.window = lineWindowTable(background);
+    this.window = lineWindowTable(background, rule.states);
     this.rows = [];
     this.firstGeneration = 0;
     this.storedCells = 0;
@@ -54,44 +55,29 @@ export class LineWorld {
 
   step() {
     const row = this.latest;
-    const background = stepLineCycle(row.background, this.table);
+    const background = stepLineCycle(row.background, this.rule);
     this.push(this.board ? this.stepBoard(row, background) : this.stepEndless(row, background));
   }
 
   stepBoard(row, background) {
     const { width, wrap } = this.board;
+    const { radius } = this.rule;
     const cells = row.cells;
-    const next = new Uint8Array(width);
-    const edge = (x) => (wrap ? cells[mod(x, width)] : 0);
-    for (let x = 0; x < width; x += 1) {
-      const left = x > 0 ? cells[x - 1] : edge(-1);
-      const right = x < width - 1 ? cells[x + 1] : edge(width);
-      next[x] = this.table[(left << 2) | (cells[x] << 1) | right];
+    const padded = new Uint8Array(width + 2 * radius);
+    for (let i = 0; i < padded.length; i += 1) {
+      const x = i - radius;
+      if (x >= 0 && x < width) padded[i] = cells[x];
+      else if (wrap) padded[i] = cells[mod(x, width)];
     }
-    return { lo: 0, cells: next, background };
+    return { lo: 0, cells: stepWindows(padded, this.rule, width), background };
   }
 
   stepEndless(row, background) {
+    const { radius } = this.rule;
     const size = row.cells.length;
-    const padded = new Uint8Array(size + 4);
-    for (let i = 0; i < padded.length; i += 1) padded[i] = this.valueAt(row, row.lo - 2 + i);
-    const next = new Uint8Array(size + 2);
-    for (let i = 0; i < next.length; i += 1) {
-      next[i] = this.table[(padded[i] << 2) | (padded[i + 1] << 1) | padded[i + 2]];
-    }
-    return trimToBackground({ lo: row.lo - 1, cells: next, background });
-  }
-
-  toggle(x) {
-    const row = this.latest;
-    if (this.board) {
-      if (x < 0 || x >= this.board.width) return;
-    } else if (x < row.lo || x >= row.lo + row.cells.length) {
-      widenTo(row, x, this);
-    }
-    row.cells[x - row.lo] ^= 1;
-    if (!this.board) Object.assign(row, trimToBackground(row));
-    row.ether = this.etherMask(row);
+    const padded = new Uint8Array(size + 4 * radius);
+    for (let i = 0; i < padded.length; i += 1) padded[i] = this.valueAt(row, row.lo - 2 * radius + i);
+    return trimToBackground({ lo: row.lo - radius, cells: stepWindows(padded, this.rule, size + 2 * radius), background });
   }
 
   fill(from, to, chooseValue) {
@@ -109,7 +95,7 @@ export class LineWorld {
 
   readRegion({ left, right }) {
     const row = this.latest;
-    const cells = Uint8Array.from({ length: right - left }, (_, i) => this.valueAt(row, left + i) & 1);
+    const cells = Uint8Array.from({ length: right - left }, (_, i) => onBoard(this.valueAt(row, left + i)));
     return { width: right - left, height: 1, cells };
   }
 
@@ -132,11 +118,11 @@ export class LineWorld {
   }
 
   etherMask(row) {
-    const { span, table } = this.window;
+    const { span, base, keys } = this.window;
     const size = row.cells.length;
     const mask = new Uint8Array(size);
     const start = row.lo - span + 1;
-    const keyMask = (1 << span) - 1;
+    const leading = base ** (span - 1);
     let key = 0;
     let offBoard = 0;
     let markedUntil = 0;
@@ -144,10 +130,11 @@ export class LineWorld {
     for (let k = 0; k < size + 2 * (span - 1); k += 1) {
       const value = this.valueAt(row, start + k);
       values.push(value);
-      key = ((key << 1) | (value & 1)) & keyMask;
+      if (k >= span) key -= onBoard(values[k - span]) * leading;
+      key = key * base + onBoard(value);
       if (value === OFF_BOARD) offBoard += 1;
       if (k >= span && values[k - span] === OFF_BOARD) offBoard -= 1;
-      if (k < span - 1 || offBoard || !table[key]) continue;
+      if (k < span - 1 || offBoard || !keys.has(key)) continue;
       const first = Math.max(k - span + 1, markedUntil);
       for (let j = first; j <= k; j += 1) {
         const index = j - (span - 1);
@@ -158,6 +145,8 @@ export class LineWorld {
     return mask;
   }
 }
+
+const onBoard = (value) => (value === OFF_BOARD ? 0 : value);
 
 function widenTo(row, x, world) {
   const lo = Math.min(row.lo, x);

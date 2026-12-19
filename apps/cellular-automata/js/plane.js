@@ -1,8 +1,8 @@
-import { mod, planeWindowTable, stepPlaneTile } from './background.js';
+import {
+  OFF_BOARD, mod, planeWindowTable, stepPlaneTile,
+} from './background.js';
 
-export const OFF_BOARD = 2;
 const CHUNK = 32;
-const PADDED = CHUNK + 2;
 const KEY_OFFSET = 2 ** 20;
 const KEY_SPAN = 2 ** 21;
 
@@ -11,19 +11,21 @@ const chunkX = (key) => Math.floor(key / KEY_SPAN) - KEY_OFFSET;
 const chunkY = (key) => (key % KEY_SPAN) - KEY_OFFSET;
 
 export class PlaneWorld {
-  constructor({ table, board, background }) {
-    this.table = table;
+  constructor({ rule, board, background }) {
+    this.rule = rule;
     this.board = board;
+    this.margin = rule.reach;
     this.tile = { width: background.width, height: background.height, cells: background.phases[0] };
-    this.window = planeWindowTable(background);
+    this.window = planeWindowTable(background, rule.states);
     this.generation = 0;
-    this.padded = new Uint8Array(PADDED * PADDED);
+    this.paddedSide = CHUNK + 2 * this.margin;
+    this.padded = new Uint8Array(this.paddedSide ** 2);
     if (board) {
       this.cells = new Uint8Array(board.width * board.height);
       for (let y = 0; y < board.height; y += 1) {
         for (let x = 0; x < board.width; x += 1) this.cells[y * board.width + x] = this.backgroundAt(x, y);
       }
-      this.boardPadded = new Uint8Array((board.width + 2) * (board.height + 2));
+      this.boardPadded = new Uint8Array((board.width + 2 * this.margin) * (board.height + 2 * this.margin));
     } else {
       this.chunks = new Map();
     }
@@ -77,7 +79,7 @@ export class PlaneWorld {
   }
 
   step() {
-    const nextCells = stepPlaneTile(this.tile.cells, this.tile.width, this.tile.height, this.table);
+    const nextCells = stepPlaneTile(this.tile.cells, this.tile.width, this.tile.height, this.rule);
     const nextTile = { ...this.tile, cells: nextCells };
     if (this.board) this.stepBoard();
     else this.stepEndless(nextTile);
@@ -88,14 +90,15 @@ export class PlaneWorld {
 
   stepBoard() {
     const { width, height, wrap } = this.board;
+    const { margin } = this;
     const cells = this.cells;
     const padded = this.boardPadded;
-    const stride = width + 2;
-    for (let py = 0; py < height + 2; py += 1) {
-      const y = py - 1;
+    const stride = width + 2 * margin;
+    for (let py = 0; py < height + 2 * margin; py += 1) {
+      const y = py - margin;
       const inside = y >= 0 && y < height;
-      for (let px = 0; px < width + 2; px += 1) {
-        const x = px - 1;
+      for (let px = 0; px < stride; px += 1) {
+        const x = px - margin;
         if (inside && x >= 0 && x < width) padded[py * stride + px] = cells[y * width + x];
         else padded[py * stride + px] = wrap ? cells[mod(y, height) * width + mod(x, width)] : 0;
       }
@@ -106,14 +109,38 @@ export class PlaneWorld {
   }
 
   nextFromPadded(padded, stride, width, height, out) {
-    const table = this.table;
+    if (this.rule.mooreOne) this.nextFromPaddedMoore(padded, stride, width, height, out);
+    else this.nextFromPaddedAnyShape(padded, stride, width, height, out);
+  }
+
+  nextFromPaddedMoore(padded, stride, width, height, out) {
+    const { rule } = this;
+    const { weights, selfWeight } = rule;
+    const twoStates = rule.states === 2;
     for (let y = 0; y < height; y += 1) {
       let i = (y + 1) * stride + 1;
       for (let x = 0; x < width; x += 1, i += 1) {
-        const count = padded[i - stride - 1] + padded[i - stride] + padded[i - stride + 1]
-          + padded[i - 1] + padded[i + 1]
-          + padded[i + stride - 1] + padded[i + stride] + padded[i + stride + 1];
-        out[y * width + x] = table[padded[i] * 9 + count];
+        const a = padded[i - stride - 1]; const b = padded[i - stride]; const c = padded[i - stride + 1];
+        const d = padded[i - 1]; const e = padded[i + 1];
+        const f = padded[i + stride - 1]; const g = padded[i + stride]; const h = padded[i + stride + 1];
+        const key = twoStates
+          ? padded[i] * 9 + a + b + c + d + e + f + g + h
+          : padded[i] * selfWeight + weights[a] + weights[b] + weights[c] + weights[d] + weights[e] + weights[f] + weights[g] + weights[h];
+        out[y * width + x] = rule.next(key);
+      }
+    }
+  }
+
+  nextFromPaddedAnyShape(padded, stride, width, height, out) {
+    const { rule, margin } = this;
+    const { weights, selfWeight } = rule;
+    const deltas = rule.deltasFor(stride);
+    for (let y = 0; y < height; y += 1) {
+      let i = (y + margin) * stride + margin;
+      for (let x = 0; x < width; x += 1, i += 1) {
+        let key = padded[i] * selfWeight;
+        for (let d = 0; d < deltas.length; d += 1) key += weights[padded[i + deltas[d]]];
+        out[y * width + x] = rule.next(key);
       }
     }
   }
@@ -141,7 +168,7 @@ export class PlaneWorld {
       }
       this.fillPadded(sources);
       const next = new Uint8Array(CHUNK * CHUNK);
-      this.nextFromPadded(this.padded, PADDED, CHUNK, CHUNK, next);
+      this.nextFromPadded(this.padded, this.paddedSide, CHUNK, CHUNK, next);
       const background = this.backgroundChunk(cx, cy, nextTile, nextBackgrounds);
       if (!sameCells(next, background)) nextChunks.set(key, next);
     }
@@ -149,15 +176,15 @@ export class PlaneWorld {
   }
 
   fillPadded(sources) {
-    const padded = this.padded;
-    for (let py = 0; py < PADDED; py += 1) {
-      const sy = py - 1;
+    const { padded, margin, paddedSide: side } = this;
+    for (let py = 0; py < side; py += 1) {
+      const sy = py - margin;
       const oy = sy < 0 ? -1 : sy >= CHUNK ? 1 : 0;
       const row = (sy - oy * CHUNK) * CHUNK;
-      for (let px = 0; px < PADDED; px += 1) {
-        const sx = px - 1;
+      for (let px = 0; px < side; px += 1) {
+        const sx = px - margin;
         const ox = sx < 0 ? -1 : sx >= CHUNK ? 1 : 0;
-        padded[py * PADDED + px] = sources[(oy + 1) * 3 + ox + 1][row + sx - ox * CHUNK];
+        padded[py * side + px] = sources[(oy + 1) * 3 + ox + 1][row + sx - ox * CHUNK];
       }
     }
   }
@@ -167,7 +194,7 @@ export class PlaneWorld {
     const height = bottom - top;
     const cells = new Uint8Array(width * height);
     for (let y = 0; y < height; y += 1) {
-      for (let x = 0; x < width; x += 1) cells[y * width + x] = this.get(left + x, top + y) & 1;
+      for (let x = 0; x < width; x += 1) cells[y * width + x] = onBoard(this.get(left + x, top + y));
     }
     return { width, height, cells };
   }
@@ -257,7 +284,7 @@ export class PlaneWorld {
   }
 
   etherMask(values, columns, rows, mask) {
-    const { across, down, table } = this.window;
+    const { across, down, base, keys } = this.window;
     mask.fill(0);
     for (let y = 0; y + down <= rows; y += 1) {
       for (let x = 0; x + across <= columns; x += 1) {
@@ -271,15 +298,17 @@ export class PlaneWorld {
               valid = false;
               break;
             }
-            key = (key << 1) | value;
+            key = key * base + value;
           }
         }
-        if (!valid || !table[key]) continue;
+        if (!valid || !keys.has(key)) continue;
         for (let dy = 0; dy < down; dy += 1) mask.fill(1, (y + dy) * columns + x, (y + dy) * columns + x + across);
       }
     }
   }
 }
+
+const onBoard = (value) => (value === OFF_BOARD ? 0 : value);
 
 function sameCells(a, b) {
   for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;

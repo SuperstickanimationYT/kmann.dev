@@ -1,11 +1,15 @@
-import { emptyLineBackground, emptyPlaneBackground } from './background.js';
+import { emptyBackground } from './background.js';
+import { classicLineRule, classicPlaneRule, compileCustom } from './engine.js';
 import { LineWorld } from './line.js';
 import {
   LINE_PATTERNS, PLANE_PATTERNS, flip, parseClipboardText, rotate, toRle,
 } from './patterns.js';
 import { PlaneWorld } from './plane.js';
+import { stateColour } from './palette.js';
+import { RuleEditor } from './rule-editor.js';
 import {
-  LINE_PRESETS, PLANE_PRESETS, formatPlaneRule, lineRuleTable, parseLineRule, parsePlaneRule, planeRuleTable,
+  LINE_CUSTOM_PRESETS, LINE_PRESETS, PLANE_CUSTOM_PRESETS, PLANE_PRESETS, formatPlaneRule, lineRuleAsLines,
+  lineRuleTable, parseLineRule, parsePlaneRule, planeRuleAsLines, planeRuleTable,
 } from './rules.js';
 import { View } from './view.js';
 
@@ -28,7 +32,15 @@ const pasteBar = document.querySelector('[data-paste-bar]');
 const pasteButton = document.querySelector('[data-paste]');
 const patternSelect = document.querySelector('[data-pattern]');
 const patternHint = document.querySelector('[data-pattern-hint]');
+const paintField = document.querySelector('[data-paint-field]');
+const paintSelect = document.querySelector('[data-paint]');
 const field = (name) => form.elements[name];
+const copyOf = (definition) => structuredClone(definition);
+const customDefinitions = { 1: copyOf(LINE_CUSTOM_PRESETS[0].definition), 2: copyOf(PLANE_CUSTOM_PRESETS[0].definition) };
+const editor = new RuleEditor(document.querySelector('[data-rule-editor]'), {
+  onChange: () => ruleChanged(),
+  onCopyClassic: copyClassicRule,
+});
 
 const view = new View(document.querySelector('[data-board]'), {
   onDraw: drawCell,
@@ -56,16 +68,43 @@ let paintValue = 1;
 let lastPainted = null;
 let clipboard = null;
 let lastCopiedText = '';
+let compiled = null;
 
 const dimensions = () => Number(form.elements.dimensions.value);
+const ruleKind = () => form.elements.kind.value;
 
-function currentRule() {
+function remembered(key, build) {
+  if (compiled?.key !== key) compiled = { key, ...build() };
+  return compiled;
+}
+
+function classicRule() {
   if (dimensions() === 1) {
-    const rule = parseLineRule(field('lineRule').value);
-    return rule === null ? null : { key: `1:${rule}`, label: `Rule ${rule}`, number: rule, table: lineRuleTable(rule) };
+    const number = parseLineRule(field('lineRule').value);
+    if (number === null) return null;
+    const table = lineRuleTable(number);
+    return remembered(`1:${number}`, () => ({ label: `Rule ${number}`, number, table, engine: classicLineRule(table) }));
   }
   const rule = parsePlaneRule(field('planeRule').value);
-  return rule && { key: `2:${formatPlaneRule(rule)}`, label: formatPlaneRule(rule), table: planeRuleTable(rule) };
+  if (!rule) return null;
+  const table = planeRuleTable(rule);
+  return remembered(`2:${formatPlaneRule(rule)}`, () => ({ label: formatPlaneRule(rule), table, engine: classicPlaneRule(table) }));
+}
+
+function customAttempt() {
+  const definition = customDefinitions[dimensions()];
+  return remembered(`${dimensions()}:custom:${JSON.stringify(definition)}`, () => {
+    const { rule, coverage, problems, invalid } = compileCustom(definition, dimensions());
+    return {
+      label: `Custom, ${definition.states} states`, custom: true, engine: rule, coverage, problems, invalid,
+    };
+  });
+}
+
+function currentRule() {
+  if (ruleKind() === 'classic') return classicRule();
+  const attempt = customAttempt();
+  return attempt.problems ? null : attempt;
 }
 
 function showFor(attribute, value) {
@@ -76,13 +115,20 @@ function showFor(attribute, value) {
 
 function syncVisibility() {
   showFor('dimensions', String(dimensions()));
+  showFor('kind', ruleKind());
   showFor('size', form.elements.size.value);
   showFor('start', field('start').value);
 }
 
+function customPresets() {
+  return dimensions() === 1 ? LINE_CUSTOM_PRESETS : PLANE_CUSTOM_PRESETS;
+}
+
 function fillPresets() {
-  const list = dimensions() === 1 ? LINE_PRESETS : PLANE_PRESETS;
-  presets.replaceChildren(new Option('Pick a preset…', ''), ...list.map(({ rule, name }) => new Option(dimensions() === 1 ? name : `${name} (${rule})`, rule)));
+  const options = ruleKind() === 'custom'
+    ? customPresets().map(({ name }, index) => new Option(name, String(index)))
+    : (dimensions() === 1 ? LINE_PRESETS : PLANE_PRESETS).map(({ rule, name }) => new Option(dimensions() === 1 ? name : `${name} (${rule})`, rule));
+  presets.replaceChildren(new Option('Pick a preset…', ''), ...options);
 }
 
 function speed() {
@@ -94,7 +140,7 @@ function ethersFor(rule) {
 }
 
 function requestEthers(rule) {
-  if (etherCache.has(rule.key) || searching.has(rule.key)) return;
+  if (rule.custom || etherCache.has(rule.key) || searching.has(rule.key)) return;
   searching.add(rule.key);
   worker.postMessage({ key: rule.key, dimensions: dimensions(), table: rule.table });
 }
@@ -131,8 +177,9 @@ function fillEthers() {
   const rule = currentRule();
   const previous = etherSelect.value;
   const options = [new Option('Empty (all cells off)', '0')];
-  const ethers = rule && ethersFor(rule);
-  if (rule && !ethers) {
+  const searchable = rule && !rule.custom;
+  const ethers = searchable ? ethersFor(rule) : null;
+  if (searchable && !ethers) {
     const searching = new Option('Searching for ethers…', '');
     searching.disabled = true;
     options.push(searching);
@@ -154,6 +201,10 @@ function describeEther() {
   etherHint.classList.remove('ca-warn');
   if (!ether) {
     const rule = currentRule();
+    if (rule?.custom) {
+      etherHint.textContent = describeEmptyBoard(rule);
+      return;
+    }
     const ethers = rule && ethersFor(rule);
     etherHint.textContent = !ethers ? 'Looking for repeating backgrounds this rule can hold…'
       : ethers.length ? `Found ${ethers.length} other background${ethers.length > 1 ? 's' : ''} that repeat forever under this rule.`
@@ -183,6 +234,13 @@ function describeEther() {
   etherHint.textContent = text;
 }
 
+function describeEmptyBoard(rule) {
+  const { phases } = emptyBackground(rule.engine);
+  const cycle = phases.map(([state]) => state).join(' → ');
+  const note = 'The ether search only runs for classic rules.';
+  return phases.length > 1 ? `${note} Under this rule an empty board flashes ${cycle} and round again.` : `${note} Custom rules start from an empty board of state 0.`;
+}
+
 function boardSize() {
   const limits = LIMITS[dimensions()];
   const clampTo = (value, max) => Math.max(4, Math.min(max, Math.round(Number(value) || 4)));
@@ -192,7 +250,7 @@ function boardSize() {
 function backgroundFor(rule) {
   const ether = chosenEther();
   if (ether) return { width: ether.width, height: ether.height, phases: ether.phases };
-  return dimensions() === 1 ? emptyLineBackground(rule.table) : emptyPlaneBackground(rule.table);
+  return emptyBackground(rule.engine);
 }
 
 function restart() {
@@ -200,7 +258,7 @@ function restart() {
   if (!rule) return;
   const size = boardSize();
   const board = form.elements.size.value === 'board' ? { ...size, wrap: field('edges').value === 'wrap' } : null;
-  const settings = { table: rule.table, board, background: backgroundFor(rule) };
+  const settings = { rule: rule.engine, board, background: backgroundFor(rule) };
   world = dimensions() === 1 ? new LineWorld(settings) : new PlaneWorld(settings);
   view.selection = null;
   view.pasting = null;
@@ -216,16 +274,17 @@ function seed(board) {
   const start = field('start').value;
   const density = Number(field('density').value);
   const patch = Math.max(1, Math.round(Number(field('patch').value) || 1));
-  const random = () => (Math.random() < density ? 1 : 0);
+  const live = world.rule.states - 1;
+  const random = () => (Math.random() < density ? 1 + Math.floor(Math.random() * live) : 0);
   if (dimensions() === 1) {
     const middle = board ? Math.floor(board.width / 2) : 0;
-    if (start === 'cell') world.toggle(middle);
+    if (start === 'cell') world.fill(middle, middle + 1, () => (world.valueAt(world.latest, middle) ? 0 : 1));
     if (start === 'patch') world.fill(middle - Math.floor(patch / 2), middle + Math.ceil(patch / 2), random);
     return;
   }
   const middleX = board ? Math.floor(board.width / 2) : 0;
   const middleY = board ? Math.floor(board.height / 2) : 0;
-  if (start === 'cell') world.set(middleX, middleY, 1 - world.get(middleX, middleY));
+  if (start === 'cell') world.set(middleX, middleY, world.get(middleX, middleY) ? 0 : 1);
   if (start === 'patch') {
     const from = (middle) => middle - Math.floor(patch / 2);
     for (let y = from(middleY); y < from(middleY) + patch; y += 1) {
@@ -240,14 +299,11 @@ function drawCell(x, y, first) {
   const cellY = dimensions() === 1 ? 0 : y;
   if (!first && lastPainted && lastPainted.x === x && lastPainted.y === cellY) return;
   lastPainted = { x, y: cellY };
-  if (dimensions() === 1) {
-    const row = world.latest;
-    if (first) paintValue = 1 - (world.valueAt(row, x) & 1);
-    world.fill(x, x + 1, () => paintValue);
-  } else {
-    if (first) paintValue = 1 - (world.get(x, y) & 1);
-    world.set(x, y, paintValue);
-  }
+  const paint = paintState();
+  const current = dimensions() === 1 ? world.valueAt(world.latest, x) : world.get(x, y);
+  if (first) paintValue = current === paint ? 0 : paint;
+  if (dimensions() === 1) world.fill(x, x + 1, () => paintValue);
+  else world.set(x, y, paintValue);
   needsRender = true;
   updateReadout(true);
 }
@@ -308,7 +364,57 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+function paintState() {
+  return paintField.hidden ? 1 : Number(paintSelect.value);
+}
+
+function fillPaint(rule) {
+  const states = rule?.engine.states ?? 2;
+  const previous = paintSelect.value;
+  paintSelect.replaceChildren(...Array.from({ length: states - 1 }, (_, index) => new Option(`State ${index + 1}`, String(index + 1))));
+  paintSelect.value = Number(previous) >= 1 && Number(previous) < states ? previous : '1';
+  paintField.hidden = states <= 2;
+  showPaintColour();
+}
+
+function showPaintColour() {
+  paintField.style.setProperty('--swatch', stateColour(Number(paintSelect.value)));
+}
+
+paintSelect.addEventListener('change', showPaintColour);
+
+function reportCoverage(attempt) {
+  if (attempt.problems) {
+    editor.showReport(attempt.problems.join(' '), true, attempt.invalid);
+    return;
+  }
+  const { total, exact, covered, share, unused } = attempt.coverage();
+  const lines = customDefinitions[dimensions()].lines.length;
+  const sees = `Each cell sees ${editor.neighbours()} neighbours, which makes ${total.toLocaleString()} cases.`;
+  let text;
+  if (!lines) text = `${sees} With no lines, Every other case decides all of them.`;
+  else if (exact) text = `${sees} Your lines decide ${covered.toLocaleString()} and Every other case decides the other ${(total - covered).toLocaleString()}.`;
+  else text = `${sees} That's too many to check one by one, but a sample says your lines decide about ${percent(share)} and Every other case the rest.`;
+  if (unused.length) {
+    const names = unused.map((index) => index + 1).join(', ');
+    text += ` Line${unused.length > 1 ? 's' : ''} ${names} never ${unused.length > 1 ? 'get' : 'gets'} a turn: earlier lines take all ${unused.length > 1 ? 'their' : 'its'} cases, or no case fits.`;
+  }
+  editor.showReport(text, unused.length > 0);
+}
+
+function percent(share) {
+  if (share > 0 && share < 0.01) return 'under 1%';
+  return `${Math.round(share * 100)}%`;
+}
+
 function validateRule() {
+  if (ruleKind() === 'custom') {
+    const attempt = customAttempt();
+    ruleHint.textContent = '';
+    ruleHint.classList.remove('ca-warn');
+    reportCoverage(attempt);
+    return attempt.problems ? null : attempt;
+  }
   const rule = currentRule();
   const input = field(dimensions() === 1 ? 'lineRule' : 'planeRule');
   input.setAttribute('aria-invalid', String(!rule));
@@ -322,6 +428,7 @@ function validateRule() {
 function ruleChanged() {
   const rule = validateRule();
   if (!rule) return;
+  fillPaint(rule);
   etherSelect.value = '0';
   requestEthers(rule);
   fillEthers();
@@ -334,15 +441,36 @@ function dimensionsChanged() {
   if (defaults.height) field('height').value = defaults.height;
   field('patch').value = defaults.patch;
   clipboard = null;
+  editor.load(customDefinitions[dimensions()], dimensions());
   syncVisibility();
   fillPresets();
   fillPatterns();
   ruleChanged();
 }
 
+function kindChanged() {
+  syncVisibility();
+  fillPresets();
+  ruleChanged();
+  describePattern();
+}
+
+function copyClassicRule() {
+  const rule = classicRule();
+  if (!rule) return;
+  customDefinitions[dimensions()] = dimensions() === 1 ? lineRuleAsLines(rule.number) : planeRuleAsLines(parsePlaneRule(rule.label));
+  editor.load(customDefinitions[dimensions()], dimensions());
+  ruleChanged();
+  describePattern();
+}
+
+const insideEditor = (event) => Boolean(event.target.closest('[data-rule-editor]'));
+
 form.addEventListener('change', (event) => {
+  if (insideEditor(event)) return;
   const name = event.target.name;
   if (name === 'dimensions') dimensionsChanged();
+  else if (name === 'kind') kindChanged();
   else if (name === 'lineRule' || name === 'planeRule') {
     ruleChanged();
     describePattern();
@@ -360,6 +488,7 @@ form.addEventListener('change', (event) => {
 });
 
 form.addEventListener('input', (event) => {
+  if (insideEditor(event)) return;
   if (event.target.name === 'speed') {
     document.querySelector('[data-speed]').textContent = `${speed()} gen/s`;
     if (world) updateReadout(true);
@@ -375,7 +504,12 @@ form.addEventListener('submit', (event) => {
 
 presets.addEventListener('change', () => {
   if (!presets.value) return;
-  field(dimensions() === 1 ? 'lineRule' : 'planeRule').value = presets.value;
+  if (ruleKind() === 'custom') {
+    customDefinitions[dimensions()] = copyOf(customPresets()[Number(presets.value)].definition);
+    editor.load(customDefinitions[dimensions()], dimensions());
+  } else {
+    field(dimensions() === 1 ? 'lineRule' : 'planeRule').value = presets.value;
+  }
   presets.value = '';
   ruleChanged();
   describePattern();
@@ -485,7 +619,7 @@ function matchEtherPhase(pattern) {
   if (!pattern.ether) return { pattern, shift: 0 };
   const rule = currentRule();
   const steps = world.generation % etherPeriod(chosenEther());
-  const scratch = new LineWorld({ table: rule.table, board: null, background: backgroundFor(rule) });
+  const scratch = new LineWorld({ rule: rule.engine, board: null, background: backgroundFor(rule) });
   scratch.fill(0, pattern.width, (x) => pattern.cells[x]);
   for (let step = 0; step < steps; step += 1) scratch.step();
   return { pattern: { ...scratch.readRegion({ left: -steps, right: pattern.width + steps }), opaque: true }, shift: -steps };
@@ -575,6 +709,9 @@ async function placePattern() {
 
 async function switchToEther(pattern) {
   field('lineRule').value = String(pattern.rule);
+  form.elements.kind.value = 'classic';
+  syncVisibility();
+  fillPresets();
   ruleChanged();
   const ethers = await ethersReady(currentRule());
   const index = ethers.findIndex((ether) => ether.phases[0].join('') === pattern.ether);
@@ -598,6 +735,7 @@ window.addEventListener('resize', () => {
 view.resize();
 document.querySelector('[data-speed]').textContent = `${speed()} gen/s`;
 document.querySelector('[data-density]').textContent = `${Math.round(Number(field('density').value) * 100)}%`;
+editor.load(customDefinitions[dimensions()], dimensions());
 syncVisibility();
 fillPresets();
 fillPatterns();

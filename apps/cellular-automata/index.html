@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cellular Automata &mdash; kmann314</title>
-<meta name="description" content="Run 1D rules like Rule 110 and 2D B/S rules like Conway's Life on an endless or finite board, and start them inside an ether background found by search.">
+<meta name="description" content="Run 1D rules like Rule 110 and 2D B/S rules like Conway's Life, or write your own rules with up to 16 states and wider neighbourhoods, on an endless or finite board.">
 <link rel="icon" href="../../assets/img/mark.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="../../assets/css/site.css">
@@ -43,6 +43,10 @@
       <button type="button" data-tool="draw" aria-pressed="false">Draw</button>
       <button type="button" data-tool="select" aria-pressed="false">Select</button>
     </div>
+    <label class="ca-paint" data-paint-field hidden>
+      <span>Paint</span>
+      <select data-paint aria-label="State to draw with"></select>
+    </label>
     <button type="button" data-paste title="Paste (Ctrl+V)" disabled>Paste</button>
     <button type="button" data-fit>Fit</button>
   </div>
@@ -59,18 +63,25 @@
 
       <fieldset>
         <legend>Rule</legend>
-        <div data-for-dimensions="1">
-          <label class="ca-field">
-            <span>Rule number (0&ndash;255)</span>
-            <input type="number" name="lineRule" min="0" max="255" step="1" value="110" inputmode="numeric">
-          </label>
+        <div class="ca-segmented" role="radiogroup" aria-label="Rule type">
+          <label><input type="radio" name="kind" value="classic" checked><span>Classic</span></label>
+          <label><input type="radio" name="kind" value="custom"><span>Custom</span></label>
         </div>
-        <div data-for-dimensions="2">
-          <label class="ca-field">
-            <span>Birth / Survival</span>
-            <input type="text" name="planeRule" value="B3/S23" autocomplete="off" spellcheck="false">
-          </label>
+        <div data-for-kind="classic">
+          <div data-for-dimensions="1">
+            <label class="ca-field">
+              <span>Rule number (0&ndash;255)</span>
+              <input type="number" name="lineRule" min="0" max="255" step="1" value="110" inputmode="numeric">
+            </label>
+          </div>
+          <div data-for-dimensions="2">
+            <label class="ca-field">
+              <span>Birth / Survival</span>
+              <input type="text" name="planeRule" value="B3/S23" autocomplete="off" spellcheck="false">
+            </label>
+          </div>
         </div>
+        <div class="ca-editor" data-for-kind="custom" data-rule-editor></div>
         <label class="ca-field">
           <span>Presets</span>
           <select data-presets></select>
@@ -161,11 +172,13 @@
       <summary>How it works</summary>
       <p><strong>1D</strong> rules use Wolfram's numbering. Each cell looks at itself and its two neighbours, giving 8 cases from 111 down to 000; write the new state for each case as a binary number and that is the rule. Rule 110 is 01101110. Each new generation is drawn under the last one, so time runs down the screen.</p>
       <p><strong>2D</strong> rules use B/S notation. A dead cell is born with any count of live neighbours listed after B, and a live cell survives with any count listed after S. Conway's Life is B3/S23. Neighbours are the 8 cells around a cell.</p>
+      <p><strong>Custom</strong> rules can have up to 16 states and see further than the next cell: up to 6 cells each side in 1D, or a square or diamond up to 3 cells out in 2D. A <em>case</em> is everything a rule can react to. In 1D that is the exact row of cells it sees, so 3 states with reach 2 gives 3<sup>5</sup> = 243 cases. In 2D it is the cell's own state plus how many neighbours sit in each state. Cases multiply fast, so instead of filling in a table you write lines: “a cell in state 0 with 2 neighbours in state 1 becomes 1”. The first line that fits decides. <strong>Every other case</strong> covers whatever no line mentions: keep the cell as it is, move it to the next state, set a fixed state, or give each leftover case its own random result (change the seed to roll a different rule). Under the lines, the panel counts how many cases your lines decide and warns about lines that never get a turn. “Next state” wraps round, so the last state goes back to 0.</p>
       <p><strong>Infinite</strong> boards have no edge. Outside the busy area the board is the background repeated forever, so a glider can travel as far as it likes.</p>
-      <p>An <strong>ether</strong> is a background that repeats in both space and time. Gliders in Rule 110 only exist inside one. The search tries every repeating strip up to 16 cells wide (1D) or tile up to 16 cells in area (2D) and keeps the ones that come back to themselves. Then it runs a random board and measures how much of it settles into each one, and lists the most common first. A rule whose random boards settle into an ether is one where gliders on that ether are likely to show up by themselves.</p>
+      <p>An <strong>ether</strong> is a background that repeats in both space and time. Gliders in Rule 110 only exist inside one. The search tries every repeating strip up to 16 cells wide (1D) or tile up to 16 cells in area (2D) and keeps the ones that come back to themselves. Then it runs a random board and measures how much of it settles into each one, and lists the most common first. A rule whose random boards settle into an ether is one where gliders on that ether are likely to show up by themselves. The search only runs for classic rules; custom rules start from an empty board.</p>
       <p>With <strong>Dim the background</strong> on, any cell that fits the chosen background pattern is drawn faintly, and everything else is bright.</p>
       <p><strong>Select</strong> drags out a box (in 1D, a stretch of the newest row). Copy, cut or clear it, then Paste and click to place copies. Copying also puts the cells on your system clipboard as RLE, the text format Golly and LifeWiki use, and you can paste RLE from there too.</p>
       <p>The Rule 110 gliders are found by the same kind of search: flip a few cells of the ether and keep the ones that turn into a single object that repeats as it moves.</p>
+      <p>With more than two states, <strong>Paint</strong> next to the tools picks the state Draw puts down. Copied cells use Golly's many-state RLE, with . for 0 and A, B, C for 1, 2, 3.</p>
       <p>Keys: Space play/pause, N step, F fit, Ctrl+C / Ctrl+X / Ctrl+V copy, cut and paste, Del clear, R rotate, H flip, Esc cancel.</p>
     </details>
 

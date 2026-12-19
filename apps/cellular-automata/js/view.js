@@ -1,4 +1,8 @@
-import { OFF_BOARD } from './plane.js';
+import { OFF_BOARD } from './background.js';
+import { MAX_STATES } from './engine.js';
+import {
+  EMPTY_DISTURBED, OUTSIDE, faintStateColour, stateColour,
+} from './palette.js';
 
 const MIN_CELL = 0.05;
 const MAX_CELL = 64;
@@ -10,13 +14,11 @@ const rgba = (hex) => {
   return (255 << 24) | ((value & 0xff) << 16) | (value & 0xff00) | (value >> 16);
 };
 
-const COLOURS = {
-  outside: rgba('#000000'),
-  dead: rgba('#06121f'),
-  deadDisturbed: rgba('#12304f'),
-  liveEther: rgba('#194a75'),
-  live: rgba('#5fe3ff'),
-};
+const packedPalette = (colourOf) => Uint32Array.from({ length: 256 }, (_, value) => rgba(value < MAX_STATES ? colourOf(value) : OUTSIDE));
+const BRIGHT = packedPalette(stateColour);
+const FAINT = packedPalette(faintStateColour);
+const DISTURBED = rgba(EMPTY_DISTURBED);
+const OUTSIDE_PACKED = rgba(OUTSIDE);
 
 export class View {
   constructor(canvas, { onDraw, onCameraMove, onSelect, onPaste }) {
@@ -202,10 +204,9 @@ export class View {
   }
 
   colour(value, ether) {
-    if (value === OFF_BOARD) return COLOURS.outside;
-    if (!this.dimEther) return value ? COLOURS.live : COLOURS.dead;
-    if (value) return ether ? COLOURS.liveEther : COLOURS.live;
-    return ether ? COLOURS.dead : COLOURS.deadDisturbed;
+    if (!this.dimEther || value === OFF_BOARD) return BRIGHT[value];
+    if (ether) return FAINT[value];
+    return value ? BRIGHT[value] : DISTURBED;
   }
 
   paintLine(out, x0, y0, columns, rows, stride) {
@@ -214,7 +215,7 @@ export class View {
       const row = world.rowAt(y0 + Math.floor(r * stride));
       const base = r * columns;
       if (!row) {
-        out.fill(COLOURS.outside, base, base + columns);
+        out.fill(OUTSIDE_PACKED, base, base + columns);
         continue;
       }
       for (let c = 0; c < columns; c += 1) {

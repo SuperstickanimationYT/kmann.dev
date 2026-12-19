@@ -53,3 +53,103 @@ export function planeRuleTable({ birth, survive }) {
   }
   return table;
 }
+
+const when = (what, state, values) => ({ what, state, values });
+const count = (state, values) => when('count', state, values);
+const line = (from, conditions, to) => ({ from, when: conditions, to });
+
+const custom = (name, definition) => ({
+  name,
+  definition: {
+    shape: 'moore', reach: 1, otherwise: 'same', seed: 1, ...definition,
+  },
+});
+
+export const LINE_CUSTOM_PRESETS = [
+  custom('3-colour totalistic code 1599', {
+    states: 3,
+    lines: [line('any', [when('total', 1, '1,3,6')], 2), line('any', [when('total', 1, '4')], 1)],
+    otherwise: 0,
+  }),
+  custom('Rule 110 as patterns, rest from the fallback', {
+    states: 2,
+    lines: [line('any', [when('pattern', 1, '111')], 0), line('any', [when('pattern', 1, '100')], 0), line('any', [when('pattern', 1, '000')], 0)],
+    otherwise: 1,
+  }),
+  custom('Cyclic, 4 states', {
+    states: 4,
+    lines: [line('any', [count('next', '1+')], 'next')],
+  }),
+  custom('Odd parity, reach 3 (fractal)', {
+    states: 2,
+    reach: 3,
+    lines: [line('any', [when('total', 1, '1,3,5,7')], 1)],
+    otherwise: 0,
+  }),
+  custom('Random 3-state rule, reach 2 (243 cases)', {
+    states: 3,
+    reach: 2,
+    lines: [],
+    otherwise: 'random',
+  }),
+];
+
+export const PLANE_CUSTOM_PRESETS = [
+  custom("Brian's Brain", {
+    states: 3,
+    lines: [line(0, [count(1, '2')], 1), line(1, [], 2), line(2, [], 0)],
+  }),
+  custom('Star Wars (B2/S345/C4)', {
+    states: 4,
+    lines: [line(0, [count(1, '2')], 1), line(1, [count(1, '3-5')], 1), line(0, [], 0)],
+    otherwise: 'next',
+  }),
+  custom('Rock, paper, scissors', {
+    states: 3,
+    lines: [line('any', [count('next', '3+')], 'next')],
+  }),
+  custom('Cyclic spirals (14 states)', {
+    states: 14,
+    shape: 'vonNeumann',
+    lines: [line('any', [count('next', '1+')], 'next')],
+  }),
+  custom('Wireworld', {
+    states: 4,
+    lines: [line(1, [], 2), line(2, [], 3), line(3, [count(1, '1-2')], 1)],
+  }),
+  custom('Larger than Life, reach 2 (B8-10/S7-12)', {
+    states: 2,
+    reach: 2,
+    lines: [line(0, [count(1, '8-10')], 1), line(1, [count(1, '7-12')], 1)],
+    otherwise: 0,
+  }),
+  custom('Random 3-state rule (135 cases)', {
+    states: 3,
+    lines: [],
+    otherwise: 'random',
+  }),
+];
+
+const countList = (table) => [...table.keys()].filter((index) => table[index]).join(',');
+
+export function lineRuleAsLines(number) {
+  const table = lineRuleTable(number);
+  const cases = [...table.keys()].reverse().filter((index) => table[index]);
+  return {
+    states: 2,
+    reach: 1,
+    shape: 'moore',
+    lines: cases.map((index) => line('any', [when('pattern', 1, index.toString(2).padStart(3, '0'))], 1)),
+    otherwise: 0,
+    seed: 1,
+  };
+}
+
+export function planeRuleAsLines({ birth, survive }) {
+  const lines = [];
+  if (birth.some(Boolean)) lines.push(line(0, [count(1, countList(birth))], 1));
+  if (survive.some(Boolean)) lines.push(line(1, [count(1, countList(survive))], 1));
+  return {
+    states: 2, reach: 1, shape: 'moore', lines, otherwise: 0, seed: 1,
+  };
+}
