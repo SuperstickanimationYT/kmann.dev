@@ -1462,14 +1462,14 @@ body.fh-building .studio-stage {
     display: none;
   }
 
-  .fh-editor-head {
-    padding-left: 44px;
+  body:not(.fh-menu-open) .studio-bar {
+    display: none;
   }
 
   .fh-hud {
     top: var(--edge-top);
     right: var(--edge-right);
-    left: calc(var(--edge-left) + 44px);
+    left: var(--edge-left);
     gap: 1px 12px;
     font-size: 12px;
     text-shadow: 0 1px 3px #000;
@@ -2391,15 +2391,30 @@ body.fh-flying .fh-hud {
     --readout-rows: 3;
   }
 
-  body.fh-rocket .studio-bar {
-    inset: calc(var(--band-height) - 40px) auto auto var(--edge-left);
-  }
-
-  body.fh-rocket .fh-dock:not(.fh-tray-open) .fh-tray-toggle {
+  body.fh-rocket .fh-dock .fh-tray-toggle {
     position: fixed;
     top: var(--edge-top);
     right: var(--edge-right);
     width: 52px;
+  }
+
+  body.fh-rocket .fh-dock.fh-tray-open {
+    background: rgba(3, 8, 15, 0.94);
+    backdrop-filter: none;
+  }
+
+  body.fh-rocket .fh-tray-open .fh-dock-select {
+    flex: 1 1 calc(100% - 76px);
+  }
+
+  body.fh-rocket .fh-tray-open :is(.fh-dock-select [data-recent-open], .fh-dock-buttons > [data-more]) {
+    flex: 0 0 68px;
+    width: 68px;
+    padding-inline: 0;
+  }
+
+  body.fh-rocket .fh-tray-open .fh-dock-buttons > [data-more] {
+    order: 2;
   }
 
   body.fh-rocket .fh-status {
@@ -2418,7 +2433,7 @@ body.fh-flying .fh-hud {
     left: 0;
     height: var(--band-height);
     align-items: flex-end;
-    padding: 0 var(--edge-right) 8px calc(var(--edge-left) + 44px);
+    padding: 0 var(--edge-right) 8px var(--edge-left);
     border-width: 0 0 1px;
     border-radius: 0;
   }
