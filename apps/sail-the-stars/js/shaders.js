@@ -127,6 +127,10 @@ float exactSine(float angle) {
 
 const BODY_OCCLUDERS = `
 ${EXACT_SINE}
+bool withinAngle(vec3 direction, vec3 centre, float angle) {
+  return length(direction - centre) < 2.0 * exactSine(0.5 * angle);
+}
+
 uniform vec4 uBodyOccluder[${MAX_BODIES}];
 uniform vec3 uBodyNorth[${MAX_BODIES}];
 uniform float uBodyFlattening[${MAX_BODIES}];
@@ -151,7 +155,7 @@ bool behindBody(vec3 direction) {
       if (uBodyOccluder[i].w > 0.0 && behindOblate(i, direction)) return true;
       continue;
     }
-    if (uBodyOccluder[i].w > 0.0 && dot(direction, uBodyOccluder[i].xyz) > cos(uBodyOccluder[i].w)) return true;
+    if (uBodyOccluder[i].w > 0.0 && withinAngle(direction, uBodyOccluder[i].xyz, uBodyOccluder[i].w)) return true;
   }
   return false;
 }
@@ -4874,7 +4878,7 @@ void main() {
     }
   }
   vec3 local = vec3(dot(seen, uRight), dot(seen, uUp), dot(seen, uForward));
-  bool behindPlanet = (uPlanet.w > 0.0 && dot(seen, uPlanet.xyz) > cos(uPlanet.w)) || behindBodyBeforeWarp;
+  bool behindPlanet = (uPlanet.w > 0.0 && withinAngle(seen, uPlanet.xyz, uPlanet.w)) || behindBodyBeforeWarp;
   if (local.z <= 0.0 || behindPlanet || !seenThroughCockpit(seen) || warping.g <= 0.0) {
     hide();
     return;
