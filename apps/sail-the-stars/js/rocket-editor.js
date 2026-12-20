@@ -11,6 +11,9 @@ export const PART_NAMES = {
   sideSeparator: 'Side separator',
   legs: 'Landing legs',
   telescope: 'Telescope (LORRI)',
+  solarPanel: 'Solar panel',
+  battery: 'Battery',
+  rtg: 'RTG (New Horizons)',
 };
 const PART_GROUPS = [
   { name: 'Command', types: ['capsule'] },
@@ -18,6 +21,7 @@ const PART_GROUPS = [
   { name: 'Fuel tanks', types: ['tank'] },
   { name: 'Engines', types: ['engine'] },
   { name: 'Separators', types: ['separator', 'sideSeparator'] },
+  { name: 'Power', types: ['solarPanel', 'battery', 'rtg'] },
   { name: 'Science', types: ['telescope'] },
 ];
 
@@ -120,7 +124,14 @@ function symmetryIcon(copies) {
 }
 
 const formatKmS = (metresPerSecond) => `${(metresPerSecond / 1000).toFixed(2)} km/s`;
-const formatTonnes = (kg) => (kg < 100 ? `${kg} kg` : `${(kg / 1000).toFixed(kg < 10000 ? 1 : 0)} t`);
+function powerNote({ widthM, heightM, wattsPerM2AtEarth, wattHours, wattsAtFueling, drawW }) {
+  if (wattsPerM2AtEarth) return `${((widthM * heightM * wattsPerM2AtEarth) / 1000).toFixed(1)} kW in sunlight at Earth`;
+  if (wattHours) return `stores ${(wattHours / 1000).toFixed(1)} kWh`;
+  if (wattsAtFueling) return `${Math.round(wattsAtFueling)} W`;
+  return drawW ? `uses ${drawW} W` : '';
+}
+
+const formatTonnes = (kg) => (kg < 100 ? `${Number(kg.toFixed(1))} kg` : `${(kg / 1000).toFixed(kg < 10000 ? 1 : 0)} t`);
 const describeBurn = (stage, thrustN) => (stage.deltaVMS ? `${formatKmS(stage.deltaVMS)}, ${Math.round(stage.burnSeconds)} s, thrust ${(thrustN / (stage.startKg * STANDARD_GRAVITY)).toFixed(2)} × weight` : 'no engine fires');
 const partLabel = ({ type, copies }) => `${PART_NAMES[type]}${copies > 1 ? ` ×${copies}` : ''}`;
 
@@ -457,7 +468,7 @@ export function createRocketEditor(panel) {
     button.type = 'button';
     const { kg, fuelKg = 0 } = PARTS[type];
     const label = document.createElement('span');
-    label.append(PART_NAMES[type], Object.assign(document.createElement('small'), { textContent: fuelKg ? `${formatTonnes(kg)} + ${formatTonnes(fuelKg)} fuel` : formatTonnes(kg) }));
+    label.append(PART_NAMES[type], Object.assign(document.createElement('small'), { textContent: [fuelKg ? `${formatTonnes(kg)} + ${formatTonnes(fuelKg)} fuel` : formatTonnes(kg), powerNote(PARTS[type])].filter(Boolean).join(', ') }));
     button.append(paletteIcon(type), label);
     button.addEventListener('pointerdown', (event) => startDrag(event, { type, copies: symmetry, from: null, grabY: PARTS[type].heightM / 2 }));
     button.addEventListener('keydown', (event) => (event.key === 'Enter' || event.key === ' ') && (event.preventDefault(), stackOnTop(type)));

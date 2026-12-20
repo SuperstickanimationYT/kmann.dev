@@ -1,5 +1,5 @@
 {
-  "bytes": 11297996,
+  "bytes": 11306932,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -166,6 +166,7 @@
     "js/rocket-forecast.js",
     "js/rocket-model.js",
     "js/rocket-path.js",
+    "js/rocket-power.js",
     "js/rocket-stages.js",
     "js/rocket.js",
     "js/settlements.js",

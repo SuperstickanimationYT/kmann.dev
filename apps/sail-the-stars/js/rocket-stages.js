@@ -3,6 +3,10 @@ const MERLIN_OXIDIZER_TO_FUEL = 2.36;
 const OXYGEN_SHARE = MERLIN_OXIDIZER_TO_FUEL / (MERLIN_OXIDIZER_TO_FUEL + 1);
 const CENTAUR_OXYGEN_BOIL_OFF_PER_DAY = 0.019;
 const SECONDS_PER_DAY = 86400;
+const APPLIED_SOLAR_PANEL = { wattsPerM2: 230, wattsPerKg: 105 };
+const SOLAR_PANEL_SIZE_M = { widthM: 3, heightM: 2 };
+const GS_YUASA_LSE134_CELL = { kg: 3.53, ampHours: 134, volts: 3.7 };
+const BATTERY_CELLS = 8;
 const TOUCHING_M = 0.01;
 const POSITION_DECIMALS = 1000;
 export const SYMMETRIES = [2, 3, 4, 6, 8];
@@ -16,7 +20,10 @@ export const PARTS = {
   heatShield: { widthM: 3.7, heightM: 0.5, kg: 1000 },
   parachute: { widthM: 1.2, heightM: 0.8, kg: 600, canopyDragAreaM2: 1500, tearsAtPa: 10000 },
   legs: { widthM: 1, heightM: 3, kg: 300 },
-  telescope: { widthM: 0.4, heightM: 0.9, kg: 8.8 },
+  telescope: { widthM: 0.4, heightM: 0.9, kg: 8.8, drawW: 5.8 },
+  solarPanel: { ...SOLAR_PANEL_SIZE_M, kg: (SOLAR_PANEL_SIZE_M.widthM * SOLAR_PANEL_SIZE_M.heightM * APPLIED_SOLAR_PANEL.wattsPerM2) / APPLIED_SOLAR_PANEL.wattsPerKg, wattsPerM2AtEarth: APPLIED_SOLAR_PANEL.wattsPerM2 },
+  battery: { widthM: 0.4, heightM: 0.3, kg: BATTERY_CELLS * GS_YUASA_LSE134_CELL.kg, wattHours: BATTERY_CELLS * GS_YUASA_LSE134_CELL.ampHours * GS_YUASA_LSE134_CELL.volts },
+  rtg: { widthM: 0.42, heightM: 1.14, kg: 55.9, wattsAtFueling: 245.7 },
 };
 
 const stack = (types) => {
