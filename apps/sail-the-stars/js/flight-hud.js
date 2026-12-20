@@ -48,7 +48,7 @@ export function createFlightHud(root, { fireNextStage, toggleEngines, toggleSas,
   const $ = (selector) => root.querySelector(selector);
   const navball = createNavball($('[data-navball]'));
   const timeWarp = { fold: $('[data-time-warp-fold]'), body: $('[data-time-warp-body]'), pause: $('[data-time-warp-pause]'), rate: $('[data-time-warp-rate]'), rateName: $('[data-time-warp-rate-name]'), date: $('[data-time-warp-date]') };
-  const stages = { fold: $('[data-stages-fold]'), body: $('[data-stages-body]'), now: $('[data-stages-now]'), list: $('[data-stages-list]'), fire: $('[data-stages-fire]') };
+  const stages = { fold: $('[data-stages-fold]'), body: $('[data-stages-body]'), now: $('[data-stages-now]'), list: $('[data-stages-list]'), fire: $('[data-stages-fire]'), fireNow: $('[data-stage-now]') };
   const readouts = { altitude: $('[data-flight-altitude]'), speed: $('[data-flight-speed]'), speedFrame: $('[data-flight-speed-frame]'), deltaV: $('[data-flight-delta-v]'), power: $('[data-flight-power]'), rcs: $('[data-flight-rcs]'), notice: $('[data-flight-notice]'), attitude: $('[data-flight-attitude]') };
   const throttle = { slider: $('[data-throttle-slider]'), track: $('[data-throttle-slider] .fh-throttle-track'), fill: $('[data-throttle-fill]'), name: $('[data-throttle-name]'), lamp: $('[data-engines-lamp]') };
   const sasButton = $('[data-sas]');
@@ -86,6 +86,7 @@ export function createFlightHud(root, { fireNextStage, toggleEngines, toggleSas,
   for (const type of ['pointerup', 'pointercancel', 'blur']) timeWarp.rate.addEventListener(type, () => (draggingRate = false));
   timeWarp.date.addEventListener('click', openTimePanel);
   stages.fire.addEventListener('click', fireNextStage);
+  stages.fireNow.addEventListener('click', fireNextStage);
 
   function showTimeWarp(simMs) {
     const step = Math.max(0, forwardStep());
@@ -104,6 +105,7 @@ export function createFlightHud(root, { fireNextStage, toggleEngines, toggleSas,
     }
     setText(stages.now, nowBurn ? `This burn: ${nowBurn}` : 'No burn left before the next stage');
     stages.fire.disabled = !ahead.length;
+    stages.fireNow.disabled = !ahead.length;
   }
 
   function showReadouts({ altitude, speed, speedFrame, deltaV, power, rcs, notice, attitude, horizon, spin }) {

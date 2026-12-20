@@ -1462,14 +1462,14 @@ body.fh-building .studio-stage {
     display: none;
   }
 
-  .fh-editor-head {
-    padding-left: 44px;
+  body:not(.fh-menu-open) .studio-bar {
+    display: none;
   }
 
   .fh-hud {
     top: var(--edge-top);
     right: var(--edge-right);
-    left: calc(var(--edge-left) + 44px);
+    left: var(--edge-left);
     gap: 1px 12px;
     font-size: 12px;
     text-shadow: 0 1px 3px #000;
@@ -2143,6 +2143,10 @@ body.fh-flying .fh-hud {
   gap: 4px;
 }
 
+.fh-flight .fh-stage-now {
+  display: none;
+}
+
 .fh-throttle-slider {
   padding: 0 10px;
   cursor: ns-resize;
@@ -2379,63 +2383,292 @@ body.fh-flying .fh-hud {
 }
 
 @media (pointer: coarse) and (orientation: portrait) {
-  .fh-cockpit {
-    grid-template-areas: '. readouts' 'navball throttle';
-    align-items: stretch;
-    gap: 0;
-    padding: 0;
-    border: 0;
-    background: none;
+  body.fh-rocket {
+    --edge-bottom: max(12px, env(safe-area-inset-bottom));
+    --readout-rows: 2;
+    --band-height: calc(var(--edge-top) + 8px + var(--readout-rows) * 33px + 44px);
+    --navball-size: 150px;
+    --throttle-height: 200px;
+    --corner-button: 56px;
+    --corner-column: calc(4 * var(--corner-button) + 3 * 8px);
+    --stages-room: calc(100% - var(--band-height) - var(--edge-bottom) - var(--corner-column) - 24px);
+  }
+
+  body.fh-rocket:has(.fh-readouts dl > div:nth-child(4):not([hidden])):has(.fh-readouts dl > div:nth-child(5):not([hidden])) {
+    --readout-rows: 3;
+  }
+
+  body.fh-rocket .fh-dock .fh-tray-toggle {
+    position: fixed;
+    top: var(--edge-top);
+    right: var(--edge-right);
+    width: 52px;
+  }
+
+  body.fh-rocket .fh-dock.fh-tray-open {
+    background: rgba(3, 8, 15, 0.94);
     backdrop-filter: none;
   }
 
-  .fh-cockpit > * {
-    border: 0 solid var(--edge);
-    background: rgba(3, 8, 15, 0.78);
-    backdrop-filter: blur(6px);
+  body.fh-rocket .fh-tray-open .fh-dock-select {
+    flex: 1 1 calc(100% - 76px);
   }
 
-  .fh-readouts {
-    padding: 8px 10px 4px;
-    border-width: 1px 1px 0;
-    border-radius: 10px 10px 0 0;
+  body.fh-rocket .fh-tray-open :is(.fh-dock-select [data-recent-open], .fh-dock-buttons > [data-more]) {
+    flex: 0 0 68px;
+    width: 68px;
+    padding-inline: 0;
   }
 
-  .fh-navball {
-    padding: 8px 4px 8px 8px;
-    border-width: 1px 0 1px 1px;
-    border-radius: 10px 0 0 10px;
+  body.fh-rocket .fh-tray-open .fh-dock-buttons > [data-more] {
+    order: 2;
   }
 
-  .fh-throttle {
-    grid-template: auto 1fr 1fr / auto 1fr;
-    gap: 6px 2px;
-    padding: 8px 10px 8px 0;
-    border-width: 0 1px 1px 0;
-    border-radius: 0 0 10px 0;
+  body.fh-rocket .fh-status {
+    top: calc(var(--band-height) + 8px);
+    bottom: auto;
   }
 
-  .fh-throttle-slider {
-    grid-row: 1 / span 3;
-    padding: 0 6px;
+  body.fh-rocket :is(.fh-pick, .fh-time, .fh-burn) {
+    top: calc(var(--band-height) + 8px);
+    max-height: calc(100% - var(--band-height) - var(--navball-size) - var(--edge-bottom) - 64px);
   }
 
-  .fh-navball canvas {
-    width: 96px;
-    height: 96px;
+  .fh-flight .fh-time-warp {
+    top: 0;
+    right: 0;
+    left: 0;
+    height: var(--band-height);
+    align-items: flex-end;
+    padding: 0 var(--edge-right) 8px var(--edge-left);
+    border-width: 0 0 1px;
+    border-radius: 0;
   }
 
-  .fh-throttle > :not(.fh-throttle-slider) {
-    grid-column: 2;
-    justify-self: stretch;
+  .fh-time-warp-body,
+  .fh-time-warp-body:not([hidden]) {
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    justify-items: stretch;
+    column-gap: 10px;
+    width: 100%;
   }
 
-  .fh-throttle strong {
+  .fh-time-warp-body input {
+    width: 100%;
+  }
+
+  .fh-flight .fh-cockpit {
+    display: contents;
+  }
+
+  .fh-flight .fh-readouts {
+    position: absolute;
+    top: calc(var(--edge-top) + 8px);
+    right: calc(var(--edge-right) + 64px);
+    left: var(--edge-left);
+  }
+
+  .fh-readouts dl {
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 12px;
+  }
+
+  .fh-readouts dt {
+    overflow: hidden;
+    font-size: 10px;
+    line-height: 12px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .fh-readouts dd {
+    min-width: 0;
+    font-size: 14px;
+    line-height: 17px;
+  }
+
+  .fh-flight-stages {
+    top: calc(var(--band-height) + 8px + var(--stages-room) / 2);
+    bottom: auto;
+    left: 0;
+    flex-direction: row-reverse;
+    align-items: stretch;
+    width: auto;
+    max-height: var(--stages-room);
+    padding: 0;
+    padding-left: env(safe-area-inset-left);
+    border-left: 0;
+    border-radius: 0 10px 10px 0;
+    transform: translateY(-50%);
+  }
+
+  .fh-flight .fh-flight-stages-fold {
+    align-self: stretch;
+    width: 36px;
+    min-height: 72px;
+    padding: 0;
+    font-size: 0;
     text-align: center;
   }
 
+  .fh-flight-stages-fold::after,
+  .fh-flight-stages-fold[aria-expanded='false']::after {
+    content: '\203A';
+    font-size: 30px;
+    line-height: 1;
+  }
+
+  .fh-flight-stages-fold[aria-expanded='true']::after {
+    content: '\2039';
+  }
+
+  .fh-flight-stages-body:not([hidden]) {
+    width: 170px;
+    padding: 8px 0 8px 8px;
+  }
+
+  .fh-flight .fh-flight-stages-fire {
+    display: none;
+  }
+
+  .fh-flight .fh-navball {
+    position: absolute;
+    bottom: var(--edge-bottom);
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  .fh-flight .fh-navball canvas {
+    width: var(--navball-size);
+    height: var(--navball-size);
+  }
+
+  .fh-navball figcaption {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 50%;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    text-shadow: 0 1px 3px #000;
+  }
+
+  body.fh-rocket .fh-touch {
+    inset: 0;
+    z-index: 3;
+    display: block;
+  }
+
+  body.fh-rocket .fh-touch .fh-stick {
+    position: absolute;
+    bottom: var(--edge-bottom);
+    left: 50%;
+    width: var(--navball-size);
+    height: var(--navball-size);
+    border: 0;
+    background: none;
+    transform: translateX(-50%);
+  }
+
+  body.fh-rocket .fh-stick::before,
+  body.fh-rocket .fh-stick::after {
+    content: none;
+  }
+
+  body.fh-rocket .fh-stick-knob {
+    inset: calc(var(--navball-size) * 0.32);
+    background: rgba(61, 143, 221, 0.35);
+  }
+
+  .fh-flight .fh-throttle {
+    display: contents;
+  }
+
+  .fh-flight .fh-throttle-slider {
+    position: absolute;
+    right: var(--edge-right);
+    bottom: var(--edge-bottom);
+    padding: 0;
+  }
+
+  .fh-flight .fh-throttle-track {
+    width: 48px;
+    height: var(--throttle-height);
+    border-radius: 24px;
+  }
+
+  .fh-flight .fh-throttle strong {
+    position: absolute;
+    right: var(--edge-right);
+    bottom: calc(var(--edge-bottom) + var(--throttle-height) / 2 - 9px);
+    width: 48px;
+    text-align: center;
+    text-shadow: 0 1px 3px #000;
+    pointer-events: none;
+  }
+
   .fh-flight .fh-throttle :is(.fh-engines-lamp, .fh-sas) {
-    font-size: 13px;
+    position: absolute;
+    width: 56px;
+    height: 56px;
+    padding: 0;
+    border-radius: 50%;
+    font-size: 11px;
+  }
+
+  .fh-flight .fh-throttle .fh-engines-lamp {
+    right: calc(var(--edge-right) - 4px);
+    bottom: calc(var(--edge-bottom) + var(--throttle-height) + 12px);
+  }
+
+  .fh-flight .fh-throttle .fh-sas {
+    bottom: var(--edge-bottom);
+    left: var(--edge-left);
+  }
+
+  .fh-flight .fh-stage-now,
+  body.fh-rocket .fh-dock:not(.fh-tray-open) .fh-dock-buttons > :is([data-rocket-view], [data-build]):not([hidden]) {
+    position: fixed;
+    left: var(--edge-left);
+    display: grid;
+    place-items: center;
+    width: var(--corner-button);
+    height: var(--corner-button);
+    min-height: 0;
+    padding: 0;
+    border-radius: 50%;
+    font-size: 11px;
+    font-weight: 400;
+    pointer-events: auto;
+  }
+
+  .fh-flight .fh-stage-now {
+    bottom: calc(var(--edge-bottom) + var(--corner-button) + 8px);
+  }
+
+  body.fh-rocket .fh-dock:not(.fh-tray-open) .fh-dock-buttons > [data-rocket-view]:not([hidden]) {
+    bottom: calc(var(--edge-bottom) + 2 * (var(--corner-button) + 8px));
+  }
+
+  body.fh-rocket .fh-dock:not(.fh-tray-open) .fh-dock-buttons > [data-build]:not([hidden]) {
+    bottom: calc(var(--edge-bottom) + 3 * (var(--corner-button) + 8px));
+  }
+
+  body.fh-rocket :is(.fh-dock-buttons > :is([data-rocket-view], [data-build]), .fh-stage-now) .fh-icon {
+    width: 26px;
+    height: 26px;
+  }
+
+  body.fh-rocket :is(.fh-dock-buttons > :is([data-rocket-view], [data-build]), .fh-stage-now) .fh-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  body.fh-rocket .fh-tray-open .fh-dock-buttons > :is([data-rocket-view], [data-build]) {
+    display: none;
   }
 }
 
