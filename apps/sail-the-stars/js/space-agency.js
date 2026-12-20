@@ -211,7 +211,7 @@ export function createSpaceAgency(host) {
   function rebuildRocket(design) {
     rocket.vehicle = assemble(design);
     rocket.power = freshPower(rocket.vehicle, simNow());
-    rocket.attitude = { wheelNms: [0, 0, 0], wheelW: 0, steerToward: null, stopping: false, warnedStuck: false };
+    rocket.attitude = { wheelNms: [0, 0, 0], wheelW: 0, steerToward: null, warnedStuck: false };
     rocket.liftedOff = false;
     rocket.chute = { state: 'packed', openedMs: 0 };
     rocket.heat = coldHeat();
@@ -1198,10 +1198,7 @@ export function createSpaceAgency(host) {
 
   function wantedTorque(push, axes, authority, seconds) {
     const spin = axes.map((axis) => dot(rocket.spin, axis));
-    if (push.some(Boolean)) {
-      rocket.attitude.stopping = false;
-      return steeredTorque(push, authority);
-    }
+    if (push.some(Boolean)) return steeredTorque(push, authority);
     const toward = rocket.attitude.steerToward;
     const held = Math.hypot(...spin) < HELD_RADIANS_PER_S;
     if (toward) {
@@ -1211,13 +1208,12 @@ export function createSpaceAgency(host) {
       const error = Math.hypot(...across) > Number.EPSILON ? scale(normalize(across), angle) : scale(host.game.ship.up, angle);
       return aimingTorque(axes.map((axis, index) => (index === 2 ? 0 : dot(error, axis))), spin, authority, seconds);
     }
-    if (!rocket.sas && !rocket.attitude.stopping) return null;
+    if (!rocket.sas) return null;
     return held ? holdStill() : brakingTorque(spin, authority, seconds);
   }
 
   function holdStill() {
     rocket.spin = [0, 0, 0];
-    rocket.attitude.stopping = false;
     return null;
   }
 
@@ -1267,9 +1263,7 @@ export function createSpaceAgency(host) {
   }
 
   function dropTelescopeAim() {
-    if (!rocket) return;
-    rocket.aim = null;
-    rocket.attitude.stopping = true;
+    if (rocket) rocket.aim = null;
   }
 
   function holdTelescopeAim(seconds, turned) {
