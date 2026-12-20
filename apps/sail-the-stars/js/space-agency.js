@@ -12,6 +12,7 @@ import { glowOf } from './reentry-glow.js';
 import { airAround, airVelocityKmS, densityAt, dynamicPressurePa, fallThroughAir, insideAir, seaLevelsOfPressure } from './air-drag.js';
 import { assemble, attachedEntries, boilOff, burn, DEFAULT_DESIGN, designFrom, fireStage, firingEngines, lowestOf, massKg, PARTS, refuel, shapeOf, stagesAhead, stagesLeft, stageSummaries, thrustOf } from './rocket-stages.js';
 import { createFlightHud } from './flight-hud.js';
+import { batteryWattHours, carriesPower, freshPower, powered, stepPower } from './rocket-power.js';
 import { horizonOf } from './navball.js';
 import { createRocketEditor } from './rocket-editor.js';
 import { coldHeat, cooled, heated, SHIELD_TESTED_W_PER_M2, SKIN_MELTS_K } from './reentry-heating.js';
@@ -144,7 +145,7 @@ export function createSpaceAgency(host) {
   function setRocket(on) {
     if (rocket && rocket.view !== 'inside') backInsideRocket();
     editor.leave();
-    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], parachutes: [], hasLegs: false, hasTelescope: false, aim: null, aimLeft: Infinity, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), warnedHeat: false, trail: null, launch: null, liftedOff: false, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, place: null, path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null, spin: [0, 0, 0], sas: rocket?.sas ?? true } : null;
+    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], parachutes: [], hasLegs: false, hasTelescope: false, power: null, aim: null, aimLeft: Infinity, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), warnedHeat: false, trail: null, launch: null, liftedOff: false, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, place: null, path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null, spin: [0, 0, 0], sas: rocket?.sas ?? true } : null;
     showBurnPanel(false);
     rocketViewButton.setAttribute('aria-pressed', 'false');
     document.body.classList.toggle('fh-rocket', on);
@@ -206,6 +207,7 @@ export function createSpaceAgency(host) {
 
   function rebuildRocket(design) {
     rocket.vehicle = assemble(design);
+    rocket.power = freshPower(rocket.vehicle, simNow());
     rocket.liftedOff = false;
     rocket.chute = { state: 'packed', openedMs: 0 };
     rocket.heat = coldHeat();
@@ -389,8 +391,32 @@ export function createSpaceAgency(host) {
     if (rocket.plan) followPlan(wells, ms);
     rocket.place = { body: well.body, offsetKm };
     rocket.seaLevels = seaLevelsOfPressure(rocketAir(well.body), offsetKm);
-    return add(well.body.fromSunKm, offsetKm);
+    const fromSunKm = add(well.body.fromSunKm, offsetKm);
+    stepPower(rocket.power, rocket.vehicle, { ms, seconds: rocket.stepSeconds, sunlight: sunlightAt(fromSunKm) });
+    return fromSunKm;
   }
+
+  function sunlightAt(fromSunKm) {
+    const star = host.solarBodies.find(({ kind }) => kind === 'star');
+    const towardSunKm = subtract(star.fromSunKm, fromSunKm);
+    const sunward = normalize(towardSunKm);
+    const { forward, up } = host.game.ship;
+    return {
+      sunInModel: [dot(sunward, up), dot(sunward, cross(forward, up)), dot(sunward, forward)],
+      sunlitShare: sunShareVisible(host.solarBodies.map((other) => ({ body: other, offsetKm: subtract(other.fromSunKm, fromSunKm) })), ROCKET_NAME),
+      sunDistanceKm: Math.hypot(...towardSunKm),
+    };
+  }
+
+  function powerReading() {
+    if (!carriesPower(rocket.vehicle) && !rocket.power.drawnW) return '';
+    const { generatedW, drawnW, storedWh } = rocket.power;
+    const capacityWh = batteryWattHours(rocket.vehicle);
+    const net = `${generatedW - drawnW >= 0 ? '+' : '−'}${formatWatts(Math.abs(generatedW - drawnW))}`;
+    return capacityWh ? `${Math.round((100 * storedWh) / capacityWh)}% · ${net}` : net;
+  }
+
+  const formatWatts = (watts) => (watts < 1000 ? `${watts < 10 ? watts.toFixed(1) : Math.round(watts)} W` : `${(watts / 1000).toFixed(watts < 10000 ? 2 : 1)} kW`);
 
   const heatThroughAir = (craft) => (state, air, seconds) => {
     const throughAirKmS = airVelocityKmS(air, state);
@@ -545,7 +571,7 @@ export function createSpaceAgency(host) {
   function awayBehindRocket() {
     const level = (direction) => subtract(direction, scale(rocket.outward, dot(direction, rocket.outward)));
     const behind = level(scale(host.game.ship.forward, -1));
-    const across = Math.hypot(...behind) > LEVEL_ENOUGH ? behind : level(scale(host.game.ship.up, -1));
+    const across = Math.hypot(...behind) > LEVEL_ENOUGH ? behind : level(cross(host.game.ship.up, host.game.ship.forward));
     return add(scale(normalize(across), Math.cos(CHASE_VIEW_RISE_RADIANS)), scale(rocket.outward, Math.sin(CHASE_VIEW_RISE_RADIANS)));
   }
 
@@ -1061,6 +1087,7 @@ export function createSpaceAgency(host) {
       markers: headingMarkers(heading),
       ...flightReadings(body, offsetKm, heading),
       deltaV: cheats.unlimitedFuel ? 'unlimited' : formatRocketSpeed(deltaVMS / 1000),
+      power: powerReading(),
       notice: [heatNotice(), burnNotice()].filter(Boolean).join(' · '),
       throttle: { share: rocket.throttle, enginesOn: rocket.enginesOn, firing: rocket.firing > 0 },
       spin: { sas: rocket.sas, degreesPerS: Math.hypot(...rocket.spin) / DEGREES },
@@ -1158,6 +1185,7 @@ export function createSpaceAgency(host) {
   }
 
   const carriesTelescope = () => Boolean(rocket?.hasTelescope) && rocketAboard() && Boolean(host.solarFrame);
+  const telescopePowered = () => Boolean(rocket?.power) && powered(rocket.power);
 
   function pointTelescope(towardOf) {
     if (!carriesTelescope()) return;
@@ -1285,6 +1313,7 @@ export function createSpaceAgency(host) {
     spinRocket,
     toggleSas,
     carriesTelescope,
+    telescopePowered,
     pointTelescope,
     telescopeAimLeft: () => (rocket?.aim ? rocket.aimLeft : null),
     standingOnGround,

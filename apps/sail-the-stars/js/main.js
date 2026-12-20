@@ -1949,6 +1949,10 @@ function useTelescope() {
     return;
   }
   if (!agency.carriesTelescope()) return;
+  if (!agency.telescopePowered()) {
+    showStatus('LORRI needs 5.8 W and the rocket has none to give. Add a solar panel, battery or RTG in the assembly building.', 8);
+    return;
+  }
   if (!selection) {
     showStatus('Select a target for the telescope first: type its name under Select, or click it.', 6);
     return;

@@ -4,7 +4,7 @@ import { addModel } from './spacecraft-models.js';
 
 export const FEET_BELOW_ORIGIN_M = 2;
 
-const { white, grey, dark, black, glass, steel, red } = FINISH;
+const { white, grey, dark, black, glass, steel, red, gold } = FINISH;
 const BAND_M = 0.14;
 const BAND_LIFT_M = 0.015;
 const CAPSULE_TOP_SHARE = 0.36;
@@ -54,6 +54,17 @@ const SHAPES = {
   sideSeparator(b, at, { widthM, heightM }) {
     b.box(at(heightM / 2), [widthM, widthM * 1.5, heightM], grey);
   },
+  battery(b, at, { widthM, heightM }) {
+    b.box(at(heightM / 2), [widthM, widthM * 0.33, heightM], gold);
+  },
+  rtg(b, at, { widthM, heightM }) {
+    b.tube(at(0), at(heightM), (widthM / 2) * RTG_FIN.coreShare, dark);
+    for (const angle of anglesOf(RTG_FIN.count)) {
+      const outward = [Math.cos(angle), Math.sin(angle), 0];
+      const [x, y, z] = at(heightM / 2);
+      b.box([x + (outward[0] * widthM) / 4, y + (outward[1] * widthM) / 4, z], [RTG_FIN.thicknessM, widthM / 2, heightM * 0.8], dark, { forward: [0, 0, 1], up: outward });
+    }
+  },
   telescope(b, at, { widthM, heightM }) {
     const shadeFrom = heightM * TELESCOPE.shadeFromShare;
     b.tube(at(0), at(shadeFrom), widthM * TELESCOPE.tubeShare, grey);
@@ -61,6 +72,17 @@ const SHAPES = {
     b.disc(at(heightM * TELESCOPE.mirrorDepthShare), [0, 0, 1], widthM * TELESCOPE.shadeShare, black);
   },
 };
+
+const RTG_FIN = { count: 8, thicknessM: 0.02, coreShare: 0.4 };
+
+function solarPanelsAt(b, part, bottomZ) {
+  const { widthM, heightM } = PARTS.solarPanel;
+  for (const angle of anglesOf(part.copies)) {
+    const outward = [Math.cos(angle), Math.sin(angle), 0];
+    const centre = [part.x * outward[0], part.x * outward[1], bottomZ + heightM / 2];
+    b.panel(centre, [widthM, heightM], { across: outward, normal: [-Math.sin(angle), Math.cos(angle), 0] });
+  }
+}
 
 function legsAt(b, part, bottomZ) {
   const { widthM, heightM } = PARTS.legs;
@@ -80,6 +102,7 @@ export function modelOfParts(parts, bottomM) {
   addModel(name, (b) => {
     for (const part of parts) {
       if (part.type === 'legs') legsAt(b, part, zOf(part.y, bottomM));
+      else if (part.type === 'solarPanel') solarPanelsAt(b, part, zOf(part.y, bottomM));
       else for (const [cx, cy] of centresOf(part)) SHAPES[part.type](b, (lift) => [cx, cy, zOf(part.y, bottomM) + lift], PARTS[part.type]);
     }
   });

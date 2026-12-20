@@ -49,7 +49,7 @@ export function createFlightHud(root, { fireNextStage, toggleEngines, toggleSas,
   const navball = createNavball($('[data-navball]'));
   const timeWarp = { fold: $('[data-time-warp-fold]'), body: $('[data-time-warp-body]'), pause: $('[data-time-warp-pause]'), rate: $('[data-time-warp-rate]'), rateName: $('[data-time-warp-rate-name]'), date: $('[data-time-warp-date]') };
   const stages = { fold: $('[data-stages-fold]'), body: $('[data-stages-body]'), now: $('[data-stages-now]'), list: $('[data-stages-list]'), fire: $('[data-stages-fire]') };
-  const readouts = { altitude: $('[data-flight-altitude]'), speed: $('[data-flight-speed]'), speedFrame: $('[data-flight-speed-frame]'), deltaV: $('[data-flight-delta-v]'), notice: $('[data-flight-notice]'), attitude: $('[data-flight-attitude]') };
+  const readouts = { altitude: $('[data-flight-altitude]'), speed: $('[data-flight-speed]'), speedFrame: $('[data-flight-speed-frame]'), deltaV: $('[data-flight-delta-v]'), power: $('[data-flight-power]'), notice: $('[data-flight-notice]'), attitude: $('[data-flight-attitude]') };
   const throttle = { slider: $('[data-throttle-slider]'), track: $('[data-throttle-slider] .fh-throttle-track'), fill: $('[data-throttle-fill]'), name: $('[data-throttle-name]'), lamp: $('[data-engines-lamp]') };
   const sasButton = $('[data-sas]');
   sasButton.addEventListener('click', toggleSas);
@@ -106,11 +106,13 @@ export function createFlightHud(root, { fireNextStage, toggleEngines, toggleSas,
     stages.fire.disabled = !ahead.length;
   }
 
-  function showReadouts({ altitude, speed, speedFrame, deltaV, notice, attitude, horizon, spin }) {
+  function showReadouts({ altitude, speed, speedFrame, deltaV, power, notice, attitude, horizon, spin }) {
     setText(readouts.altitude, altitude);
     setText(readouts.speed, speed);
     setText(readouts.speedFrame, speedFrame);
     setText(readouts.deltaV, deltaV);
+    setText(readouts.power, power);
+    readouts.power.parentElement.hidden = !power;
     setText(readouts.notice, notice);
     readouts.notice.hidden = !notice;
     const spinning = spin.degreesPerS >= 1 ? ` · spin ${Math.round(spin.degreesPerS)}°/s` : '';

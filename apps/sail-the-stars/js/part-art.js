@@ -8,6 +8,9 @@ export const OUTLINES = {
   sideSeparator: [[0, 0], [1, 0], [1, 1], [0, 1]],
   legs: [[0, 0], [0.3, 0], [1, 0.9], [1, 1], [0.6, 1], [0.6, 0.9], [0, 0.2]],
   telescope: [[0, 0], [1, 0], [1, 0.4], [0.8, 0.5], [0.8, 1], [0.2, 1], [0.2, 0.5], [0, 0.4]],
+  solarPanel: [[0, 0], [1, 0], [1, 1], [0, 1]],
+  battery: [[0, 0], [1, 0], [1, 1], [0, 1]],
+  rtg: [[0.3, 0], [0.7, 0], [0.7, 0.1], [1, 0.1], [1, 0.9], [0.7, 0.9], [0.7, 1], [0.3, 1], [0.3, 0.9], [0, 0.9], [0, 0.1], [0.3, 0.1]],
 };
 
 const PAINT = {
@@ -20,12 +23,16 @@ const PAINT = {
   sideSeparator: [148, 154, 162],
   legs: [112, 118, 126],
   telescope: [224, 200, 120],
+  solarPanel: [34, 52, 110],
+  battery: [180, 186, 194],
+  rtg: [70, 74, 80],
 };
 const CHUTE_ORANGE = [232, 118, 44];
 const STEEL = [150, 156, 163];
 const PUMP_GREY = [126, 132, 140];
 const WINDOW = '#16212d';
 const SEAM = 'rgba(0, 0, 0, 0.18)';
+const CELL_GAP = 'rgba(190, 200, 220, 0.35)';
 const STRINGER = 'rgba(0, 0, 0, 0.06)';
 const BOLT = 'rgba(20, 24, 30, 0.7)';
 const EDGE = 'rgba(4, 12, 24, 0.85)';
@@ -109,6 +116,16 @@ const DETAILS = {
     context.fillStyle = WINDOW;
     context.fillRect(box.left + 0.1 * box.width, box.top, 0.8 * box.width, 0.08 * box.height);
     line(context, box, [0, 0.4], [1, 0.4], SEAM);
+  },
+  solarPanel(context, box) {
+    for (let u = 1 / 6; u < 1; u += 1 / 6) line(context, box, [u, 0], [u, 1], CELL_GAP);
+    for (let v = 0.25; v < 1; v += 0.25) line(context, box, [0, v], [1, v], CELL_GAP);
+  },
+  battery(context, box) {
+    for (let u = 1 / 8; u < 1; u += 1 / 8) line(context, box, [u, 0], [u, 1], SEAM);
+  },
+  rtg(context, box) {
+    for (let v = 0.2; v < 0.9; v += 0.1) line(context, box, [0, v], [1, v], 'rgba(255, 255, 255, 0.12)');
   },
 };
 
