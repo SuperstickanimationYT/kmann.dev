@@ -55,6 +55,7 @@ const PALETTE_ICON_PX = 34;
 const COPY_LABEL_GAP_PX = 4;
 const COPY_LABEL_HEIGHT_PX = 14;
 const HANDLE = { widthPx: 24, heightPx: 8, reachPx: 16 };
+const DOUBLE_TAP_MS = 400;
 
 const overlapping = (p, q) => Math.min(p.right, q.right) - Math.max(p.left, q.left) > TOUCHING_M && Math.min(p.top, q.top) - Math.max(p.bottom, q.bottom) > TOUCHING_M;
 
@@ -153,7 +154,8 @@ export function createRocketEditor(panel) {
   let design = { parts: [] };
   let staging = [];
   let symmetry = 2;
-  let chosen = null;
+  let selected = [];
+  let lastTap = null;
   let drag = null;
   let resize = null;
   let view = null;
@@ -162,6 +164,12 @@ export function createRocketEditor(panel) {
   let pinch = null;
   const pointersOnGrid = new Map();
   let loose = new Set();
+
+  const lone = () => (selected.length === 1 ? selected[0] : null);
+  const isSelected = (part) => selected.includes(part);
+  const followMoves = (replaced) => {
+    selected = selected.map((part) => replaced.get(part) ?? part);
+  };
 
   function frameView() {
     const width = grid.clientWidth;
@@ -286,21 +294,23 @@ export function createRocketEditor(panel) {
     context.font = '12px system-ui, sans-serif';
     context.textBaseline = 'middle';
     const parts = resize?.preview?.parts ?? design.parts;
-    const highlighted = resize?.preview?.replaced.get(chosen) ?? chosen;
-    const outlineOf = (part) => (part === highlighted ? (resize?.preview?.problem ? BLUEPRINT.blocked : BLUEPRINT.chosen) : loose.has(part) ? BLUEPRINT.loose : null);
+    const highlighted = new Set(selected.map((part) => resize?.preview?.replaced.get(part) ?? part));
+    const outlineOf = (part) => (highlighted.has(part) ? (resize?.preview?.problem ? BLUEPRINT.blocked : BLUEPRINT.chosen) : loose.has(part) ? BLUEPRINT.loose : null);
     for (const part of parts) drawPart(context, part, outlineOf(part));
     const shown = parts.map((part) => ({ part, colour: outlineOf(part) ?? BLUEPRINT.line }));
     if (drag?.place) {
-      const dragged = { part: drag.place.placed, colour: drag.place.problem ? BLUEPRINT.blocked : BLUEPRINT.chosen };
+      const colour = drag.place.problem ? BLUEPRINT.blocked : BLUEPRINT.chosen;
+      const ghosts = drag.place.ghosts.map((part) => ({ part, colour }));
       context.globalAlpha = GHOST_OPACITY;
       context.setLineDash([5, 4]);
-      drawPart(context, dragged.part, dragged.colour);
+      for (const ghost of ghosts) drawPart(context, ghost.part, colour);
       context.setLineDash([]);
       context.globalAlpha = 1;
-      shown.push(dragged);
+      shown.push(...ghosts);
     }
     drawCopyLabels(context, shown);
-    if (highlighted && resizable(highlighted.type) && !drag?.place) drawHandle(context, handleOf(highlighted));
+    const tank = lone() && (resize?.preview?.replaced.get(lone()) ?? lone());
+    if (tank && resizable(tank.type) && !drag?.place) drawHandle(context, handleOf(tank));
   }
 
   function handleOf(part) {
@@ -324,8 +334,9 @@ export function createRocketEditor(panel) {
   }
 
   function onHandle(event) {
-    if (!chosen || !resizable(chosen.type) || drag) return false;
-    const { centreX, centreY } = handleOf(chosen);
+    const tank = lone();
+    if (!tank || !resizable(tank.type) || drag) return false;
+    const { centreX, centreY } = handleOf(tank);
     const { x, y } = onGrid(event);
     return Math.abs(x - centreX) <= HANDLE.widthPx / 2 + HANDLE.reachPx / 2 && Math.abs(y - centreY) <= HANDLE.reachPx;
   }
@@ -367,7 +378,7 @@ export function createRocketEditor(panel) {
       update();
       return;
     }
-    chosen = preview.replaced.get(chosen);
+    followMoves(preview.replaced);
     commit({ parts: preview.parts }, preview.replaced);
   }
 
@@ -422,10 +433,10 @@ export function createRocketEditor(panel) {
     const alone = staging[k].length === 1;
     const chip = document.createElement('span');
     chip.className = 'fh-editor-chip';
-    chip.classList.toggle('fh-editor-chip-chosen', part === chosen);
+    chip.classList.toggle('fh-editor-chip-chosen', isSelected(part));
     const name = partLabel(part);
     const choose = stagingButton(`Show the ${name} on the blueprint`, name, false, () => {
-      chosen = part;
+      selected = [part];
       update();
     });
     chip.append(
@@ -454,7 +465,8 @@ export function createRocketEditor(panel) {
   function describe() {
     stagesList.replaceChildren();
     warnings.replaceChildren();
-    removeButton.disabled = !chosen;
+    removeButton.disabled = !selected.length;
+    removeButton.textContent = selected.length > 1 ? `Remove ${selected.length} parts` : 'Remove part';
     if (!design.parts.length) {
       loose = new Set();
       total.textContent = 'Drag parts onto the grid, or click one to stack it on top.';
@@ -493,7 +505,7 @@ export function createRocketEditor(panel) {
       note.textContent = problem;
       return;
     }
-    chosen = placed;
+    selected = [placed];
     commit({ parts: [...design.parts, placed] });
   }
 
@@ -502,33 +514,90 @@ export function createRocketEditor(panel) {
     if (!drag.moved && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < DRAG_START_PIXELS) return;
     drag.moved = true;
     const at = toMetres(event.clientX, event.clientY);
-    const others = design.parts.filter((part) => part !== drag.from);
-    drag.place = at.inside ? snapped({ type: drag.type, lengthM: drag.lengthM }, drag.copies, at.x - drag.grabX, at.y - drag.grabY, others, 1 / view.scale) : null;
-    note.textContent = drag.place?.problem ?? (at.inside || !drag.from ? '' : 'Let go here to remove it.');
+    drag.place = at.inside ? (drag.group ? movedGroup(at) : movedPart(at)) : null;
+    note.textContent = drag.place?.problem ?? (at.inside || !drag.from ? '' : `Let go here to remove ${drag.group ? 'them' : 'it'}.`);
     draw();
+  }
+
+  function movedPart(at) {
+    const others = design.parts.filter((part) => part !== drag.from);
+    const place = snapped({ type: drag.type, lengthM: drag.lengthM }, drag.copies, at.x - drag.grabX, at.y - drag.grabY, others, 1 / view.scale);
+    return { ...place, ghosts: [place.placed] };
+  }
+
+  function movedGroup(at) {
+    const { group, grabM, outward } = drag;
+    const others = design.parts.filter((part) => !group.includes(part));
+    const reach = SNAP_PIXELS / view.scale;
+    const rects = group.map(rectOf);
+    const bottom = Math.min(...rects.map((rect) => rect.bottom));
+    const top = Math.max(...rects.map((rect) => rect.top));
+    const ys = [0, -bottom, ...others.map(rectOf).flatMap((rect) => [rect.top - bottom, rect.bottom - top, rect.bottom - bottom, rect.top - top])];
+    const dy = rounded(nearest(at.y - grabM.y, ys, reach));
+    const xs = [0, ...group.flatMap((part) => others.map((other) => rectOf(other).right + specOf(part).widthM / 2 - part.x))];
+    const offMiddle = group.every(({ x }) => x > 0);
+    const dx = offMiddle ? rounded(nearest(outward * (at.x - grabM.x), xs, reach)) : 0;
+    const moved = new Map(group.map((part) => [part, { ...part, x: rounded(part.x + dx), y: rounded(part.y + dy) }]));
+    const problem = [...moved.values()].map((part) => problemWith(part, others)).find(Boolean) ?? null;
+    return { moved, problem, ghosts: [...moved.values()] };
+  }
+
+  function linkedTo(start, joins = () => true) {
+    const group = [start];
+    for (let k = 0; k < group.length; k++) {
+      for (const part of design.parts) if (joins(part) && !group.includes(part) && touching(part, group[k])) group.push(part);
+    }
+    return group;
+  }
+
+  function selectionNote() {
+    const one = lone();
+    if (one && resizable(one.type)) return 'Drag the handle on top to change its length. Tap more parts to add them.';
+    if (one) return 'Tap more parts to add them, or double-tap to select everything attached.';
+    return selected.length > 1 ? `${selected.length} parts selected: drag one to move them all.` : '';
+  }
+
+  function tap(part) {
+    const now = performance.now();
+    const twice = lastTap?.part === part && now - lastTap.at < DOUBLE_TAP_MS;
+    lastTap = twice ? null : { part, at: now };
+    if (twice) selected = [...new Set([...selected, ...linkedTo(part)])];
+    else selected = isSelected(part) ? selected.filter((other) => other !== part) : [...selected, part];
+    note.textContent = selectionNote();
+  }
+
+  function dropGroup(place, released) {
+    if (place && !place.problem) {
+      followMoves(place.moved);
+      commit({ parts: design.parts.map((part) => place.moved.get(part) ?? part) }, place.moved);
+    } else if (!place && released) removeSelected();
+    else update();
   }
 
   function endDrag(event) {
     if (!drag || event.pointerId !== drag.pointerId) return;
-    const { from, place, moved, type } = drag;
+    const { from, place, moved, type, group } = drag;
     drag = null;
     if (event.type === 'pointercancel' && !moved) {
       update();
       return;
     }
-    const others = design.parts.filter((part) => part !== from);
     if (!moved) {
-      if (from) chosen = from;
-      if (from && resizable(from.type)) note.textContent = 'Drag the handle on top to change its length.';
+      if (from) tap(from);
       else stackOnTop(type);
       update();
       return;
     }
+    if (group) {
+      dropGroup(place, event.type === 'pointerup');
+      return;
+    }
+    const others = design.parts.filter((part) => part !== from);
     if (place && !place.problem) {
-      chosen = place.placed;
+      selected = [place.placed];
       commit({ parts: [...others, place.placed] }, new Map(from ? [[from, place.placed]] : []));
     } else if (from && !place && event.type === 'pointerup') {
-      chosen = null;
+      selected = [];
       note.textContent = `${PART_NAMES[from.type]} removed.`;
       commit({ parts: others });
     } else update();
@@ -634,7 +703,7 @@ export function createRocketEditor(panel) {
     if (onHandle(event)) {
       event.preventDefault();
       grid.setPointerCapture(event.pointerId);
-      resize = { pointerId: event.pointerId, part: chosen, preview: null };
+      resize = { pointerId: event.pointerId, part: lone(), preview: null };
       return;
     }
     const at = toMetres(event.clientX, event.clientY);
@@ -646,6 +715,10 @@ export function createRocketEditor(panel) {
       return;
     }
     const sign = at.x < 0 && part.copies > 1 ? -1 : 1;
+    if (isSelected(part) && selected.length > 1) {
+      startDrag(event, { group: selected, from: part, grabM: at, outward: sign });
+      return;
+    }
     startDrag(event, { type: part.type, lengthM: part.lengthM, copies: part.copies > 1 ? part.copies : symmetry, from: part, grabX: at.x - part.x * sign, grabY: at.y - part.y });
   });
 
@@ -686,7 +759,8 @@ export function createRocketEditor(panel) {
     }
     if (pan?.pointerId === event.pointerId) {
       if (!pan.moved) {
-        chosen = null;
+        selected = [];
+        note.textContent = '';
         update();
       }
       pan = null;
@@ -718,41 +792,34 @@ export function createRocketEditor(panel) {
   function chooseSymmetry(copies) {
     symmetry = copies;
     showSymmetry();
-    if (!chosen || chosen.copies === 1) return;
-    const group = sideGroup(chosen);
+    const sides = selected.filter((part) => part.copies > 1);
+    if (!sides.length) return;
+    const group = [...new Set(sides.flatMap((part) => linkedTo(part, (other) => other.copies > 1)))];
     const regrouped = new Map(group.map((part) => [part, { ...part, copies }]));
     const kept = design.parts.filter((part) => !regrouped.has(part));
     const problem = [...regrouped.values()].map((part) => problemWith(part, kept)).find(Boolean);
     note.textContent = problem ?? '';
     if (problem) return;
-    chosen = regrouped.get(chosen);
+    followMoves(regrouped);
     commit({ parts: design.parts.map((part) => regrouped.get(part) ?? part) }, regrouped);
   }
 
-  function sideGroup(start) {
-    const group = [start];
-    for (let k = 0; k < group.length; k++) {
-      for (const part of design.parts) if (part.copies > 1 && !group.includes(part) && touching(part, group[k])) group.push(part);
-    }
-    return group;
+  function removeSelected() {
+    if (!selected.length) return;
+    const gone = new Set(selected);
+    note.textContent = gone.size > 1 ? `${gone.size} parts removed.` : `${PART_NAMES[selected[0].type]} removed.`;
+    selected = [];
+    commit({ parts: design.parts.filter((part) => !gone.has(part)) });
   }
 
-  function removeChosen() {
-    if (!chosen) return;
-    const gone = chosen;
-    chosen = null;
-    note.textContent = `${PART_NAMES[gone.type]} removed.`;
-    commit({ parts: design.parts.filter((part) => part !== gone) });
-  }
-
-  removeButton.addEventListener('click', removeChosen);
+  removeButton.addEventListener('click', removeSelected);
   panel.querySelector('[data-editor-default]').addEventListener('click', () => replace(DEFAULT_DESIGN));
   panel.querySelector('[data-editor-clear]').addEventListener('click', () => replace({ parts: [] }));
   panel.querySelector('[data-editor-auto-stage]').addEventListener('click', () => {
     note.textContent = 'Stages set automatically: separators deepest first, then the parachutes.';
     restage(autoStaging());
   });
-  panel.addEventListener('keydown', (event) => (event.key === 'Delete' || event.key === 'Backspace') && removeChosen());
+  panel.addEventListener('keydown', (event) => (event.key === 'Delete' || event.key === 'Backspace') && removeSelected());
   grid.addEventListener('contextmenu', (event) => event.preventDefault());
   new ResizeObserver(draw).observe(grid);
 
@@ -763,7 +830,7 @@ export function createRocketEditor(panel) {
   }
 
   function replace(next) {
-    chosen = null;
+    selected = [];
     framing = null;
     note.textContent = '';
     useDesign(next);
@@ -786,7 +853,7 @@ export function createRocketEditor(panel) {
       panel.hidden = false;
       document.body.classList.add('fh-building');
       useDesign(current);
-      chosen = null;
+      selected = [];
       framing = null;
       note.textContent = '';
       chooseSymmetry(symmetry);
