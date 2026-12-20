@@ -460,6 +460,14 @@ function cheatChanged(_, key) {
   viewChanged();
 }
 
+const solarFilterButton = $('[data-solar-filter]');
+const solarFilterOn = () => solarFilterButton.getAttribute('aria-pressed') === 'true';
+function setSolarFilter(on) {
+  solarFilterButton.setAttribute('aria-pressed', String(on));
+  renderer?.filterSunlight(on);
+  viewChanged();
+}
+
 function visibilityChanged() {
   renderer?.hideLayers(hiddenLayers());
   viewChanged();
@@ -2547,6 +2555,7 @@ window.addEventListener('keydown', (event) => {
   else if (event.code === 'Slash' && game.mode.solarSystem) changeTime(togglePause);
   else if (event.code === 'KeyO' && game.mode.solarSystem) setOrbits(!orbitsShown());
   else if (event.code === 'KeyU' && !lineupButton.hidden) setLineup(!lineup);
+  else if (event.code === 'KeyH') setSolarFilter(!solarFilterOn());
   else if (event.code === 'KeyL' && game.mode.labels) setLabels(!labelsToggle.checked);
   else if (event.code === 'KeyP' && game.mode.longExposure) setLongExposure(!longExposureToggle.checked);
   else if (event.code === 'Escape') {
@@ -2609,6 +2618,7 @@ giveUpButton.addEventListener('click', () => {
 $('[data-jump]').addEventListener('click', jump);
 orbitsButton.addEventListener('click', () => setOrbits(!orbitsShown()));
 lineupButton.addEventListener('click', () => setLineup(!lineup));
+solarFilterButton.addEventListener('click', () => setSolarFilter(!solarFilterOn()));
 window.addEventListener('resize', () => {
   if (lineup) lineup.room = lineupRoom();
 });
