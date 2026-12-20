@@ -1316,7 +1316,7 @@ function flightStep(seconds) {
   const pitch = (held.has('ArrowUp') ? 1 : 0) - (held.has('ArrowDown') ? 1 : 0) + turnStick.along;
   const roll = (held.has('KeyE') ? 1 : 0) - (held.has('KeyQ') ? 1 : 0);
   const zoomShare = Math.min(1, fieldHeight / EYE_FIELD_HEIGHT);
-  const spun = agency.aboard() && solarFrame && agency.spinRocket([pitch * zoomShare, yaw * zoomShare, roll], seconds);
+  const spun = agency.aboard() && solarFrame && agency.spinRocket([pitch * zoomShare, yaw * zoomShare, roll]);
   if (!agency.aboard() || !solarFrame) {
     if (yaw) game.ship = turn(game.ship, 'up', -yaw * LOOK_RATE * zoomShare * seconds);
     if (pitch) game.ship = turn(game.ship, 'right', pitch * LOOK_RATE * zoomShare * seconds);

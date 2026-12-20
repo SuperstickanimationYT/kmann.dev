@@ -26,10 +26,12 @@ function panelWatts(vehicle, { sunInModel, sunlitShare, sunDistanceKm }) {
 
 const rtgWatts = (vehicle, ms, fueledMs) => summed(vehicle, 'rtg', ({ wattsAtFueling }) => wattsAtFueling) * 0.5 ** (Math.max(0, ms - fueledMs) / MS_PER_YEAR / PLUTONIUM_238_HALF_LIFE_YEARS);
 
-export function stepPower(power, vehicle, { ms, seconds, sunlight }) {
+export function stepPower(power, vehicle, { ms, seconds, sunlight, wheelW }) {
   power.generatedW = panelWatts(vehicle, sunlight) + rtgWatts(vehicle, ms, power.fueledMs);
-  power.drawnW = drawWatts(vehicle);
+  power.drawnW = drawWatts(vehicle) + wheelW;
   power.storedWh = Math.min(batteryWattHours(vehicle), Math.max(0, power.storedWh + ((power.generatedW - power.drawnW) * seconds) / SECONDS_PER_HOUR));
 }
 
 export const powered = (power) => power.generatedW >= power.drawnW || power.storedWh > 0;
+
+export const spareShare = (power, vehicle, wantedW) => (power.storedWh > 0 ? 1 : Math.max(0, Math.min(1, (power.generatedW - drawWatts(vehicle)) / wantedW)));

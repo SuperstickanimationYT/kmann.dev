@@ -7,12 +7,17 @@ const APPLIED_SOLAR_PANEL = { wattsPerM2: 230, wattsPerKg: 105 };
 const SOLAR_PANEL_SIZE_M = { widthM: 3, heightM: 2 };
 const GS_YUASA_LSE134_CELL = { kg: 3.53, ampHours: 134, volts: 3.7 };
 const BATTERY_CELLS = 8;
+export const DRACO = { thrustN: 400, ispS: 300 };
+const DRAGON_2 = { dracos: 16, propellantKg: 2562 };
+export const DRACOS_THRUST_N = DRAGON_2.dracos * DRACO.thrustN;
+const HONEYWELL_HR16_100 = { kg: 12, momentumNms: 100, torqueNm: 0.4, peakW: 195 };
+const WHEELS_PER_ASSEMBLY = 3;
 const TOUCHING_M = 0.01;
 const POSITION_DECIMALS = 1000;
 export const SYMMETRIES = [2, 3, 4, 6, 8];
 
 export const PARTS = {
-  capsule: { widthM: 3.7, heightM: 3.5, kg: 6000 },
+  capsule: { widthM: 3.7, heightM: 3.5, kg: 6000, rcsKg: DRAGON_2.propellantKg },
   tank: { widthM: 3.7, heightM: 4, kg: 2000, fuelKg: 44000 },
   engine: { widthM: 1.2, heightM: 2.4, kg: 470, thrustN: { sea: 845e3, vacuum: 914e3 }, ispS: { sea: 282, vacuum: 311 } },
   separator: { widthM: 3.7, heightM: 0.4, kg: 300, separates: true },
@@ -24,6 +29,7 @@ export const PARTS = {
   solarPanel: { ...SOLAR_PANEL_SIZE_M, kg: (SOLAR_PANEL_SIZE_M.widthM * SOLAR_PANEL_SIZE_M.heightM * APPLIED_SOLAR_PANEL.wattsPerM2) / APPLIED_SOLAR_PANEL.wattsPerKg, wattsPerM2AtEarth: APPLIED_SOLAR_PANEL.wattsPerM2 },
   battery: { widthM: 0.4, heightM: 0.3, kg: BATTERY_CELLS * GS_YUASA_LSE134_CELL.kg, wattHours: BATTERY_CELLS * GS_YUASA_LSE134_CELL.ampHours * GS_YUASA_LSE134_CELL.volts },
   rtg: { widthM: 0.42, heightM: 1.14, kg: 55.9, wattsAtFueling: 245.7 },
+  reactionWheel: { widthM: 0.5, heightM: 0.6, kg: WHEELS_PER_ASSEMBLY * HONEYWELL_HR16_100.kg, wheel: HONEYWELL_HR16_100 },
 };
 
 const stack = (types) => {
@@ -85,7 +91,7 @@ export function settled(design) {
 }
 
 export function assemble(design) {
-  const entries = design.parts.map((part, id) => ({ ...part, id, fuelKg: (PARTS[part.type].fuelKg ?? 0) * part.copies, strandedKg: 0 }));
+  const entries = design.parts.map((part, id) => ({ ...part, id, fuelKg: (PARTS[part.type].fuelKg ?? 0) * part.copies, strandedKg: 0, rcsKg: fullRcsKg(part) }));
   const links = entries.map((entry) => entries.filter((other) => other !== entry && touching(entry, other)).map(({ id }) => id));
   const capsule = entries.find(({ type }) => type === 'capsule');
   const root = capsule ? capsule.id : entries.reduce((top, entry) => (rectOf(entry).top > rectOf(top).top ? entry : top)).id;
@@ -127,14 +133,28 @@ function sections(vehicle) {
 
 const nozzleFree = (vehicle, engine) => !vehicle.links[engine.id].some((id) => vehicle.attached.has(id) && rests(engine, vehicle.entries[id]));
 
-export const massKg = (vehicle) => attachedEntries(vehicle).reduce((sum, entry) => sum + PARTS[entry.type].kg * entry.copies + entry.fuelKg + entry.strandedKg, 0);
+export const massKg = (vehicle) => attachedEntries(vehicle).reduce((sum, entry) => sum + PARTS[entry.type].kg * entry.copies + entry.fuelKg + entry.strandedKg + entry.rcsKg, 0);
 
 const fullFuelKg = (entry) => (PARTS[entry.type].fuelKg ?? 0) * entry.copies;
+const fullRcsKg = (entry) => (PARTS[entry.type].rcsKg ?? 0) * entry.copies;
+
+export const rcsLeftKg = (vehicle) => attachedEntries(vehicle).reduce((sum, entry) => sum + entry.rcsKg, 0);
+export const carriesRcs = (vehicle) => attachedEntries(vehicle).some((entry) => fullRcsKg(entry) > 0);
+
+export function useRcs(vehicle, kg) {
+  let wanted = kg;
+  for (const entry of attachedEntries(vehicle)) {
+    const used = Math.min(entry.rcsKg, wanted);
+    entry.rcsKg -= used;
+    wanted -= used;
+  }
+}
 
 export function refuel(vehicle) {
   for (const entry of attachedEntries(vehicle)) {
     entry.fuelKg = fullFuelKg(entry);
     entry.strandedKg = 0;
+    entry.rcsKg = fullRcsKg(entry);
   }
 }
 

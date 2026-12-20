@@ -1,5 +1,5 @@
 {
-  "bytes": 11307703,
+  "bytes": 11320950,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -159,6 +159,7 @@
     "js/ring-profile.js",
     "js/river-ribbons.js",
     "js/rivers.js",
+    "js/rocket-attitude.js",
     "js/rocket-burn.js",
     "js/rocket-camera.js",
     "js/rocket-editor.js",
