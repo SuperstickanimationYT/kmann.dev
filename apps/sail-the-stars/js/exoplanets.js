@@ -8,7 +8,7 @@ import { DEGREES, directionFromEquatorial, equatorialToFrame, fromHeliocentric, 
 import { createRandom } from './random.js';
 import { orbitPoint } from './kepler.js';
 import { apparentRadiusKm, PULSAR_SYSTEMS } from './pulsars.js';
-import { facingParent, inStarlight, KM_PER_AU, ORBIT_PATH_POINTS, SUN_RADIUS_KM, SYNCHRONOUS_LOOKAHEAD_DAYS } from './solar-system.js';
+import { facingParent, inStarlight, KM_PER_AU, ORBIT_PATH_POINTS, SUN_KELVIN, SUN_RADIUS_KM, SYNCHRONOUS_LOOKAHEAD_DAYS } from './solar-system.js';
 import { speculationShown } from './speculation.js';
 import { stellarProperties, temperatureFromColour } from './stellar-properties.js';
 import { drawCompanions, planetHosts, PLANETS_KEPT_IN_CLOSE_BINARIES, PLANETS_SUPPRESSED_WITHIN_AU } from './multiple-stars.js';
@@ -20,7 +20,7 @@ const EARTH_RADIUS_KM = 6371;
 const UNIX_EPOCH_JD = 2440587.5;
 const MS_PER_DAY = 86400000;
 const KM_S_PER_MAS_YR_KPC = 4.74047;
-export const SUN_KELVIN = 5772;
+export { SUN_KELVIN };
 const SUN_ABSOLUTE = 4.83;
 export const DISPLAY_GAMMA = 0.45;
 export const EYE_ADAPTS_TO_STARLIGHT = 0.5;
@@ -380,12 +380,12 @@ function buildSystem(data, { random, toFrame, catalogueStar: listed }) {
   });
   const north = data.hole?.pole ?? (data.pulsar?.spin && spinFromSky(data.pulsar.spin, toFrame, random)) ?? normalize(toFrame(poleOf(planets[0]?.orbit ?? { inclination: madeUpInclination * DEGREES, node })));
   const meridian = normalize(cross(north, [0.3, 0.5, 0.8]));
-  const star = { name: data.name, iauName: data.iau?.star, kind: 'star', radiusKm, tint: light, magnitude: absolute, host: data.name, hole: data.hole, pulsar: data.pulsar, north, meridian, fromSunKm: [0, 0, 0] };
+  const star = { name: data.name, iauName: data.iau?.star, kind: 'star', radiusKm, kelvin: data.kelvin, solarMasses: data.mass, tint: light, magnitude: absolute, host: data.name, hole: data.hole, pulsar: data.pulsar, north, meridian, fromSunKm: [0, 0, 0] };
   const relativeAt = ({ orbit }, ms) => toFrame(orbitPoint({ ...orbit, meanAnomaly: orbit.meanAnomalyAt(ms) }));
   const companionStars = companions.map((member) => ({
     ...member,
     orbit: orbitOf(member.orbit, node, madeUpInclination, random),
-    body: { name: `${data.name} ${member.label}`, kind: 'star', companion: true, colour: member.colour, radiusKm: member.radius * SUN_RADIUS_KM, tint: whiteForSunlight(member.kelvin), magnitude: member.absolute, host: data.name, north, meridian },
+    body: { name: `${data.name} ${member.label}`, kind: 'star', companion: true, colour: member.colour, radiusKm: member.radius * SUN_RADIUS_KM, kelvin: member.kelvin, solarMasses: member.mass, tint: whiteForSunlight(member.kelvin), magnitude: member.absolute, host: data.name, north, meridian },
   }));
   const [second, third] = companionStars;
   const secondShare = second ? second.mass / (data.mass + second.mass) : 0;
