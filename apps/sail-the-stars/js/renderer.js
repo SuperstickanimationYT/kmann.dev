@@ -13,7 +13,7 @@ import { planckNanomaggies } from './warp.js';
 import {
   BODIES_FRAGMENT, CAMERA_BODIES_FRAGMENT, CAMERA_STAR_FRAGMENT, CAMERA_STAR_VERTEX, CLOUD_BAKED_OCTAVES, CLOUD_BILLOWS_FRAGMENT, CLOUD_FRAGMENT, CLOUD_MAP_SIZE, CLOUD_NEARBY_FRAGMENT, CLOUD_NEARBY_WIDTH, DEVELOP_FRAGMENT, EARTH_CLOUDS, LAYERS_PER_MAP,
   EYE_FRAGMENT, EYE_STAR_FRAGMENT, EYE_STAR_VERTEX, FULLSCREEN_VERTEX,
-  GROUND_DETAIL_PERIOD_CELLS, GROUND_DETAIL_SLOPE_RANGE, GROUND_SKY_FRAGMENT, FILL_STAR_TRAIL, LATTICE_PERIOD, MAX_BODIES, MAX_HAZY, MAX_GALAXIES, MAX_NEBULAE, NOISE_SIZE, OTHER_SUNS_PER_BODY,
+  GROUND_DETAIL_PERIOD_CELLS, GROUND_DETAIL_SLOPE_RANGE, GROUND_SKY_FRAGMENT, FILL_STAR_TRAIL, LATTICE_PERIOD, DISK_FADE_RADIUS_PIXELS, MAX_BODIES, MAX_HAZY, MAX_GALAXIES, MAX_NEBULAE, NOISE_SIZE, OTHER_SUNS_PER_BODY,
   PATCH_FRAGMENT, PATCH_VERTEX, RIVER_FRAGMENT, RIVER_VERTEX, SAMPLE_FRAGMENT, SAMPLE_LOG_FLOOR, SAMPLE_LOG_SPAN, ROCK_SHADOW_LAYER, SHADOW_CASCADES, SHADOW_FRAGMENT, SHADOW_VERTEX,
   SKY_FRAGMENT, SKY_FROM_CUBE_FRAGMENT, SURFACES_FRAGMENT, INVENTED_SURFACES_FRAGMENT, TABLE_HEIGHT, TABLE_ROWS, TABLE_WIDTH,
   FAINTEST_PHOTO_STAR, METER_FRAGMENT, UNRESOLVED_FARTHEST, UNRESOLVED_NEAREST, UNRESOLVED_STEPS,
@@ -406,11 +406,15 @@ function groundDetailTexels() {
 const NO_WARP = { uWarpAxis: [0, 0, 1, 0], uGlareLux: 0, uShutter: 0 };
 const NO_FLASH = { uFlashingStar: { int: -1 }, uFlash: [1, 1] };
 const flashUniforms = (flash) => (flash ? { uFlashingStar: { int: flash.star }, uFlash: [flash.share, flash.peak] } : NO_FLASH);
-const NO_HOST = { uHostStar: { int: -1 }, uHostOffset: [0, 0, 0], uOnlyHostStar: { int: 0 } };
-const hostUniforms = (host, onlyHost = false) => (host ? { uHostStar: { int: host.star }, uHostOffset: host.offsetPc, uOnlyHostStar: { int: onlyHost ? 1 : 0 } } : NO_HOST);
-const HOST_DISK_FROM_PIXELS = 1.25;
-const hostShowsDisk = (bodies, pixelAngle) =>
-  (bodies ?? []).some(({ body, offsetKm }) => body.kind === 'star' && !body.orbit && body.radiusKm / Math.hypot(...offsetKm) >= HOST_DISK_FROM_PIXELS * pixelAngle);
+const NO_HOST = { uHostStar: { int: -1 }, uHostOffset: [0, 0, 0], uOnlyHostStar: { int: 0 }, uHostShown: 1 };
+const hostUniforms = (host, { drawn, hostShown }) => (host ? { uHostStar: { int: host.star }, uHostOffset: host.offsetPc, uOnlyHostStar: { int: drawn === 'host' ? 1 : 0 }, uHostShown: hostShown } : NO_HOST);
+const smoothstep = (low, high, x) => {
+  const t = Math.min(1, Math.max(0, (x - low) / (high - low)));
+  return t * t * (3 - 2 * t);
+};
+const hostDiskShown = (bodies, pixelAngle) =>
+  Math.max(0, ...(bodies ?? []).filter(({ body }) => body.kind === 'star' && !body.orbit).map(({ body, offsetKm }) => smoothstep(DISK_FADE_RADIUS_PIXELS.gone, DISK_FADE_RADIUS_PIXELS.whole, body.radiusKm / Math.hypot(...offsetKm) / pixelAngle)));
+const NO_EYE_STARS = { drawn: 'none', hostShown: 0 };
 
 const STAR_POINT_SLOPE = 0.16;
 const STAR_POINT_POWER = 2.5 * STAR_POINT_SLOPE;
@@ -903,9 +907,10 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   const pointStarsHidden = () => layersHidden.stars || layersHidden.airyDisks;
   const hiddenLayerUniforms = () => ({ uSpikesHidden: layersHidden.spikes ? 1 : 0, uAiryDisksHidden: pointStarsHidden() ? 1 : 0, uStarsHidden: layersHidden.stars ? 1 : 0 });
   const eyeStarsDrawn = (host, bodies, pixelAngle) => {
-    if (layersHidden.stars) return 'none';
-    if (!layersHidden.airyDisks) return 'all';
-    return host && hostShowsDisk(bodies, pixelAngle) ? 'host' : 'none';
+    if (layersHidden.stars) return NO_EYE_STARS;
+    if (!layersHidden.airyDisks) return { drawn: 'all', hostShown: 1 };
+    const hostShown = host ? hostDiskShown(bodies, pixelAngle) : 0;
+    return hostShown > 0 ? { drawn: 'host', hostShown } : NO_EYE_STARS;
   };
 
   function hideLayers(hidden) {
@@ -1717,10 +1722,10 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     blackHoleView.bindStarImages(eyeStarProgram);
     uploadStars(companionStars, companionStarPoints(bodies));
     const starsDrawn = eyeStarsDrawn(host, bodies, view.pixelAngle);
-    for (const image of starsDrawn === 'none' ? [] : lens?.starImages ?? ONE_STAR_IMAGE) {
+    for (const image of starsDrawn.drawn === 'none' ? [] : lens?.starImages ?? ONE_STAR_IMAGE) {
       const shared = { uWhiteBalance: WHITE_BALANCE, uStarShift: motion?.starShiftPc ?? NO_STAR_SHIFT, uHole: NO_HOLE, ...lens?.starUniforms, uHoleImage: { int: image } };
-      drawStars(eyeStarProgram, eyeStars, view, { ...shared, uAnchorShift: view.anchorShift, ...flashUniforms(flash), ...hostUniforms(host, starsDrawn === 'host') }, HIDDEN_BEHIND_FOREGROUND);
-      if (starsDrawn === 'all' && companionStars.count) drawStars(eyeStarProgram, companionStars, view, { ...shared, uAnchorShift: NO_STAR_SHIFT, ...NO_FLASH, ...NO_HOST }, HIDDEN_BEHIND_FOREGROUND);
+      drawStars(eyeStarProgram, eyeStars, view, { ...shared, uAnchorShift: view.anchorShift, ...flashUniforms(flash), ...hostUniforms(host, starsDrawn) }, HIDDEN_BEHIND_FOREGROUND);
+      if (starsDrawn.drawn === 'all' && companionStars.count) drawStars(eyeStarProgram, companionStars, view, { ...shared, uAnchorShift: NO_STAR_SHIFT, ...NO_FLASH, ...NO_HOST }, HIDDEN_BEHIND_FOREGROUND);
     }
     if (lens?.farStarImages && !pointStarsHidden()) drawFarStars(view, beyond, lens);
     const plumed = plumes && !warp && bodies?.find(({ body }) => body.plumes);

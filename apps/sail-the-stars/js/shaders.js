@@ -13,6 +13,7 @@ import { ANCHOR_METRES, COARSEST_CRATER_MAP_TEXELS, COARSEST_CRATER_OCTAVE, COAS
 export const LAYERS_PER_MAP = 3;
 export const MAX_NEBULAE = 64;
 export const MAX_BODIES = 12;
+export const DISK_FADE_RADIUS_PIXELS = { gone: 0.5, whole: 2 };
 export const OTHER_SUNS_PER_BODY = 2;
 export const FILL_STAR_TRAIL = { points: 20, nearestPc: 0.25, coarseStepPc: 4096 };
 export const GROUND_HIT = 2;
@@ -3090,7 +3091,7 @@ vec4 bodiesColour(vec3 direction) {
     float along = seen.along;
     float miss = seen.miss;
     float pointSigma = POINT_SIGMA_PIXELS * uPixelAngle;
-    float pointLike = 1.0 - smoothstep(0.5, 2.0, radius / uPixelAngle);
+    float pointLike = 1.0 - smoothstep(${DISK_FADE_RADIUS_PIXELS.gone.toFixed(1)}, ${DISK_FADE_RADIUS_PIXELS.whole.toFixed(1)}, radius / uPixelAngle);
     float pointShown = (1.0 - uAiryDisksHidden) * pointLike;
     float shownAsDisk = 1.0 - uAiryDisksHidden * pointLike;
     float cover = shownAsDisk * seen.cover;
@@ -4749,6 +4750,7 @@ uniform int uFlashingStar;
 uniform vec2 uFlash;
 uniform int uHostStar;
 uniform vec3 uHostOffset;
+uniform float uHostShown;
 uniform int uOnlyHostStar;
 const float POINT_BRIGHTNESS_POWER = 2.5 * 0.16;
 const int FIRST_FAR_IMAGE = 2;
@@ -4889,6 +4891,7 @@ void main() {
   vec3 tint = bandFluxes(aLook.y) * extinction / uWhiteBalance;
   tint /= max(max(tint.r, tint.g), tint.b);
   vColour = mix(vec3(0.9, 0.93, 1.0), tint, colourShare) * brightness;
+  if (gl_VertexID == uHostStar) vColour *= uHostShown;
   if (seenMagnitude < BRIGHTER_THAN_ANY_OTHER_STAR) vColour *= uSunSeen;
   vSpread = 1.0 + max(0.0, 4.0 - seenMagnitude) * 0.5;
   vGlare = clamp(-1.0 - seenMagnitude, 0.0, 10.0);
