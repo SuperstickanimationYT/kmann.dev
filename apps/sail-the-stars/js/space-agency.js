@@ -1193,7 +1193,7 @@ export function createSpaceAgency(host) {
     const engines = rocket.firing ? firingEngines(vehicle) : [];
     const { thrustN, engines: count } = thrustOf(vehicle, rocket.seaLevels);
     const wheelShare = turnsWithWheels(vehicle) ? spareShare(rocket.power, vehicle, wheelPeakW(vehicle)) : 0;
-    return authorityOf(vehicle, { engines, thrustPerEngineN: count ? (thrustN / count) * rocket.firing : 0, wheelShare, rcsLeft: rcsLeftKg(vehicle) > 0 });
+    return authorityOf(vehicle, { engines, thrustPerEngineN: count ? (thrustN / count) * rocket.firing : 0, wheelShare, wheelStrength: agencyRules().wheelStrength, rcsLeft: rcsLeftKg(vehicle) > 0 });
   }
 
   function wantedTorque(push, axes, authority, seconds) {

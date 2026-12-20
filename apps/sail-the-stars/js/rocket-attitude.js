@@ -57,15 +57,16 @@ const wheelCount = (vehicle) => attachedEntries(vehicle).filter(({ type }) => ty
 
 export const turnsWithWheels = (vehicle) => wheelCount(vehicle) > 0;
 
-export function authorityOf(vehicle, { engines, thrustPerEngineN, wheelShare, rcsLeft }) {
+export function authorityOf(vehicle, { engines, thrustPerEngineN, wheelShare, wheelStrength, rcsLeft }) {
   const { centreM, momentsKgM2 } = inertiaOf(vehicle);
   const dracos = rcsLeft ? dracoTorques(vehicle, centreM) : NO_DRACOS;
   const { torqueNm, momentumNms } = PARTS.reactionWheel.wheel;
   return {
     momentsKgM2,
     gimbal: engines.length ? gimbalTorques(engines, thrustPerEngineN, centreM) : NO_TORQUE,
-    wheel: AXES.map(() => wheelCount(vehicle) * torqueNm * wheelShare),
-    wheelHoldsNms: wheelCount(vehicle) * momentumNms,
+    wheel: AXES.map(() => wheelCount(vehicle) * torqueNm * wheelStrength * wheelShare),
+    wheelHoldsNms: wheelCount(vehicle) * momentumNms * wheelStrength,
+    wheelStrength,
     rcs: dracos.torquesNm,
     rcsThrustsN: dracos.thrustsN,
   };
@@ -96,7 +97,7 @@ export function share(wanted, authority, wheelNms, seconds) {
     if (fromRcs) rcsNewtonSeconds += (Math.abs(fromRcs) / authority.rcs[axis]) * authority.rcsThrustsN[axis] * seconds;
   }
   const { torqueNm, peakW } = PARTS.reactionWheel.wheel;
-  return { torqueNm: given, wheelNms: wheelAfter, rcsKg: rcsNewtonSeconds * DRACO_FLOW_KG_PER_N_S, wheelW: (wheelNmUsed / torqueNm) * peakW };
+  return { torqueNm: given, wheelNms: wheelAfter, rcsKg: rcsNewtonSeconds * DRACO_FLOW_KG_PER_N_S, wheelW: (wheelNmUsed / (torqueNm * authority.wheelStrength)) * peakW };
 }
 
 export const steeredTorque = (push, authority) => mostTorque(authority).map((most, axis) => push[axis] * most);
