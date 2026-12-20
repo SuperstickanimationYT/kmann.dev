@@ -123,7 +123,7 @@
     <p data-pick-kind></p>
     <dl data-pick-facts></dl>
     <p class="fh-pick-note" data-pick-note></p>
-    <div class="fh-actions fh-pick-warp"><button type="button" class="fh-primary" data-pick-warp>Warp here</button><button type="button" data-pick-mission-start hidden></button></div>
+    <div class="fh-actions fh-pick-warp"><button type="button" class="fh-primary" data-pick-warp data-needs-warp-cheat>Warp here</button><button type="button" data-pick-mission-start hidden></button></div>
   </aside>
   <aside class="fh-burn" data-burn hidden aria-label="Planned burn">
     <button type="button" class="fh-pick-close" data-burn-close aria-label="Close the burn plan">&times;</button>
@@ -167,7 +167,7 @@
       <label for="fh-select" class="fh-visually-hidden">Select a place</label>
       <input id="fh-select" type="search" list="fh-select-list" data-select placeholder="Select: Sun, Rigel, Orion Nebula…" autocomplete="off" autocapitalize="off" enterkeyhint="go">
       <button type="button" data-recent-open aria-expanded="false" aria-controls="fh-recent" aria-description="Places you selected lately"><svg class="fh-icon" aria-hidden="true"><use href="#icon-recent"/></svg><span class="fh-name">Recent</span></button>
-      <button type="button" class="fh-primary" data-warp-selection aria-description="Fly to the selected place"><svg class="fh-icon" aria-hidden="true"><use href="#icon-warp"/></svg><span class="fh-name">Warp</span></button>
+      <button type="button" class="fh-primary" data-warp-selection data-needs-warp-cheat aria-description="Fly to the selected place"><svg class="fh-icon" aria-hidden="true"><use href="#icon-warp"/></svg><span class="fh-name">Warp</span></button>
       <datalist id="fh-select-list" data-select-list></datalist>
       <div class="fh-recent" id="fh-recent" data-recent hidden>
         <h2>Recently selected</h2>

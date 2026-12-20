@@ -10,6 +10,7 @@ export const CHEATS = [
   { key: 'noHeat', name: 'No reentry heat', icon: 'icon-no-heat', about: 'Air no longer heats the rocket, however fast it flies through.' },
   { key: 'daylight', name: '24/7 daylight', icon: 'icon-daylight', about: 'Every planet and moon is lit on the side you see, and wherever you land the sun stands overhead.' },
   { key: 'unlimitedFuel', name: 'Unlimited fuel', icon: 'icon-fuel', about: 'Tanks never empty. Stages still drop.' },
+  { key: 'warp', name: 'Warp', icon: 'icon-warp', about: 'The Warp button carries the rocket, as it is, to whatever you select. Fuel used and stages dropped stay that way.' },
 ];
 
 export function recallCheats() {

@@ -2398,6 +2398,7 @@ body.fh-flying .fh-hud {
 body:not(.fh-rocket) [data-agency-only],
 body.fh-realistic [data-sandbox-only],
 body.fh-rocket [data-not-agency],
+body.fh-rocket:not(.fh-warp-cheat) [data-needs-warp-cheat],
 body.fh-rocket:not(.fh-help-open) [data-help] {
   display: none !important;
 }
