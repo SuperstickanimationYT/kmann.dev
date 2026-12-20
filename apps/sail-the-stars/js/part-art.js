@@ -10,6 +10,7 @@ export const OUTLINES = {
   telescope: [[0, 0], [1, 0], [1, 0.4], [0.8, 0.5], [0.8, 1], [0.2, 1], [0.2, 0.5], [0, 0.4]],
   solarPanel: [[0, 0], [1, 0], [1, 1], [0, 1]],
   battery: [[0, 0], [1, 0], [1, 1], [0, 1]],
+  reactionWheel: [[0, 0], [1, 0], [1, 1], [0, 1]],
   rtg: [[0.3, 0], [0.7, 0], [0.7, 0.1], [1, 0.1], [1, 0.9], [0.7, 0.9], [0.7, 1], [0.3, 1], [0.3, 0.9], [0, 0.9], [0, 0.1], [0.3, 0.1]],
 };
 
@@ -26,6 +27,7 @@ const PAINT = {
   solarPanel: [34, 52, 110],
   battery: [180, 186, 194],
   rtg: [70, 74, 80],
+  reactionWheel: [150, 156, 164],
 };
 const CHUTE_ORANGE = [232, 118, 44];
 const STEEL = [150, 156, 163];
@@ -126,6 +128,9 @@ const DETAILS = {
   },
   rtg(context, box) {
     for (let v = 0.2; v < 0.9; v += 0.1) line(context, box, [0, v], [1, v], 'rgba(255, 255, 255, 0.12)');
+  },
+  reactionWheel(context, box) {
+    for (const v of [1 / 3, 2 / 3]) line(context, box, [0, v], [1, v], SEAM);
   },
 };
 

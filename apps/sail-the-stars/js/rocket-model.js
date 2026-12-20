@@ -54,6 +54,9 @@ const SHAPES = {
   sideSeparator(b, at, { widthM, heightM }) {
     b.box(at(heightM / 2), [widthM, widthM * 1.5, heightM], grey);
   },
+  reactionWheel(b, at, { widthM, heightM }) {
+    for (let k = 0; k < WHEELS_STACKED; k++) b.tube(at((k * heightM) / WHEELS_STACKED), at(((k + 1) * heightM) / WHEELS_STACKED), widthM / 2, k % 2 ? grey : steel);
+  },
   battery(b, at, { widthM, heightM }) {
     b.box(at(heightM / 2), [widthM, widthM * 0.33, heightM], gold);
   },
@@ -73,6 +76,7 @@ const SHAPES = {
   },
 };
 
+const WHEELS_STACKED = 3;
 const RTG_FIN = { count: 8, thicknessM: 0.02, coreShare: 0.4 };
 
 function solarPanelsAt(b, part, bottomZ) {

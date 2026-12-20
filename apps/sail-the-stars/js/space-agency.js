@@ -10,9 +10,10 @@ import { dropAway, FARTHEST_DROPPED_KM, MOST_DROPPED, stepDropped } from './drop
 import { exhaustOf } from './rocket-exhaust.js';
 import { glowOf } from './reentry-glow.js';
 import { airAround, airVelocityKmS, densityAt, dynamicPressurePa, fallThroughAir, insideAir, seaLevelsOfPressure } from './air-drag.js';
-import { assemble, attachedEntries, boilOff, burn, DEFAULT_DESIGN, designFrom, fireStage, firingEngines, lowestOf, massKg, PARTS, refuel, shapeOf, stagesAhead, stagesLeft, stageSummaries, thrustOf } from './rocket-stages.js';
+import { assemble, attachedEntries, boilOff, burn, carriesRcs, DEFAULT_DESIGN, designFrom, DRACO, DRACOS_THRUST_N, fireStage, firingEngines, lowestOf, massKg, PARTS, rcsLeftKg, refuel, shapeOf, STANDARD_GRAVITY, stagesAhead, stagesLeft, stageSummaries, thrustOf, useRcs } from './rocket-stages.js';
+import { aimingTorque, authorityOf, brakingTorque, canTurn, share, steeredTorque, turnsWithWheels, wheelPeakW } from './rocket-attitude.js';
 import { createFlightHud } from './flight-hud.js';
-import { batteryWattHours, carriesPower, freshPower, powered, stepPower } from './rocket-power.js';
+import { batteryWattHours, carriesPower, freshPower, powered, spareShare, stepPower } from './rocket-power.js';
 import { horizonOf } from './navball.js';
 import { createRocketEditor } from './rocket-editor.js';
 import { coldHeat, cooled, heated, SHIELD_TESTED_W_PER_M2, SKIN_MELTS_K } from './reentry-heating.js';
@@ -29,7 +30,6 @@ const ROCKET_DESIGN_STORAGE_KEY = 'sail-the-stars-rocket-design';
 const GROUND_SPIN_SAMPLE_MS = 1000;
 const LOW_START_SHARE_OF_RADIUS = 1.1;
 const ROCKET_AU_FROM_KM = 1e7;
-const SIDE_THRUSTERS_N = 6400;
 const THROTTLE_RANGE = [0.1, 1];
 const THROTTLE_STEP = 0.1;
 const CANOPY_OPENING_SECONDS = 8;
@@ -69,9 +69,11 @@ const FIRST_BURN_SECONDS = 600;
 const BURN_WINDOW_PAD_SECONDS = 60;
 const BURN_DONE_KMS = 0.0005;
 const BURN_CLOSE_ENOUGH_KMS = 0.001;
-const BURN_TURN_RADIANS_PER_S = 0.6;
-const MADE_UP_TURN_RADIANS_PER_S2 = 0.6;
-const STILL_RADIANS_PER_S = 0.002;
+const MADE_UP_WEATHERVANE_RADIANS_PER_S = 0.6;
+const MADE_UP_AIR_SPIN_DAMPING_RADIANS_PER_S2 = 0.6;
+const HELD_RADIANS_PER_S = 1e-6;
+const HELD_RADIANS = 1e-7;
+const LONGEST_TURN_STEP_SECONDS = FASTEST_BURN_RATE * 0.1;
 const AUTOPILOT_ALIGNED_RADIANS = (2 * Math.PI) / 180;
 const AUTOPILOT_LEAD_REAL_SECONDS = 4;
 const BURN_RGB = '120, 200, 255';
@@ -164,8 +166,9 @@ export function createSpaceAgency(host) {
   function fire(throttle, jets) {
     const engines = thrustOf(rocket.vehicle, rocket.seaLevels);
     rocket.firing = engines.thrustN ? throttle : 0;
-    rocket.jets = jets;
-    rocket.push = add(scale(host.game.ship.forward, kmS2From(engines.thrustN * rocket.firing)), jets ? scale(jets, kmS2From(SIDE_THRUSTERS_N)) : [0, 0, 0]);
+    rocket.jets = jets && rcsLeftKg(rocket.vehicle) > 0 ? jets : null;
+    if (jets && !rocket.jets) showStatus(carriesRcs(rocket.vehicle) ? "The capsule's RCS propellant is used up." : 'Only the capsule has RCS thrusters to push sideways.', 4);
+    rocket.push = add(scale(host.game.ship.forward, kmS2From(engines.thrustN * rocket.firing)), rocket.jets ? scale(rocket.jets, kmS2From(DRACOS_THRUST_N)) : [0, 0, 0]);
     if (throttle && !rocket.firing && !rocket.warnedDry) showStatus(whyEnginesCannotFire(engines), 6);
     rocket.warnedDry = throttle > 0 && !rocket.firing;
   }
@@ -208,6 +211,7 @@ export function createSpaceAgency(host) {
   function rebuildRocket(design) {
     rocket.vehicle = assemble(design);
     rocket.power = freshPower(rocket.vehicle, simNow());
+    rocket.attitude = { wheelNms: [0, 0, 0], wheelW: 0, steerToward: null, stopping: false, warnedStuck: false };
     rocket.liftedOff = false;
     rocket.chute = { state: 'packed', openedMs: 0 };
     rocket.heat = coldHeat();
@@ -382,6 +386,7 @@ export function createSpaceAgency(host) {
     if (!fresh) watchParachute(wells.get(rocket.state.holder).body);
     rocket.stepSeconds = fresh ? 0 : (ms - rocket.ms) / 1000;
     if (rocket.firing && rocket.stepSeconds > 0 && !cheats.unlimitedFuel) burn(rocket.vehicle, rocket.stepSeconds, rocket.firing);
+    if (rocket.jets && rocket.stepSeconds > 0 && !cheats.unlimitedFuel) useRcs(rocket.vehicle, (DRACOS_THRUST_N / (DRACO.ispS * STANDARD_GRAVITY)) * rocket.stepSeconds);
     if (agencyRules().boilOff && rocket.stepSeconds > 0 && leftGround()) boilOff(rocket.vehicle, rocket.stepSeconds);
     rocket.ms = ms;
     rocket.system = host.system;
@@ -392,7 +397,7 @@ export function createSpaceAgency(host) {
     rocket.place = { body: well.body, offsetKm };
     rocket.seaLevels = seaLevelsOfPressure(rocketAir(well.body), offsetKm);
     const fromSunKm = add(well.body.fromSunKm, offsetKm);
-    stepPower(rocket.power, rocket.vehicle, { ms, seconds: rocket.stepSeconds, sunlight: sunlightAt(fromSunKm) });
+    stepPower(rocket.power, rocket.vehicle, { ms, seconds: rocket.stepSeconds, sunlight: sunlightAt(fromSunKm), wheelW: rocket.attitude.wheelW });
     return fromSunKm;
   }
 
@@ -406,6 +411,11 @@ export function createSpaceAgency(host) {
       sunlitShare: sunShareVisible(host.solarBodies.map((other) => ({ body: other, offsetKm: subtract(other.fromSunKm, fromSunKm) })), ROCKET_NAME),
       sunDistanceKm: Math.hypot(...towardSunKm),
     };
+  }
+
+  function rcsReading() {
+    if (!carriesRcs(rocket.vehicle)) return '';
+    return cheats.unlimitedFuel ? 'unlimited' : `${Math.round(rcsLeftKg(rocket.vehicle)).toLocaleString('en-US')} kg`;
   }
 
   function powerReading() {
@@ -807,7 +817,7 @@ export function createSpaceAgency(host) {
     if (!angle) return 0;
     const across = cross(host.game.ship.forward, direction);
     const axis = Math.hypot(...across) > Number.EPSILON ? normalize(across) : host.game.ship.up;
-    const turned = Math.min(angle, BURN_TURN_RADIANS_PER_S * seconds);
+    const turned = Math.min(angle, MADE_UP_WEATHERVANE_RADIANS_PER_S * seconds);
     const basis = rotateBasis(host.game.ship, axis, turned);
     host.game.ship = orthonormal(basis.forward, basis.up);
     aimView();
@@ -821,7 +831,7 @@ export function createSpaceAgency(host) {
     const left = rocket.burnLeftKmS;
     const leftKmS = left ? Math.hypot(...left) : 0;
     if (leftKmS && (plan.autopilot || rocket.pointing)) {
-      const angleLeft = turnToward(scale(left, 1 / leftKmS), seconds);
+      const angleLeft = steerToward(scale(left, 1 / leftKmS));
       if (plan.autopilot) flyBurn(leftKmS, angleLeft);
     }
     if (!plan.started && rocket.push.some(Boolean) && Math.hypot(...plan.kickKmS) && Math.abs(rocket.ms - plan.ms) / 1000 < burnWindowSeconds(plan)) plan.started = true;
@@ -1088,6 +1098,7 @@ export function createSpaceAgency(host) {
       ...flightReadings(body, offsetKm, heading),
       deltaV: cheats.unlimitedFuel ? 'unlimited' : formatRocketSpeed(deltaVMS / 1000),
       power: powerReading(),
+      rcs: rcsReading(),
       notice: [heatNotice(), burnNotice()].filter(Boolean).join(' · '),
       throttle: { share: rocket.throttle, enginesOn: rocket.enginesOn, firing: rocket.firing > 0 },
       spin: { sas: rocket.sas, degreesPerS: Math.hypot(...rocket.spin) / DEGREES },
@@ -1149,33 +1160,93 @@ export function createSpaceAgency(host) {
     if (rocket) idleEngines();
   }
 
-  function spinRocket([pitch, yaw, roll], seconds) {
+  function spinRocket(push) {
+    rocket.attitude.wheelW = 0;
     if (standingOnGround()) {
       rocket.spin = [0, 0, 0];
       return false;
     }
     const { ship } = host.game;
-    const pushed = Boolean(pitch || yaw || roll);
-    const kick = add(add(scale(ship.right, pitch), scale(ship.up, -yaw)), scale(ship.forward, roll));
-    if (pushed) rocket.spin = add(rocket.spin, scale(kick, MADE_UP_TURN_RADIANS_PER_S2 * seconds));
-    else if (spinHeld()) rocket.spin = slowedSpin(seconds);
-    if (attitudeHeld()) rocket.spin = [0, 0, 0];
+    const axes = [ship.right, scale(ship.up, -1), ship.forward];
+    const pushed = push.some(Boolean);
+    const turnSeconds = Math.min(rocket.stepSeconds, LONGEST_TURN_STEP_SECONDS);
+    const authority = turnSeconds > 0 ? turningAuthority() : null;
+    const wanted = authority ? wantedTorque(push, axes, authority, turnSeconds) : null;
+    warnIfStuck(pushed || Boolean(rocket.attitude.steerToward), authority);
+    const turning = Boolean(wanted?.some(Boolean));
+    if (turning && capRate(FASTEST_BURN_RATE)) {
+      showStatus(`Time slowed to ${FASTEST_BURN_RATE}× while the rocket turns.`);
+      return false;
+    }
+    if (turning) applyTorque(wanted, axes, authority, turnSeconds);
+    const spinSeconds = turning ? turnSeconds : rocket.stepSeconds;
+    if (!pushed && rocket.trail) rocket.spin = slowedByAir(spinSeconds);
     const rate = Math.hypot(...rocket.spin);
-    if (rate < STILL_RADIANS_PER_S && !pushed) rocket.spin = [0, 0, 0];
-    if (!rate) return false;
-    const turned = rotateBasis(ship, scale(rocket.spin, 1 / rate), rate * seconds);
+    if (!rate || !spinSeconds) return false;
+    const turned = rotateBasis(ship, scale(rocket.spin, 1 / rate), rate * spinSeconds);
     host.game.ship = orthonormal(turned.forward, turned.up);
     return true;
   }
 
-  const spinHeld = () => rocket.sas || Boolean(rocket.trail);
-  const standingOnGround = () => Boolean(rocket?.state?.landedKm);
-  const attitudeHeld = () => Boolean(rocket.aim) || Boolean(rocket.plan && (rocket.plan.autopilot || rocket.pointing));
+  function turningAuthority() {
+    const { vehicle } = rocket;
+    const engines = rocket.firing ? firingEngines(vehicle) : [];
+    const { thrustN, engines: count } = thrustOf(vehicle, rocket.seaLevels);
+    const wheelShare = turnsWithWheels(vehicle) ? spareShare(rocket.power, vehicle, wheelPeakW(vehicle)) : 0;
+    return authorityOf(vehicle, { engines, thrustPerEngineN: count ? (thrustN / count) * rocket.firing : 0, wheelShare, wheelStrength: agencyRules().wheelStrength, rcsLeft: rcsLeftKg(vehicle) > 0 });
+  }
 
-  function slowedSpin(seconds) {
+  function wantedTorque(push, axes, authority, seconds) {
+    const spin = axes.map((axis) => dot(rocket.spin, axis));
+    if (push.some(Boolean)) {
+      rocket.attitude.stopping = false;
+      return steeredTorque(push, authority);
+    }
+    const toward = rocket.attitude.steerToward;
+    const held = Math.hypot(...spin) < HELD_RADIANS_PER_S;
+    if (toward) {
+      const angle = angleBetween(host.game.ship.forward, toward);
+      if (angle < HELD_RADIANS && held) return holdStill();
+      const across = cross(host.game.ship.forward, toward);
+      const error = Math.hypot(...across) > Number.EPSILON ? scale(normalize(across), angle) : scale(host.game.ship.up, angle);
+      return aimingTorque(axes.map((axis, index) => (index === 2 ? 0 : dot(error, axis))), spin, authority, seconds);
+    }
+    if (!rocket.sas && !rocket.attitude.stopping) return null;
+    return held ? holdStill() : brakingTorque(spin, authority, seconds);
+  }
+
+  function holdStill() {
+    rocket.spin = [0, 0, 0];
+    rocket.attitude.stopping = false;
+    return null;
+  }
+
+  function applyTorque(wanted, axes, authority, seconds) {
+    const given = share(wanted, authority, rocket.attitude.wheelNms, seconds);
+    rocket.attitude.wheelNms = given.wheelNms;
+    rocket.attitude.wheelW = given.wheelW;
+    if (!cheats.unlimitedFuel) useRcs(rocket.vehicle, given.rcsKg);
+    const spun = axes.reduce((sum, axis, index) => add(sum, scale(axis, (given.torqueNm[index] / authority.momentsKgM2[index]) * seconds)), [0, 0, 0]);
+    rocket.spin = add(rocket.spin, spun);
+  }
+
+  function warnIfStuck(wantsToTurn, authority) {
+    const stuck = wantsToTurn && authority && !canTurn(authority);
+    if (stuck && !rocket.attitude.warnedStuck) showStatus("The rocket can't turn: it needs a firing engine, RCS propellant or a powered reaction wheel.", 6);
+    rocket.attitude.warnedStuck = Boolean(stuck);
+  }
+
+  const standingOnGround = () => Boolean(rocket?.state?.landedKm);
+
+  function slowedByAir(seconds) {
     const rate = Math.hypot(...rocket.spin);
-    const slower = Math.max(0, rate - MADE_UP_TURN_RADIANS_PER_S2 * seconds);
+    const slower = Math.max(0, rate - MADE_UP_AIR_SPIN_DAMPING_RADIANS_PER_S2 * seconds);
     return rate ? scale(rocket.spin, slower / rate) : rocket.spin;
+  }
+
+  function steerToward(direction) {
+    rocket.attitude.steerToward = direction;
+    return angleBetween(host.game.ship.forward, direction);
   }
 
   function toggleSas() {
@@ -1196,7 +1267,9 @@ export function createSpaceAgency(host) {
   }
 
   function dropTelescopeAim() {
-    if (rocket) rocket.aim = null;
+    if (!rocket) return;
+    rocket.aim = null;
+    rocket.attitude.stopping = true;
   }
 
   function holdTelescopeAim(seconds, turned) {
@@ -1206,10 +1279,11 @@ export function createSpaceAgency(host) {
       if (turned) showStatus('Telescope pointing off: you have the controls.', 4);
       return;
     }
-    rocket.aimLeft = standingOnGround() ? angleBetween(host.game.ship.forward, toward) : turnToward(toward, seconds);
+    rocket.aimLeft = standingOnGround() ? angleBetween(host.game.ship.forward, toward) : steerToward(toward);
   }
 
   function holdCourse(seconds, thrusting, turned) {
+    if (rocket?.attitude) rocket.attitude.steerToward = null;
     if (rocket?.aim && rocketAboard() && host.solarFrame) holdTelescopeAim(seconds, turned);
     else if (rocket?.plan && rocketAboard() && host.solarFrame) steerToBurn(seconds, thrusting, turned);
     else if (rocket?.trail && rocketAboard() && !turned && !standingOnGround()) turnToward(rocket.trail, seconds);

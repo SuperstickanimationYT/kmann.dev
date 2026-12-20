@@ -14,9 +14,10 @@ export const PART_NAMES = {
   solarPanel: 'Solar panel',
   battery: 'Battery',
   rtg: 'RTG (New Horizons)',
+  reactionWheel: 'Reaction wheels (3 × HR16)',
 };
 const PART_GROUPS = [
-  { name: 'Command', types: ['capsule'] },
+  { name: 'Command', types: ['capsule', 'reactionWheel'] },
   { name: 'Recovery', types: ['parachute', 'heatShield', 'legs'] },
   { name: 'Fuel tanks', types: ['tank'] },
   { name: 'Engines', types: ['engine'] },
@@ -124,7 +125,9 @@ function symmetryIcon(copies) {
 }
 
 const formatKmS = (metresPerSecond) => `${(metresPerSecond / 1000).toFixed(2)} km/s`;
-function powerNote({ widthM, heightM, wattsPerM2AtEarth, wattHours, wattsAtFueling, drawW }) {
+function powerNote({ widthM, heightM, wattsPerM2AtEarth, wattHours, wattsAtFueling, drawW, rcsKg, wheel }) {
+  if (rcsKg) return `${formatTonnes(rcsKg)} RCS propellant`;
+  if (wheel) return `${wheel.torqueNm} N·m, up to ${wheel.peakW * 3} W`;
   if (wattsPerM2AtEarth) return `${((widthM * heightM * wattsPerM2AtEarth) / 1000).toFixed(1)} kW in sunlight at Earth`;
   if (wattHours) return `stores ${(wattHours / 1000).toFixed(1)} kWh`;
   if (wattsAtFueling) return `${Math.round(wattsAtFueling)} W`;
