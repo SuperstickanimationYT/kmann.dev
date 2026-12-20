@@ -2627,7 +2627,8 @@ body.fh-flying .fh-hud {
   body.fh-rocket .fh-dock:not(.fh-tray-open) .fh-dock-buttons > :is([data-rocket-view], [data-build]):not([hidden]) {
     position: fixed;
     left: var(--edge-left);
-    display: block;
+    display: grid;
+    place-items: center;
     width: var(--corner-button);
     height: var(--corner-button);
     min-height: 0;
@@ -2650,12 +2651,17 @@ body.fh-flying .fh-hud {
     bottom: calc(var(--edge-bottom) + 3 * (var(--corner-button) + 8px));
   }
 
-  body.fh-rocket .fh-dock-buttons > :is([data-rocket-view], [data-build]) .fh-icon {
-    display: none;
+  body.fh-rocket :is(.fh-dock-buttons > :is([data-rocket-view], [data-build]), .fh-stage-now) .fh-icon {
+    width: 26px;
+    height: 26px;
   }
 
-  body.fh-rocket .fh-dock-buttons > :is([data-rocket-view], [data-build]) .fh-name {
-    margin: 0;
+  body.fh-rocket :is(.fh-dock-buttons > :is([data-rocket-view], [data-build]), .fh-stage-now) .fh-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   body.fh-rocket .fh-tray-open .fh-dock-buttons > :is([data-rocket-view], [data-build]) {
