@@ -96,7 +96,7 @@ const W_PER_M2_PER_W_PER_CM2 = 1e4;
 const KELVIN_AT_0_C = 273.15;
 
 export function createSpaceAgency(host) {
-  const { agencyRules, cheats, aboveDock, aimView, bodyNamed, clearGuides, edgeDirection, faceDirection, frameOffsetKm, fromBodyLocal, groundFor, groundUnderKm, guideScene, letGo, lowestDistanceKm, setRotatingWith, setTray, showStatus, spokenName, spotOnStage, toBodyLocal, GROUND_CHECK_KM, LANDER_MARK_RAISED_RADII, SELECTION_FONT, timeButton, timePanel, view } = host;
+  const { agencyRules, career, cheats, aboveDock, aimView, bodyNamed, clearGuides, edgeDirection, faceDirection, frameOffsetKm, fromBodyLocal, groundFor, groundUnderKm, guideScene, letGo, lowestDistanceKm, setRotatingWith, setTray, showStatus, spokenName, spotOnStage, toBodyLocal, GROUND_CHECK_KM, LANDER_MARK_RAISED_RADII, SELECTION_FONT, timeButton, timePanel, view } = host;
 
   const $ = (selector) => document.querySelector(selector);
   const rocketViewButton = $('[data-rocket-view]');
@@ -136,7 +136,7 @@ export function createSpaceAgency(host) {
   const feltWells = (wells) => (cheats.noGravity ? new Map([...wells].map(([name, well]) => [name, { ...well, gm: 0 }])) : wells);
 
   const leftGround = () => rocket.liftedOff || !rocket.state.landedKm;
-  const rulesNews = () => (agencyRules().boilOff ? ' Realistic: no cheats, and liquid oxygen boils off once you leave the pad.' : '');
+  const rulesNews = () => (agencyRules().news ? ` ${agencyRules().news}` : '');
   const withoutDrag = (craft) => (cheats.noDrag ? { ...craft, endAreaM2: 0, sideAreaM2: 0, canopyDragAreaM2: 0 } : craft);
 
   let rocket = null;
@@ -361,7 +361,9 @@ export function createSpaceAgency(host) {
     rocket.state = { holder: well.body.name, landedKm: toBodyLocal(well.body, offsetKm) };
     const name = spokenName(well.body);
     const safe = safeLanding();
-    showStatus(cheats.indestructible || hitKmS <= safe.kmS ? `Touched down on ${name} at ${Math.round(hitKmS * 1000)} m/s.` : `Hit ${name} at ${formatRocketSpeed(hitKmS)}. A real ship would not survive that: ${safe.what} can take about ${Math.round(safe.kmS * 1000)} m/s.`, 6);
+    const survived = cheats.indestructible || hitKmS <= safe.kmS;
+    career.landed({ holder: well.body.name, survived });
+    showStatus(survived ? `Touched down on ${name} at ${Math.round(hitKmS * 1000)} m/s.` : `Hit ${name} at ${formatRocketSpeed(hitKmS)}. A real ship would not survive that: ${safe.what} can take about ${Math.round(safe.kmS * 1000)} m/s.`, 6);
     if (well.body.kind !== 'star') setRotatingWith(well.body.name);
   }
 
@@ -377,7 +379,12 @@ export function createSpaceAgency(host) {
       else arriveByWarp();
       rocket.dropped = [];
       const well = wellAround(wells, star, framedFromSunKm);
-      rocket.state = (firstStart && padStart(wells, well, ms)) || rocketStart(well, subtract(framedFromSunKm, well.body.fromSunKm), ms, wells);
+      const onPad = firstStart && padStart(wells, well, ms);
+      rocket.state = onPad || rocketStart(well, subtract(framedFromSunKm, well.body.fromSunKm), ms, wells);
+      if (firstStart) {
+        rocket.fromPad = Boolean(onPad);
+        career.newFlight(rocket.fromPad);
+      }
       if (rocket.view === 'orbit') rocket.away = awayAboveOrbit() ?? rocket.away;
       rocket.launch = { state: rocket.state, ship: host.game.ship };
     } else if (rocket.state.landedKm) {
@@ -406,10 +413,16 @@ export function createSpaceAgency(host) {
     rocket.path = rocket.state.landedKm ? null : rocketForecast(wells, ms);
     if (rocket.plan) followPlan(wells, ms);
     rocket.place = { body: well.body, offsetKm };
+    career.observe({ holder: well.body.name, altitudeKm: Math.hypot(...offsetKm) - well.body.radiusKm, orbiting: !rocket.state.landedKm && orbitClears(well) });
     rocket.seaLevels = seaLevelsOfPressure(rocketAir(well.body), offsetKm);
     const fromSunKm = add(well.body.fromSunKm, offsetKm);
     stepPower(rocket.power, rocket.vehicle, { ms, seconds: rocket.stepSeconds, sunlight: sunlightAt(fromSunKm), wheelW: rocket.attitude.wheelW });
     return fromSunKm;
+  }
+
+  function orbitClears({ body, gm, reachKm }) {
+    const { lowest, highest } = rangeOf(rocket.state, gm);
+    return lowest > Math.max(airTopKm(body), body.radiusKm) && highest < reachKm;
   }
 
   function sunlightAt(fromSunKm) {
@@ -474,6 +487,7 @@ export function createSpaceAgency(host) {
     if (rocket.plan) endPlan();
     idleEngines();
     rebuildRocket(rocketDesign);
+    career.newFlight(rocket.fromPad);
     rocket.dropped = [];
     rocket.warnedDry = false;
     rocket.state = rocket.launch.state;

@@ -54,6 +54,7 @@ import { createSpaceAgency } from './space-agency.js';
 import { bodyShown, createVisibilityMenu, recallVisibility } from './visibility.js';
 import { AGENCY_RULES, rulesNamed } from './agency-rules.js';
 import { cheatsInForce, createCheatsMenu, recallCheats } from './cheats.js';
+import { createCareer } from './career.js';
 
 const EYE_FIELD_HEIGHT = 50 * DEGREES;
 const WIDEST_FIELD_HEIGHT = 90 * DEGREES;
@@ -729,6 +730,7 @@ function setMode(name) {
   missionBrief.hidden = mode.solarSystem;
   clockLabel.textContent = mode.rocket ? `${mode.clockLabel}: ${agencyRules().name}` : mode.clockLabel;
   document.body.classList.toggle('fh-realistic', !agencyRules().cheats);
+  document.body.classList.toggle('fh-career', agencyRules().missions);
   showWarpCheat();
   alignButton.hidden = !mode.cockpit;
   energyField.hidden = !mode.interstellar || (touchScreen.matches && !mode.scored);
@@ -1994,6 +1996,8 @@ function followTelescopeShot() {
   const pointing = { camera: add(game.camera, scale(shipFromEyeKm, 1 / KM_PER_PC)), basis: { right: game.ship.right, up: game.ship.up, forward: game.ship.forward }, tanHalf: [telescopeTanHalf, telescopeTanHalf] };
   const pixelAngle = LORRI.fieldRadians / LORRI.pixels;
   const seen = (bodiesShown() ?? []).map((entry) => ({ ...entry, offsetKm: subtract(entry.offsetKm, shipFromEyeKm) }));
+  const bodies = bodiesInFrame(seen, { ...pointing, pixelAngle });
+  career.photographed(bodies.resolved.map(({ body }) => body.name));
   startExposure({
     pointing,
     width: LORRI.pixels,
@@ -2002,7 +2006,7 @@ function followTelescopeShot() {
     detector: { ...LORRI, frameSeconds: telescopeFrameSeconds(seconds) },
     seconds,
     signalUnitNanomaggiesPerArcsec2: TELESCOPE_SIGNAL_UNIT_NANOMAGGIES_PER_ARCSEC2,
-    bodies: bodiesInFrame(seen, { ...pointing, pixelAngle }),
+    bodies,
     telescope: { title },
   });
 }
@@ -2636,8 +2640,17 @@ const panelIsSheet = () => touchScreen.matches || Boolean(game?.mode.rocket);
 const showPanelState = () => moreButton.setAttribute('aria-expanded', String(panelIsSheet() ? sheetOpen() : studioPanelOpen()));
 const panelTitle = $('[data-panel-title]');
 const helpToggle = $('[data-help-toggle]');
+const career = createCareer({
+  playing: () => game.mode.rocket && agencyRules().missions,
+  openButton: $('[data-missions-open]'),
+  panel: $('[data-missions]'),
+  list: $('[data-missions-list]'),
+  title: $('[data-missions-title]'),
+  announce: (text) => showStatus(text, 8),
+});
 const agency = createSpaceAgency({
   agencyRules,
+  career,
   cheats,
   get game() {
     return game;
