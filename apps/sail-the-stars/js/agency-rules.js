@@ -1,8 +1,9 @@
 const MADE_UP_SANDBOX_WHEEL_STRENGTH = 10000;
 
 export const AGENCY_RULES = {
-  sandbox: { name: 'Sandbox', cheats: true, boilOff: false, wheelStrength: MADE_UP_SANDBOX_WHEEL_STRENGTH },
-  realistic: { name: 'Realistic', cheats: false, boilOff: true, wheelStrength: 1 },
+  sandbox: { name: 'Sandbox', cheats: true, boilOff: false, missions: false, wheelStrength: MADE_UP_SANDBOX_WHEEL_STRENGTH, news: '' },
+  realistic: { name: 'Realistic', cheats: false, boilOff: true, missions: false, wheelStrength: 1, news: 'Realistic: no cheats, and liquid oxygen boils off once you leave the pad.' },
+  career: { name: 'Career', cheats: false, boilOff: true, missions: true, wheelStrength: 1, news: "Career: Realistic's rules, plus missions under the Missions button. They count for rockets launched from this pad." },
 };
 
 export const DEFAULT_RULES = 'sandbox';

@@ -1,5 +1,5 @@
 {
-  "bytes": 11330273,
+  "bytes": 11338049,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -90,6 +90,7 @@
     "js/bright-galaxies.js",
     "js/bright-galaxy-catalogue.js",
     "js/camera.js",
+    "js/career.js",
     "js/cheats.js",
     "js/civilizations.js",
     "js/clouds.js",
