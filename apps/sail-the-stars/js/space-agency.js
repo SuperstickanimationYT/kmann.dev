@@ -211,15 +211,25 @@ export function createSpaceAgency(host) {
   function rebuildRocket(design) {
     rocket.vehicle = assemble(design);
     rocket.power = freshPower(rocket.vehicle, simNow());
-    rocket.attitude = { wheelNms: [0, 0, 0], wheelW: 0, steerToward: null, warnedStuck: false };
     rocket.liftedOff = false;
     rocket.chute = { state: 'packed', openedMs: 0 };
     rocket.heat = coldHeat();
     rocket.warnedHeat = false;
+    settleRocket();
+    refreshRocketLook();
+  }
+
+  function settleRocket() {
+    rocket.attitude = { wheelNms: [0, 0, 0], wheelW: 0, steerToward: null, warnedStuck: false };
     rocket.enginesOn = false;
     rocket.trail = null;
     rocket.aim = null;
-    refreshRocketLook();
+  }
+
+  function arriveByWarp() {
+    idleEngines();
+    settleRocket();
+    rocket.spin = [0, 0, 0];
   }
 
   function refreshRocketLook() {
@@ -363,7 +373,8 @@ export function createSpaceAgency(host) {
     if (fresh) {
       if (rocket.plan) endPlan();
       const firstStart = !rocket.state;
-      rebuildRocket(rocketDesign);
+      if (firstStart) rebuildRocket(rocketDesign);
+      else arriveByWarp();
       rocket.dropped = [];
       const well = wellAround(wells, star, framedFromSunKm);
       rocket.state = (firstStart && padStart(wells, well, ms)) || rocketStart(well, subtract(framedFromSunKm, well.body.fromSunKm), ms, wells);

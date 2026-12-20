@@ -451,8 +451,11 @@ function rememberMotionBlur() {
   } catch {}
 }
 
+const showWarpCheat = () => document.body.classList.toggle('fh-warp-cheat', cheats.warp);
+
 function cheatChanged(_, key) {
   agency.cheatChanged(key);
+  showWarpCheat();
   viewChanged();
 }
 
@@ -726,6 +729,7 @@ function setMode(name) {
   missionBrief.hidden = mode.solarSystem;
   clockLabel.textContent = mode.rocket ? `${mode.clockLabel}: ${agencyRules().name}` : mode.clockLabel;
   document.body.classList.toggle('fh-realistic', !agencyRules().cheats);
+  showWarpCheat();
   alignButton.hidden = !mode.cockpit;
   energyField.hidden = !mode.interstellar || (touchScreen.matches && !mode.scored);
   for (const element of interstellarOnly) element.hidden = !mode.interstellar;
