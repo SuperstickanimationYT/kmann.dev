@@ -1,4 +1,4 @@
-import { attachedEntries, DRACO, PARTS, STANDARD_GRAVITY } from './rocket-stages.js';
+import { attachedEntries, DRACO, PARTS, specOf, STANDARD_GRAVITY } from './rocket-stages.js';
 
 const MADE_UP_GIMBAL_RADIANS = (5 * Math.PI) / 180;
 const MADE_UP_DRACOS_FIRING = { pitchOrYaw: 2, roll: 4 };
@@ -8,9 +8,9 @@ const AIM_BRAKING_SHARE = 0.5;
 const NO_TORQUE = [0, 0, 0];
 const DRACO_FLOW_KG_PER_N_S = 1 / (DRACO.ispS * STANDARD_GRAVITY);
 
-const entryKg = (entry) => PARTS[entry.type].kg * entry.copies + entry.fuelKg + entry.strandedKg + entry.rcsKg;
-const middleM = (entry) => entry.y + PARTS[entry.type].heightM / 2;
-const radiusM = (entry) => PARTS[entry.type].widthM / 2;
+const entryKg = (entry) => specOf(entry).kg * entry.copies + entry.fuelKg + entry.strandedKg + entry.rcsKg;
+const middleM = (entry) => entry.y + specOf(entry).heightM / 2;
+const radiusM = (entry) => specOf(entry).widthM / 2;
 
 export function inertiaOf(vehicle) {
   const entries = attachedEntries(vehicle);
@@ -20,7 +20,7 @@ export function inertiaOf(vehicle) {
   let aroundKgM2 = 0;
   for (const entry of entries) {
     const partKg = entryKg(entry);
-    const { heightM } = PARTS[entry.type];
+    const { heightM } = specOf(entry);
     const lever = middleM(entry) - centreM;
     acrossKgM2 += partKg * ((3 * radiusM(entry) ** 2 + heightM ** 2) / 12 + lever ** 2 + entry.x ** 2 / 2);
     aroundKgM2 += partKg * (radiusM(entry) ** 2 / 2 + entry.x ** 2);
@@ -40,7 +40,7 @@ function gimbalTorques(engines, thrustPerEngineN, centreM) {
   return torques;
 }
 
-const farEndM = (entry, centreM) => Math.max(Math.abs(entry.y - centreM), Math.abs(entry.y + PARTS[entry.type].heightM - centreM));
+const farEndM = (entry, centreM) => Math.max(Math.abs(entry.y - centreM), Math.abs(entry.y + specOf(entry).heightM - centreM));
 
 function dracoTorques(vehicle, centreM) {
   const capsules = attachedEntries(vehicle).filter((entry) => entry.rcsKg > 0);

@@ -32,6 +32,22 @@ export const PARTS = {
   reactionWheel: { widthM: 0.5, heightM: 0.6, kg: WHEELS_PER_ASSEMBLY * HONEYWELL_HR16_100.kg, wheel: HONEYWELL_HR16_100 },
 };
 
+export const MADE_UP_TANK_LENGTHS_M = { shortest: 1, longest: 16, step: 0.5 };
+
+export const resizable = (type) => type === 'tank';
+
+export function tankLengthNear(lengthM) {
+  const { shortest, longest, step } = MADE_UP_TANK_LENGTHS_M;
+  return Math.min(longest, Math.max(shortest, Math.round(lengthM / step) * step));
+}
+
+export function specOf({ type, lengthM }) {
+  const part = PARTS[type];
+  if (lengthM === undefined || lengthM === part.heightM) return part;
+  const share = lengthM / part.heightM;
+  return { ...part, heightM: lengthM, kg: part.kg * share, fuelKg: part.fuelKg * share };
+}
+
 const stack = (types) => {
   let y = 0;
   return types.map((type) => {
@@ -49,7 +65,7 @@ export const DEFAULT_DESIGN = {
 };
 
 export const rectOf = (entry) => {
-  const { widthM, heightM } = PARTS[entry.type];
+  const { widthM, heightM } = specOf(entry);
   return { left: entry.x - widthM / 2, right: entry.x + widthM / 2, bottom: entry.y, top: entry.y + heightM };
 };
 
@@ -78,7 +94,7 @@ export function designFrom(value) {
   if (!Array.isArray(parts) || !parts.length) return null;
   const valid = parts.every(({ type, x, y, copies }) => Object.hasOwn(PARTS, type) && Number.isFinite(x) && x >= 0 && Number.isFinite(y) && (copies === 1 || SYMMETRIES.includes(copies)));
   if (!valid) return null;
-  const kept = parts.map(({ type, x, y, copies }) => ({ type, x, y, copies }));
+  const kept = parts.map(({ type, x, y, copies, lengthM }) => (resizable(type) && Number.isFinite(lengthM) ? { type, x, y, copies, lengthM: tankLengthNear(lengthM) } : { type, x, y, copies }));
   const stages = stagesFrom(value.stages, kept);
   return stages ? { parts: kept, stages } : { parts: kept };
 }
@@ -91,7 +107,7 @@ export function settled(design) {
 }
 
 export function assemble(design) {
-  const entries = design.parts.map((part, id) => ({ ...part, id, fuelKg: (PARTS[part.type].fuelKg ?? 0) * part.copies, strandedKg: 0, rcsKg: fullRcsKg(part) }));
+  const entries = design.parts.map((part, id) => ({ ...part, id, fuelKg: (specOf(part).fuelKg ?? 0) * part.copies, strandedKg: 0, rcsKg: fullRcsKg(part) }));
   const links = entries.map((entry) => entries.filter((other) => other !== entry && touching(entry, other)).map(({ id }) => id));
   const capsule = entries.find(({ type }) => type === 'capsule');
   const root = capsule ? capsule.id : entries.reduce((top, entry) => (rectOf(entry).top > rectOf(top).top ? entry : top)).id;
@@ -133,9 +149,9 @@ function sections(vehicle) {
 
 const nozzleFree = (vehicle, engine) => !vehicle.links[engine.id].some((id) => vehicle.attached.has(id) && rests(engine, vehicle.entries[id]));
 
-export const massKg = (vehicle) => attachedEntries(vehicle).reduce((sum, entry) => sum + PARTS[entry.type].kg * entry.copies + entry.fuelKg + entry.strandedKg + entry.rcsKg, 0);
+export const massKg = (vehicle) => attachedEntries(vehicle).reduce((sum, entry) => sum + specOf(entry).kg * entry.copies + entry.fuelKg + entry.strandedKg + entry.rcsKg, 0);
 
-const fullFuelKg = (entry) => (PARTS[entry.type].fuelKg ?? 0) * entry.copies;
+const fullFuelKg = (entry) => (specOf(entry).fuelKg ?? 0) * entry.copies;
 const fullRcsKg = (entry) => (PARTS[entry.type].rcsKg ?? 0) * entry.copies;
 
 export const rcsLeftKg = (vehicle) => attachedEntries(vehicle).reduce((sum, entry) => sum + entry.rcsKg, 0);

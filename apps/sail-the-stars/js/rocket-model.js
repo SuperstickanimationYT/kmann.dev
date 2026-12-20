@@ -1,5 +1,5 @@
 import { FINISH } from './model-builder.js';
-import { PARTS } from './rocket-stages.js';
+import { PARTS, specOf } from './rocket-stages.js';
 import { addModel } from './spacecraft-models.js';
 
 export const FEET_BELOW_ORIGIN_M = 2;
@@ -102,12 +102,12 @@ function legsAt(b, part, bottomZ) {
 const zOf = (y, bottomM) => y - bottomM - FEET_BELOW_ORIGIN_M;
 
 export function modelOfParts(parts, bottomM) {
-  const name = `rocket ${bottomM} ${JSON.stringify(parts.map(({ type, x, y, copies }) => [type, x, y, copies]))}`;
+  const name = `rocket ${bottomM} ${JSON.stringify(parts.map(({ type, x, y, copies, lengthM }) => [type, x, y, copies, lengthM]))}`;
   addModel(name, (b) => {
     for (const part of parts) {
       if (part.type === 'legs') legsAt(b, part, zOf(part.y, bottomM));
       else if (part.type === 'solarPanel') solarPanelsAt(b, part, zOf(part.y, bottomM));
-      else for (const [cx, cy] of centresOf(part)) SHAPES[part.type](b, (lift) => [cx, cy, zOf(part.y, bottomM) + lift], PARTS[part.type]);
+      else for (const [cx, cy] of centresOf(part)) SHAPES[part.type](b, (lift) => [cx, cy, zOf(part.y, bottomM) + lift], specOf(part));
     }
   });
   return name;
@@ -140,6 +140,6 @@ export function canopyModel(count, step) {
 }
 
 export function podsOf(top, bottomM) {
-  const { widthM, heightM } = PARTS[top.type];
+  const { widthM, heightM } = specOf(top);
   return [widthM / 2 + 0.12, zOf(top.y, bottomM) + heightM * POD_LIFT_SHARE];
 }
