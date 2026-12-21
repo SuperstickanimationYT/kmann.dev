@@ -178,9 +178,9 @@
       </div>
     </form>
     <div class="fh-dock-buttons">
-      <button type="button" data-jump data-interstellar aria-description="Jump the distance set under More" aria-keyshortcuts="J"><svg class="fh-icon" aria-hidden="true"><use href="#icon-jump"/></svg><span class="fh-name">Jump</span></button>
-      <button type="button" data-expose data-interstellar aria-description="Start or stop a long exposure" aria-keyshortcuts="T"><svg class="fh-icon" aria-hidden="true"><use href="#icon-photo"/></svg><span class="fh-name">Photo</span></button>
-      <button type="button" data-atlas-open data-interstellar aria-description="Map of the Milky Way" aria-keyshortcuts="M"><svg class="fh-icon" aria-hidden="true"><use href="#icon-atlas"/></svg><span class="fh-name">Atlas</span></button>
+      <button type="button" data-jump data-interstellar data-ship-tool aria-description="Jump the distance set under More" aria-keyshortcuts="J"><svg class="fh-icon" aria-hidden="true"><use href="#icon-jump"/></svg><span class="fh-name">Jump</span></button>
+      <button type="button" data-expose data-interstellar data-ship-tool aria-description="Start or stop a long exposure" aria-keyshortcuts="T"><svg class="fh-icon" aria-hidden="true"><use href="#icon-photo"/></svg><span class="fh-name">Photo</span></button>
+      <button type="button" data-atlas-open data-interstellar data-ship-tool aria-description="Map of the Milky Way" aria-keyshortcuts="M"><svg class="fh-icon" aria-hidden="true"><use href="#icon-atlas"/></svg><span class="fh-name">Atlas</span></button>
       <button type="button" data-lineup aria-pressed="false" aria-description="Line up this system's planets side by side, to scale" aria-keyshortcuts="U" hidden><svg class="fh-icon" aria-hidden="true"><use href="#icon-lineup"/></svg><span class="fh-name">Line up</span></button>
       <button type="button" data-rocket-view aria-pressed="false" aria-description="Switch between a chase camera behind the rocket and a view of its whole orbit" aria-keyshortcuts="V" hidden><svg class="fh-icon" aria-hidden="true"><use href="#icon-outside"/></svg><span class="fh-name">View</span></button>
       <button type="button" data-build aria-description="Design your own rocket on a blueprint grid" aria-keyshortcuts="G" hidden><svg class="fh-icon" aria-hidden="true"><use href="#icon-build"/></svg><span class="fh-name">Build</span></button>
@@ -194,7 +194,7 @@
       <button type="button" data-cheats-open data-agency-only data-sandbox-only aria-expanded="false" aria-controls="fh-cheats" aria-description="Bend the rules for your rocket: gravity, crashes, drag, heat, daylight, fuel"><svg class="fh-icon" aria-hidden="true"><use href="#icon-cheats"/></svg><span class="fh-name">Cheats</span></button>
       <button type="button" data-time-open aria-pressed="false" aria-description="Change the date and how fast time runs" hidden><svg class="fh-icon" aria-hidden="true"><use href="#icon-time"/></svg><span class="fh-name">Time</span></button>
       <button type="button" class="fh-touch-only" data-align aria-description="Point the ship where you look" aria-keyshortcuts="C" hidden><svg class="fh-icon" aria-hidden="true"><use href="#icon-align"/></svg><span class="fh-name">Point ship</span></button>
-      <button type="button" data-give-up data-interstellar><svg class="fh-icon" aria-hidden="true"><use href="#icon-flag"/></svg><span class="fh-name">Give up</span></button>
+      <button type="button" data-give-up data-interstellar data-ship-tool><svg class="fh-icon" aria-hidden="true"><use href="#icon-flag"/></svg><span class="fh-name">Give up</span></button>
       <button type="button" data-menu-open aria-description="Back to the main menu"><svg class="fh-icon" aria-hidden="true"><use href="#icon-home"/></svg><span class="fh-name">Menu</span></button>
       <button type="button" class="fh-touch-only" data-fullscreen hidden><svg class="fh-icon" aria-hidden="true"><use href="#icon-expand"/></svg><span class="fh-name">Full screen</span></button>
       <button type="button" data-more aria-expanded="true" aria-description="Mode, settings, camera, help"><svg class="fh-icon" aria-hidden="true"><use href="#icon-more"/></svg><span class="fh-name">More</span></button>
@@ -345,6 +345,10 @@
       <label class="fh-check" data-labels-field hidden>
         <input type="checkbox" data-labels checked>
         <span>Show labels and star names <kbd>L</kbd></span>
+      </label>
+      <label class="fh-check" data-ship-tools-field hidden>
+        <input type="checkbox" data-ship-tools>
+        <span>Ship tools: Jump, Photo, Atlas and Face the Sun buttons, as in Mission and Practice. Their keys work either way.</span>
       </label>
 
       <label class="fh-check" data-long-exposure-field hidden>

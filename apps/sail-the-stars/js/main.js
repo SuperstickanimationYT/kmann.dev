@@ -97,6 +97,7 @@ const TAP_DISTANCE = { mouse: 6, touch: 12 };
 const ARCSEC_PER_RADIAN = 206264.8;
 const GUIDE_FONT = 13;
 const MOTION_BLUR_STORAGE_KEY = 'sail-the-stars-motion-blur';
+const SHIP_TOOLS_STORAGE_KEY = 'sail-the-stars-ship-tools';
 const PULSAR_SOUND_STORAGE_KEY = 'sail-the-stars-pulsar-sound';
 const TRUE_SIZE_STORAGE_KEY = 'sail-the-stars-true-size';
 const MUSIC_STORAGE_KEY = 'find-home-music';
@@ -136,6 +137,10 @@ const restartButton = $('[data-restart]');
 const selectField = $('[data-select-field]');
 const longExposureField = $('[data-long-exposure-field]');
 const motionBlurToggle = $('[data-motion-blur]');
+const shipToolButtons = document.querySelectorAll('[data-ship-tool]');
+const shipToolsField = $('[data-ship-tools-field]');
+const shipToolsToggle = $('[data-ship-tools]');
+shipToolsToggle.checked = shipToolsWanted();
 const visibility = recallVisibility();
 const chosenCheats = recallCheats();
 let agencyRulesName = rulesNamed(new URL(window.location.href).searchParams.get('rules'));
@@ -448,6 +453,26 @@ function motionBlurWanted() {
   return !prefersStillness.matches;
 }
 
+function shipToolsWanted() {
+  try {
+    return localStorage.getItem(SHIP_TOOLS_STORAGE_KEY) === 'on';
+  } catch {
+    return false;
+  }
+}
+
+function showShipTools(mode) {
+  shipToolsField.hidden = !mode.shipToolsOptional;
+  for (const button of shipToolButtons) button.hidden = !mode.interstellar || (mode.shipToolsOptional && !shipToolsToggle.checked);
+}
+
+function shipToolsChanged() {
+  showShipTools(game.mode);
+  try {
+    localStorage.setItem(SHIP_TOOLS_STORAGE_KEY, shipToolsToggle.checked ? 'on' : 'off');
+  } catch {}
+}
+
 function rememberMotionBlur() {
   try {
     localStorage.setItem(MOTION_BLUR_STORAGE_KEY, motionBlurToggle.checked ? 'on' : 'off');
@@ -740,6 +765,7 @@ function setMode(name) {
   alignButton.hidden = !mode.cockpit;
   energyField.hidden = !mode.interstellar || (touchScreen.matches && !mode.scored);
   for (const element of interstellarOnly) element.hidden = !mode.interstellar;
+  showShipTools(mode);
   nameButton(giveUpButton, mode.sunButton, mode.sunIcon);
   giveUpButton.setAttribute('aria-description', mode.sunHint);
   restartButton.textContent = mode.restartButton;
@@ -2795,6 +2821,7 @@ $('[data-pick-close]').addEventListener('click', clearSelection);
 $('[data-pick-fold]').addEventListener('click', togglePickDetails);
 motionBlurToggle.checked = motionBlurWanted();
 motionBlurToggle.addEventListener('change', rememberMotionBlur);
+shipToolsToggle.addEventListener('change', shipToolsChanged);
 renderer?.hideLayers(hiddenLayers());
 createCheatsMenu({ openButton: $('[data-cheats-open]'), panel: $('[data-cheats]'), grid: $('[data-cheats-list]'), on: chosenCheats, changed: cheatChanged });
 recallPulsarSound();
