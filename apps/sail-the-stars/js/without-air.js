@@ -13,4 +13,12 @@ export function bodyWithoutAir(body) {
   };
 }
 
-export const groundWithoutAir = ({ air, clouds, ...settings }) => settings;
+const bareGrounds = new WeakMap();
+
+export function groundWithoutAir(settings) {
+  if (!bareGrounds.has(settings)) {
+    const { air, clouds, ...bare } = settings;
+    bareGrounds.set(settings, bare);
+  }
+  return bareGrounds.get(settings);
+}
