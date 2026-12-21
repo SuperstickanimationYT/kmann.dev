@@ -4362,8 +4362,6 @@ const float ROCK_SHADOW_FADES_FROM = 0.8;
 const float ROCK_SHADOW_NORMAL_OFFSET_TEXELS = 0.75;
 const float ROCK_GRAIN = 0.16;
 const float TAU = 6.2831853;
-const float SEA_GROUP_WAVELENGTHS = 3.0;
-const vec2 SEA_GROUP_STRENGTHS = vec2(0.3, 1.4);
 const float SEA_FLATTEST_LOOK = 0.02;
 
 float sunPastRocks(vec3 fromCamera, vec3 normal) {
@@ -4379,13 +4377,7 @@ float sunPastRocks(vec3 fromCamera, vec3 normal) {
   return mix(lit * 0.25, 1.0, smoothstep(ROCK_SHADOW_FADES_FROM, SHADOW_MAP_EDGE, outward));
 }
 
-float waveGroup(vec3 offset, float wavelength, int seed) {
-  int octave = max(0, int(round(log2(ANCHOR_METRES / (SEA_GROUP_WAVELENGTHS * wavelength)))) - 1);
-  float cell = ANCHOR_METRES / float(2 << octave);
-  return SEA_GROUP_STRENGTHS.x + SEA_GROUP_STRENGTHS.y * groundDetail(octave, offset, cell, seed).w;
-}
-
-vec3 seaNormal(vec3 up, vec3 offset, float footprint) {
+vec3 seaNormal(vec3 up, float footprint) {
   vec3 tilt = vec3(0.0);
   float bandsUnseen = uSea.z;
   for (int k = 0; k < ${SEA_WAVES_DRAWN}; k++) {
@@ -4395,7 +4387,7 @@ vec3 seaNormal(vec3 up, vec3 offset, float footprint) {
     float shown = octaveFade(wavelength, footprint);
     bandsUnseen += 1.0 - shown;
     if (shown <= 0.0) continue;
-    tilt += shown * uSea.x * waveGroup(offset, wavelength, k) * cos(uSeaWaves[k].w + dot(vFromCamera, perMetre)) * perMetre / wavenumber;
+    tilt += shown * uSea.x * cos(uSeaWaves[k].w + dot(vFromCamera, perMetre)) * perMetre / wavenumber;
   }
   waterShininess = 2.0 / (uSea.y * bandsUnseen) - 2.0;
   return normalize(up - (tilt - up * dot(tilt, up)));
@@ -4417,7 +4409,7 @@ void main() {
   bool rock = abs(vDetail.w - 1.0) < 0.5;
   surfaceTint = vTint;
   vec3 slope = rock ? ROCK_GRAIN * rockSlope(vDetail.xyz) : water || vDetail.w > 1.5 ? vec3(0.0) : slopeFinerThanMesh(uGroundFromAnchor + vFromCamera, footprint, uPatchSpacing, vOwnMeshShare) + bumpsSeenFromAfar(up, footprint);
-  vec3 normal = water ? seaNormal(up, uGroundFromAnchor + vFromCamera, footprint / max(abs(dot(ray, up)), SEA_FLATTEST_LOOK)) : normalize(normalize(vNormal) - (slope - up * dot(slope, up)));
+  vec3 normal = water ? seaNormal(up, footprint / max(abs(dot(ray, up)), SEA_FLATTEST_LOOK)) : normalize(normalize(vNormal) - (slope - up * dot(slope, up)));
   float sunVisible = sunVisibleAt(vFromCamera, normalize(vNormal)) * sunPastRocks(vFromCamera, normalize(vNormal));
   vec3 lit = shadeGround(up, uGroundFromAnchor + vFromCamera, normal, water, distance / 1000.0, footprint, ray, sun, normalize(uGroundCamera), sunVisible);
   outColour = vec4(lit, GROUND_HIT + distance / 1000.0);

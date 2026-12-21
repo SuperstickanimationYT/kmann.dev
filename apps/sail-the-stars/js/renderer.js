@@ -24,7 +24,7 @@ import { createSettlementPainter, settlementShown } from './settlements.js';
 import { speculationShown } from './speculation.js';
 import { createCraftView } from './craft-view.js';
 import { createAuroraView } from './auroras.js';
-import { seaUniforms } from './sea-waves.js';
+import { createSea } from './sea-waves.js';
 import { createPlumeView } from './enceladus-plumes.js';
 import { MAP_SLOTS } from './map-slots.js';
 import { createMotionBlur } from './motion-blur.js';
@@ -625,6 +625,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   let cloudFrame = 0;
   let previousCloudView = null;
   let riverSeconds = 0;
+  const seaView = createSea();
   let seaSeconds = 0;
   let auroraSeconds = 0;
   const sampleTarget = createByteTarget(gl, SAMPLE_WIDTH, SAMPLE_HEIGHT);
@@ -1588,7 +1589,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     useOnGround(patchProgram, view, bodies, ground, shadows);
-    const sea = seaUniforms(ground.cameraLocalKm, seaSeconds);
+    const sea = seaView.uniforms(ground.cameraLocalKm, seaSeconds);
     setUniforms(gl, patchProgram, { uSea: sea.uSea });
     setArray(gl, patchProgram, 'uSeaWaves', sea.waves, 4);
     gl.clearDepth(1);

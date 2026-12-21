@@ -1,5 +1,5 @@
 {
-  "bytes": 11376887,
+  "bytes": 11392522,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -212,7 +212,6 @@
     "../../assets/img/mark.svg",
     "../../assets/css/site.css",
     "../../assets/css/studio.css",
-    "../../assets/js/studio.js",
     "../../assets/js/offline.js"
   ]
 }
