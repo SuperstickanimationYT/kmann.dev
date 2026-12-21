@@ -24,6 +24,7 @@ export const MODES = {
     picking: false,
     rocket: false,
     interstellar: true,
+    shipToolsOptional: false,
     greeting: () => null,
   },
   practice: {
@@ -45,6 +46,7 @@ export const MODES = {
     picking: false,
     rocket: false,
     interstellar: true,
+    shipToolsOptional: false,
     greeting: (labelsOn) =>
       labelsOn ? 'Practice: labels on. Tap or click any star to identify it.' : 'Practice: labels hidden. Tap or click a star to check whether it is the Sun.',
   },
@@ -67,6 +69,7 @@ export const MODES = {
     picking: true,
     rocket: false,
     interstellar: true,
+    shipToolsOptional: true,
     greeting: () => 'Explore: no goal, no fuel limit. Thrusters go from 1 m/s to a million ly/s. Tap or click anything in view, or type a name under Select, then press Warp to fly there.',
   },
   spaceAgency: {
@@ -88,6 +91,7 @@ export const MODES = {
     picking: true,
     rocket: true,
     interstellar: false,
+    shipToolsOptional: false,
     greeting: () => null,
   },
 };
