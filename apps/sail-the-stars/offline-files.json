@@ -1,5 +1,5 @@
 {
-  "bytes": 11350814,
+  "bytes": 11368422,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -84,6 +84,7 @@
     "js/agency-rules.js",
     "js/air-drag.js",
     "js/atlas.js",
+    "js/auroras.js",
     "js/black-hole-view.js",
     "js/black-holes.js",
     "js/bright-exoplanet-data.js",
