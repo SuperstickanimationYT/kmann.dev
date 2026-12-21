@@ -46,11 +46,12 @@ export const airVelocityKmS = (air, state) => (air ? subtract(state.velocityKmS,
 
 export const dynamicPressurePa = (air, state) => (insideAir(air, state.positionKm) ? 0.5 * densityAt(air, state.positionKm) * (1000 * Math.hypot(...airVelocityKmS(air, state))) ** 2 : 0);
 
+const endCoefficient = (along) => (along > 0 ? DRAG_COEFFICIENT.noseFirst : DRAG_COEFFICIENT.tailFirst);
+
 function dragAreaM2(craft, heading) {
   const along = dot(craft.noseward, heading);
   const across = Math.sqrt(Math.max(0, 1 - along * along));
-  const endCoefficient = along > 0 ? DRAG_COEFFICIENT.noseFirst : DRAG_COEFFICIENT.tailFirst;
-  return endCoefficient * craft.endAreaM2 * Math.abs(along) + DRAG_COEFFICIENT.sideways * craft.sideAreaM2 * across + (craft.canopyDragAreaM2 ?? 0);
+  return endCoefficient(along) * craft.endAreaM2 * Math.abs(along) + DRAG_COEFFICIENT.sideways * craft.sideAreaM2 * across + (craft.canopyDragAreaM2 ?? 0);
 }
 
 function slowingPerKm(air, state, craft) {
@@ -59,6 +60,29 @@ function slowingPerKm(air, state, craft) {
   if (!speedKmS) return { throughAirKmS, speedKmS, perKm: 0 };
   const areaM2 = dragAreaM2(craft, scale(throughAirKmS, 1 / speedKmS));
   return { throughAirKmS, speedKmS, perKm: (1000 * densityAt(air, state.positionKm) * areaM2) / (2 * craft.kg) };
+}
+
+const NO_AIR_TORQUE = { torqueNm: [0, 0, 0], stiffnessNmPerRadian: 0, dampingNmS: 0 };
+
+export function airTorque(air, state, craft, centreM) {
+  if (!insideAir(air, state.positionKm)) return NO_AIR_TORQUE;
+  const throughAirKmS = airVelocityKmS(air, state);
+  const speedMS = 1000 * Math.hypot(...throughAirKmS);
+  if (!speedMS) return NO_AIR_TORQUE;
+  const pushPa = 0.5 * densityAt(air, state.positionKm) * speedMS ** 2;
+  const sidewaysM2 = DRAG_COEFFICIENT.sideways * craft.sideAreaM2;
+  const canopyM2 = craft.canopyDragAreaM2 ?? 0;
+  const canopyLeverM = (craft.canopyAtM ?? centreM) - centreM;
+  const heading = scale(throughAirKmS, 1000 / speedMS);
+  const along = dot(craft.noseward, heading);
+  const shieldCentreM = craft.shieldCurveCentresM?.[along > 0 ? 'nose' : 'tail'] ?? centreM;
+  const shieldAreaM2 = endCoefficient(along) * craft.endAreaM2 * Math.abs(along);
+  const leverAreaM3 = (craft.sideCentreM - centreM) * sidewaysM2 + canopyLeverM * canopyM2 + (shieldCentreM - centreM) * shieldAreaM2;
+  return {
+    torqueNm: scale(cross(craft.noseward, heading), -pushPa * leverAreaM3),
+    stiffnessNmPerRadian: pushPa * Math.abs(leverAreaM3),
+    dampingNmS: (pushPa / speedMS) * ((sidewaysM2 * craft.lengthM ** 2) / 12 + canopyM2 * canopyLeverM ** 2),
+  };
 }
 
 export function dragged(state, air, craft, seconds) {

@@ -16,6 +16,8 @@ export const DRACOS_THRUST_N = DRAGON_2.dracos * DRACO.thrustN;
 const HONEYWELL_HR16_100 = { kg: 12, momentumNms: 100, torqueNm: 0.4, peakW: 195 };
 const WHEELS_PER_ASSEMBLY = 3;
 const TOUCHING_M = 0.01;
+const SIDE_COPIES_SEEN = 2;
+const APOLLO_SHIELD = { sphereRadiusM: 4.694, diameterM: 3.912 };
 const POSITION_DECIMALS = 1000;
 export const SYMMETRIES = [2, 3, 4, 6, 8];
 
@@ -327,11 +329,33 @@ export function shapeOf(vehicle) {
     sideColumns.set(key, Math.max(sideColumns.get(key) ?? 0, entry.copies * Math.PI * ((right - left) / 2) ** 2));
   }
   const endAreaM2 = Math.PI * coreRadiusM ** 2 + [...sideColumns.values()].reduce((sum, area) => sum + area, 0);
-  return { kg: massKg(vehicle), endAreaM2, sideAreaM2: lengthM * 2 * outerM, lengthM, coreRadiusM, shieldedEnds: shieldedEnds(rects) };
+  return { kg: massKg(vehicle), endAreaM2, sideAreaM2: lengthM * 2 * outerM, lengthM, coreRadiusM, sideCentreM: sideCentreOf(rects), canopyAtM: canopyAttachOf(rects), shieldedEnds: shieldedEnds(rects), shieldCurveCentresM: shieldCurveCentresM(rects) };
 }
 
-function shieldedEnds(rects) {
+const sideAreaOf = ({ entry, top, bottom, left, right }) => (top - bottom) * (right - left) * Math.min(entry.copies, SIDE_COPIES_SEEN);
+
+const sideCentreOf = (rects) => rects.reduce((sum, rect) => sum + (sideAreaOf(rect) * (rect.top + rect.bottom)) / 2, 0) / rects.reduce((sum, rect) => sum + sideAreaOf(rect), 0);
+
+function canopyAttachOf(rects) {
+  const chutes = rects.filter(({ entry }) => entry.type === 'parachute');
+  return chutes.length ? Math.max(...chutes.map(({ top }) => top)) : null;
+}
+
+function coreEnds(rects) {
   const core = rects.filter(({ entry }) => entry.copies === 1);
-  const shieldAt = (end) => core.reduce((outer, rect) => (end === 'tail' ? rect.bottom < outer.bottom : rect.top > outer.top) ? rect : outer).entry.type === 'heatShield';
-  return core.length ? ['tail', 'nose'].filter(shieldAt) : [];
+  if (!core.length) return {};
+  return { tail: core.reduce((lowest, rect) => (rect.bottom < lowest.bottom ? rect : lowest)), nose: core.reduce((highest, rect) => (rect.top > highest.top ? rect : highest)) };
+}
+
+const isShield = (rect) => rect?.entry.type === 'heatShield';
+
+function shieldedEnds(rects) {
+  const ends = coreEnds(rects);
+  return ['tail', 'nose'].filter((end) => isShield(ends[end]));
+}
+
+function shieldCurveCentresM(rects) {
+  const { tail, nose } = coreEnds(rects);
+  const sphereRadiusM = (rect) => (APOLLO_SHIELD.sphereRadiusM / APOLLO_SHIELD.diameterM) * (rect.right - rect.left);
+  return { tail: isShield(tail) ? tail.bottom + sphereRadiusM(tail) : null, nose: isShield(nose) ? nose.top - sphereRadiusM(nose) : null };
 }
