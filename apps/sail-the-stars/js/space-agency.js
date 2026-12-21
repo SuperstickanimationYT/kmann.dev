@@ -414,7 +414,9 @@ export function createSpaceAgency(host) {
     if (rocket.plan) followPlan(wells, ms);
     rocket.place = { body: well.body, offsetKm };
     career.observe({ holder: well.body.name, altitudeKm: Math.hypot(...offsetKm) - well.body.radiusKm, orbiting: !rocket.state.landedKm && orbitClears(well) });
-    rocket.seaLevels = seaLevelsOfPressure(rocketAir(well.body), offsetKm);
+    const air = rocketAir(well.body);
+    rocket.seaLevels = seaLevelsOfPressure(air, offsetKm);
+    if (!rocket.state.landedKm && insideAir(air, offsetKm) && capRate(FASTEST_BURN_RATE)) showStatus(`Time slowed to ${FASTEST_BURN_RATE}× inside ${well.body.name}'s air.`);
     const fromSunKm = add(well.body.fromSunKm, offsetKm);
     stepPower(rocket.power, rocket.vehicle, { ms, seconds: rocket.stepSeconds, sunlight: sunlightAt(fromSunKm), wheelW: rocket.attitude.wheelW });
     return fromSunKm;
