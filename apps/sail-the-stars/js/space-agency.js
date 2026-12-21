@@ -369,7 +369,7 @@ export function createSpaceAgency(host) {
   }
 
   function flyRocket(bodiesBefore, framedFromSunKm) {
-    const ms = simNow();
+    const ms = host.solarBodiesPlacedMs;
     const { star, wells } = gravityWells(host.solarBodies);
     const felt = feltWells(wells);
     const fresh = !rocket.state || rocket.camera !== host.game.camera || rocket.system !== host.system || !wells.has(rocket.state.holder);
