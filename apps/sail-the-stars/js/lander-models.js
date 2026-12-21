@@ -1,4 +1,5 @@
 import { FINISH } from './model-builder.js';
+import { add, scale } from './vectors.js';
 
 const { white, grey, dark, steel, gold, amber, silver, black, glass, tan } = FINISH;
 const BOTH_SIDES = [-1, 1];
@@ -41,12 +42,26 @@ function flag(b, x, y) {
   b.panel([x + 0.55, y, 1.65], [1.1, 0.7], { normal: [0, 1, 0], across: [1, 0, 0], cells: white, back: white });
 }
 
+function ladderOnLeg(b, { body, foot, bodyZ, turn, strut }, { from = 0.1, to = 0.85, halfWidth = 0.25, rungs = 9, rung = 0.02 } = {}) {
+  const standoff = strut + rung;
+  const run = foot - body;
+  const drop = bodyZ - 0.1;
+  const length = Math.hypot(run, drop);
+  const onLeg = (share) => turnedBy(turn, body + run * share + (standoff * drop) / length, bodyZ - drop * share + (standoff * run) / length);
+  const across = turnedBy(turn + Math.PI / 2, halfWidth);
+  const at = (share, side) => add(onLeg(from + (to - from) * share), scale(across, side));
+  for (const side of BOTH_SIDES) b.tube(at(0, side), at(1, side), 0.025, steel, thin);
+  for (let k = 0; k < rungs; k++) b.tube(at((k + 0.5) / rungs, -1), at((k + 0.5) / rungs, 1), rung, steel, thin);
+}
+
+const DESCENT_LEGS = { body: 2.2, foot: 4.4, bodyZ: 2.3, footRadius: 0.47, strut: 0.09, turn: Math.PI / 4 };
+
 function descentStage(b) {
   b.tube([0, 0, 1], [0, 0, 2.7], 2.3, gold, { sides: 8 });
   b.tube([0, 0, 2.7], [0, 0, 2.75], 2.1, dark, { sides: 8 });
   b.tube([0, 0, 1], [0, 0, 0.35], 0.35, dark, { end: 0.75, open: true });
-  legs(b, 4, { body: 2.2, foot: 4.4, bodyZ: 2.3, footRadius: 0.47, strut: 0.09, turn: Math.PI / 4 });
-  for (let k = 0; k < 9; k++) b.box(turnedBy(Math.PI / 4, 2.6 + k * 0.17, 2.4 - k * 0.24), [0.5, 0.04, 0.04], steel, { forward: turnedBy(Math.PI / 4, 1) });
+  legs(b, 4, DESCENT_LEGS);
+  ladderOnLeg(b, DESCENT_LEGS);
   for (const angle of [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2]) b.box(turnedBy(angle, 2.05, 1.9), [0.5, 0.9, 1], black, { forward: [0, 0, 1], up: turnedBy(angle + Math.PI / 2, 1) });
 }
 
