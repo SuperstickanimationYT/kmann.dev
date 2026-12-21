@@ -168,6 +168,7 @@ try {
 } catch (error) {
   rendererProblem = `Your graphics chip could not run the sky shader: ${String(error.message).split('\n')[0]}`;
 }
+const visibilityMenu = createVisibilityMenu({ openButton: $('[data-visibility-open]'), panel: $('[data-visibility]'), layers: $('[data-visibility-layers]'), shown: visibility, changed: visibilityChanged });
 const nebulae = placeNebulae(NEBULAE);
 const starGatherer = createStarGatherer({ armMap, nebulae, galaxies });
 let catalogue = [];
@@ -468,7 +469,8 @@ function setSolarFilter(on) {
   viewChanged();
 }
 
-function visibilityChanged() {
+function visibilityChanged(_, key) {
+  if (key === 'orbits') clearGuides();
   renderer?.hideLayers(hiddenLayers());
   viewChanged();
 }
@@ -578,13 +580,7 @@ function changeTime(change) {
   change();
   simTimeShownAt = -Infinity;
 }
-const orbitsButton = $('[data-orbits]');
-const orbitsShown = () => game.mode.solarSystem && orbitsButton.getAttribute('aria-pressed') === 'true';
-
-function setOrbits(shown) {
-  orbitsButton.setAttribute('aria-pressed', String(shown));
-  clearGuides();
-}
+const orbitsShown = () => game.mode.solarSystem && visibility.orbits;
 
 const lineupButton = $('[data-lineup]');
 let lineup = null;
@@ -725,7 +721,7 @@ function setMode(name) {
   modeSelect.value = modeFromName(name);
   labelsField.hidden = !mode.labels;
   selectField.hidden = !mode.selecting;
-  orbitsButton.hidden = !mode.solarSystem;
+  visibilityMenu.buttonFor('orbits').hidden = !mode.solarSystem;
   timeButton.hidden = !mode.solarSystem;
   simDateField.hidden = !mode.solarSystem;
   if (!mode.solarSystem) timePanel.hidden = true;
@@ -2553,7 +2549,7 @@ window.addEventListener('keydown', (event) => {
   else if (event.code === 'Comma' && game.mode.solarSystem) changeTime(game.mode.rocket ? slowerForward : slower);
   else if (event.code === 'Period' && game.mode.solarSystem) changeTime(game.mode.rocket ? fasterForward : faster);
   else if (event.code === 'Slash' && game.mode.solarSystem) changeTime(togglePause);
-  else if (event.code === 'KeyO' && game.mode.solarSystem) setOrbits(!orbitsShown());
+  else if (event.code === 'KeyO' && game.mode.solarSystem) visibilityMenu.toggle('orbits');
   else if (event.code === 'KeyU' && !lineupButton.hidden) setLineup(!lineup);
   else if (event.code === 'KeyH') setSolarFilter(!solarFilterOn());
   else if (event.code === 'KeyL' && game.mode.labels) setLabels(!labelsToggle.checked);
@@ -2616,7 +2612,6 @@ giveUpButton.addEventListener('click', () => {
   faceDirection(subtract(SUN_POSITION, game.camera));
 });
 $('[data-jump]').addEventListener('click', jump);
-orbitsButton.addEventListener('click', () => setOrbits(!orbitsShown()));
 lineupButton.addEventListener('click', () => setLineup(!lineup));
 solarFilterButton.addEventListener('click', () => setSolarFilter(!solarFilterOn()));
 window.addEventListener('resize', () => {
@@ -2791,7 +2786,6 @@ $('[data-pick-fold]').addEventListener('click', togglePickDetails);
 motionBlurToggle.checked = motionBlurWanted();
 motionBlurToggle.addEventListener('change', rememberMotionBlur);
 renderer?.hideLayers(hiddenLayers());
-createVisibilityMenu({ openButton: $('[data-visibility-open]'), panel: $('[data-visibility]'), layers: $('[data-visibility-layers]'), shown: visibility, changed: visibilityChanged });
 createCheatsMenu({ openButton: $('[data-cheats-open]'), panel: $('[data-cheats]'), grid: $('[data-cheats-list]'), on: chosenCheats, changed: cheatChanged });
 recallPulsarSound();
 pulsarSoundToggle.addEventListener('change', pulsarSoundChanged);
