@@ -1,3 +1,5 @@
+import { openPanelWith } from './toggle-menu.js';
+
 const STORAGE_KEY = 'sail-the-stars-career';
 const KARMAN_LINE_KM = 100;
 
@@ -50,10 +52,7 @@ export function createCareer({ playing, openButton, panel, list, title, announce
     list.replaceChildren(...MISSIONS.map((mission) => missionItem(mission, done)));
   }
 
-  function setOpen(open) {
-    panel.hidden = !open;
-    openButton.setAttribute('aria-expanded', String(open));
-  }
+  const setOpen = openPanelWith(openButton, panel);
 
   function complete(keys) {
     const fresh = keys.filter((key) => playing() && flight.counts && !done.has(key));
@@ -65,7 +64,6 @@ export function createCareer({ playing, openButton, panel, list, title, announce
     announce(`${fresh.length > 1 ? 'Missions' : 'Mission'} done: ${names}. ${done.size} of ${MISSIONS.length}.`);
   }
 
-  openButton.addEventListener('click', () => setOpen(panel.hidden));
   showMissions();
 
   return {
