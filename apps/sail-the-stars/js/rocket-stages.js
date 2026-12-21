@@ -1,3 +1,5 @@
+import { MEASURED_AIR } from './air-drag.js';
+
 export const STANDARD_GRAVITY = 9.80665;
 const MERLIN_OXIDIZER_TO_FUEL = 2.36;
 const OXYGEN_SHARE = MERLIN_OXIDIZER_TO_FUEL / (MERLIN_OXIDIZER_TO_FUEL + 1);
@@ -9,6 +11,7 @@ const GS_YUASA_LSE134_CELL = { kg: 3.53, ampHours: 134, volts: 3.7 };
 const BATTERY_CELLS = 8;
 export const DRACO = { thrustN: 400, ispS: 300 };
 const DRAGON_2 = { dracos: 16, propellantKg: 2562 };
+const CREW_DRAGON_TOUCHDOWN_M_S = 25 * 0.3048;
 export const DRACOS_THRUST_N = DRAGON_2.dracos * DRACO.thrustN;
 const HONEYWELL_HR16_100 = { kg: 12, momentumNms: 100, torqueNm: 0.4, peakW: 195 };
 const WHEELS_PER_ASSEMBLY = 3;
@@ -16,14 +19,20 @@ const TOUCHING_M = 0.01;
 const POSITION_DECIMALS = 1000;
 export const SYMMETRIES = [2, 3, 4, 6, 8];
 
+const CAPSULE = { widthM: 3.7, heightM: 3.5, kg: 6000, rcsKg: DRAGON_2.propellantKg };
+const HEAT_SHIELD = { widthM: 3.7, heightM: 0.5, kg: 1000 };
+const PARACHUTE_KG = 600;
+const CAPSULE_STACK_KG = CAPSULE.kg + CAPSULE.rcsKg + HEAT_SHIELD.kg + PARACHUTE_KG;
+const dragAreaToFallAt = (kg, mPerS) => (2 * kg * STANDARD_GRAVITY) / (MEASURED_AIR.Earth.kgPerM3 * mPerS ** 2);
+
 export const PARTS = {
-  capsule: { widthM: 3.7, heightM: 3.5, kg: 6000, rcsKg: DRAGON_2.propellantKg },
+  capsule: CAPSULE,
   tank: { widthM: 3.7, heightM: 4, kg: 2000, fuelKg: 44000 },
   engine: { widthM: 1.2, heightM: 2.4, kg: 470, thrustN: { sea: 845e3, vacuum: 914e3 }, ispS: { sea: 282, vacuum: 311 } },
   separator: { widthM: 3.7, heightM: 0.4, kg: 300, separates: true },
   sideSeparator: { widthM: 0.4, heightM: 1.2, kg: 100, separates: true },
-  heatShield: { widthM: 3.7, heightM: 0.5, kg: 1000 },
-  parachute: { widthM: 1.2, heightM: 0.8, kg: 600, canopyDragAreaM2: 1500, tearsAtPa: 10000 },
+  heatShield: HEAT_SHIELD,
+  parachute: { widthM: 1.2, heightM: 0.8, kg: PARACHUTE_KG, canopyDragAreaM2: dragAreaToFallAt(CAPSULE_STACK_KG, CREW_DRAGON_TOUCHDOWN_M_S), tearsAtPa: 10000 },
   legs: { widthM: 1, heightM: 3, kg: 300 },
   telescope: { widthM: 0.4, heightM: 0.9, kg: 8.8, drawW: 5.8 },
   solarPanel: { ...SOLAR_PANEL_SIZE_M, kg: (SOLAR_PANEL_SIZE_M.widthM * SOLAR_PANEL_SIZE_M.heightM * APPLIED_SOLAR_PANEL.wattsPerM2) / APPLIED_SOLAR_PANEL.wattsPerKg, wattsPerM2AtEarth: APPLIED_SOLAR_PANEL.wattsPerM2 },
