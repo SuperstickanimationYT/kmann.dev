@@ -143,6 +143,7 @@ const agencyRules = () => AGENCY_RULES[agencyRulesName];
 const cheats = cheatsInForce(chosenCheats, () => agencyRules().cheats);
 const pulsarSoundToggle = $('[data-pulsar-sound]');
 const pulsarSound = createPulsarSound();
+const fieldOfViewInput = $('[data-field-of-view]');
 const trueSizeToggle = $('[data-true-size]');
 const screenWidthInput = $('[data-screen-width]');
 const eyeDistanceInput = $('[data-eye-distance]');
@@ -846,11 +847,21 @@ function formatField(radians) {
   return `${(degrees * 60).toFixed(degrees * 60 >= 10 ? 0 : 1)}′`;
 }
 
+function showFieldOfView() {
+  fieldOfViewInput.value = String(Number((fieldHeight / DEGREES).toPrecision(3)));
+}
+
 function setField(height) {
   fieldHeight = Math.min(WIDEST_FIELD_HEIGHT, Math.max(NARROWEST_FIELD_HEIGHT, height));
   fieldFollowsTrueSize = trueSizeToggle.checked && height === trueFieldHeight();
-  $('[data-zoom-reset]').textContent = formatField(fieldHeight);
+  if (document.activeElement !== fieldOfViewInput) showFieldOfView();
   viewChanged();
+}
+
+function typeFieldOfView() {
+  const degrees = Number(fieldOfViewInput.value);
+  if (degrees > 0) zoomTo(degrees * DEGREES);
+  showFieldOfView();
 }
 
 function zoomTo(height) {
@@ -2574,8 +2585,7 @@ document.querySelectorAll('[data-hold]').forEach((button) => {
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(type, () => held.delete(key));
 });
 const showSpeedOnDial = createSpeedDial($('[data-speed-dial]'), changeSpeed);
-$('[data-zoom-in]').addEventListener('click', () => zoomBy(ZOOM_STEP));
-$('[data-zoom-out]').addEventListener('click', () => zoomBy(1 / ZOOM_STEP));
+fieldOfViewInput.addEventListener('change', typeFieldOfView);
 $('[data-zoom-reset]').addEventListener('click', resetZoom);
 document.querySelector('[data-touch]').addEventListener('contextmenu', (event) => event.preventDefault());
 

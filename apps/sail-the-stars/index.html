@@ -193,11 +193,6 @@
       <button type="button" data-missions-open data-agency-only data-career-only aria-expanded="false" aria-controls="fh-missions" aria-description="What Career asks of your rockets, and what's done"><svg class="fh-icon" aria-hidden="true"><use href="#icon-missions"/></svg><span class="fh-name">Missions</span></button>
       <button type="button" data-cheats-open data-agency-only data-sandbox-only aria-expanded="false" aria-controls="fh-cheats" aria-description="Bend the rules for your rocket: gravity, crashes, drag, heat, daylight, fuel"><svg class="fh-icon" aria-hidden="true"><use href="#icon-cheats"/></svg><span class="fh-name">Cheats</span></button>
       <button type="button" data-time-open aria-pressed="false" aria-description="Change the date and how fast time runs" hidden><svg class="fh-icon" aria-hidden="true"><use href="#icon-time"/></svg><span class="fh-name">Time</span></button>
-      <div class="fh-zoom" role="group" aria-label="Zoom">
-        <button type="button" data-zoom-out aria-label="Zoom out" aria-keyshortcuts="−">&minus;</button>
-        <button type="button" data-zoom-reset data-tip-name="Field of view" aria-description="How much you see, top to bottom. Click for the normal view" aria-keyshortcuts="0">50&deg;</button>
-        <button type="button" data-zoom-in aria-label="Zoom in" aria-keyshortcuts="+">+</button>
-      </div>
       <button type="button" class="fh-touch-only" data-align aria-description="Point the ship where you look" aria-keyshortcuts="C" hidden><svg class="fh-icon" aria-hidden="true"><use href="#icon-align"/></svg><span class="fh-name">Point ship</span></button>
       <button type="button" data-give-up data-interstellar><svg class="fh-icon" aria-hidden="true"><use href="#icon-flag"/></svg><span class="fh-name">Give up</span></button>
       <button type="button" data-menu-open aria-description="Back to the main menu"><svg class="fh-icon" aria-hidden="true"><use href="#icon-home"/></svg><span class="fh-name">Menu</span></button>
@@ -390,6 +385,13 @@
 
       <fieldset>
         <legend>Camera</legend>
+        <label class="fh-field">
+          <span>Field of view, top to bottom (degrees)</span>
+          <input type="number" data-field-of-view min="0.05" max="90" step="any" value="50" inputmode="decimal">
+        </label>
+        <div class="fh-actions">
+          <button type="button" data-zoom-reset aria-keyshortcuts="0">Normal view</button>
+        </div>
         <label class="fh-field" data-interstellar>
           <span>Exposure</span>
           <select data-exposure>
@@ -447,7 +449,7 @@
         <p class="fh-note">
           Measure the lit part of your screen from side to side, then from your eyes to the screen. Sit facing the middle
           of the view with the browser at 100% zoom. The view then covers <output data-true-size-field>&mdash;</output> top to bottom;
-          <kbd>0</kbd> or the field of view button brings it back after zooming.
+          <kbd>0</kbd> or Normal view under Camera brings it back after zooming.
         </p>
       </fieldset>
 
