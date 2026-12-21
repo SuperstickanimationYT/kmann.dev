@@ -1377,6 +1377,7 @@ function flightStep(seconds) {
 
 let system = SOLAR_SYSTEM;
 let solarBodies = null;
+let solarBodiesPlacedMs = null;
 let solarCraft = [];
 let solarFrame = null;
 
@@ -1430,8 +1431,9 @@ const frameOffsetKm = (body, frame) => (frame.coRotating ? fromBodyLocal(body, f
 
 function enterSystem(entered) {
   system = entered;
-  solarBodies = system.place(simNow());
-  solarCraft = system === SOLAR_SYSTEM ? placeSpacecraft(simNow(), solarBodies) : [];
+  solarBodiesPlacedMs = simNow();
+  solarBodies = system.place(solarBodiesPlacedMs);
+  solarCraft = system === SOLAR_SYSTEM ? placeSpacecraft(solarBodiesPlacedMs, solarBodies) : [];
   loadCloudMapsOf(solarBodies, SIMULATED_CLOUD_SIZE, renderer.loadSimulatedClouds, () => showStatus('A cloud map failed to load; some planets show no clouds.'));
 }
 
@@ -2701,6 +2703,9 @@ const agency = createSpaceAgency({
   },
   get solarBodies() {
     return solarBodies;
+  },
+  get solarBodiesPlacedMs() {
+    return solarBodiesPlacedMs;
   },
   get solarFrame() {
     return solarFrame;
