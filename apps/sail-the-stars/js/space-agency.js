@@ -148,7 +148,7 @@ export function createSpaceAgency(host) {
   function setRocket(on) {
     if (rocket && rocket.view !== 'inside') backInsideRocket();
     editor.leave();
-    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], parachutes: [], hasLegs: false, hasTelescope: false, power: null, aim: null, aimLeft: Infinity, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), warnedHeat: false, trail: null, launch: null, liftedOff: false, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, place: null, path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null, spin: [0, 0, 0], sas: rocket?.sas ?? true } : null;
+    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], parachutes: [], hasEngines: false, hasLegs: false, hasTelescope: false, power: null, aim: null, aimLeft: Infinity, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), warnedHeat: false, trail: null, launch: null, liftedOff: false, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, place: null, path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null, spin: [0, 0, 0], sas: rocket?.sas ?? true } : null;
     showBurnPanel(false);
     rocketViewButton.setAttribute('aria-pressed', 'false');
     document.body.classList.toggle('fh-rocket', on);
@@ -193,6 +193,10 @@ export function createSpaceAgency(host) {
 
   function toggleEngines() {
     if (!rocket.vehicle) return;
+    if (!rocket.hasEngines) {
+      showStatus('No engines on this rocket to switch on.');
+      return;
+    }
     rocket.enginesOn = !rocket.enginesOn;
     showStatus(rocket.enginesOn ? `Engines on at ${Math.round(rocket.throttle * 100)}% throttle. ${touchScreen.matches ? 'Tap Engines to shut them off' : 'Space shuts them off'}.` : 'Engines off.');
   }
@@ -240,6 +244,7 @@ export function createSpaceAgency(host) {
     rocket.pods = podsOf(rocket.vehicle.entries[rocket.vehicle.root], rocket.bottomM);
     ({ lengthM: rocket.lengthM, coreRadiusM: rocket.coreRadiusM } = shapeOf(rocket.vehicle));
     rocket.parachutes = parts.filter(({ type }) => type === 'parachute');
+    rocket.hasEngines = parts.some(({ type }) => type === 'engine');
     rocket.hasLegs = parts.some(({ type }) => type === 'legs');
     rocket.hasTelescope = parts.some(({ type }) => type === 'telescope');
   }
@@ -295,8 +300,10 @@ export function createSpaceAgency(host) {
       rocket.dropped = [...rocket.dropped, dropAway(dropped, { state: rocket.state, basis: host.game.ship, model: modelOfParts(dropped, bottomM) })].slice(-MOST_DROPPED);
       if (rocket.state.positionKm) rocket.state = { ...rocket.state, positionKm: add(rocket.state.positionKm, scale(host.game.ship.forward, (rocket.bottomM - bottomM) / 1000)) };
     }
+    const lostLastEngine = rocket.enginesOn && !rocket.hasEngines;
+    if (lostLastEngine) rocket.enginesOn = false;
     const left = stagesLeft(rocket.vehicle);
-    const news = [dropped.length ? `${Math.round((before - massKg(rocket.vehicle)) / 1000)} t dropped` : '', opensParachute ? openParachute() : '', left ? `${left} more to go` : 'no stages left'].filter(Boolean);
+    const news = [dropped.length ? `${Math.round((before - massKg(rocket.vehicle)) / 1000)} t dropped` : '', lostLastEngine ? 'engines off, none left' : '', opensParachute ? openParachute() : '', left ? `${left} more to go` : 'no stages left'].filter(Boolean);
     showStatus(`Stage fired: ${news.join(', ')}.`);
   }
 
