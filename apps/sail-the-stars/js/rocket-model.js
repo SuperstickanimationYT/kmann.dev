@@ -12,6 +12,7 @@ const ENGINE = { mountShare: 0.3, mountRadiusShare: 0.22, throatShare: 0.2, exit
 const PARACHUTE = { radiusShare: 0.4, tipShare: 0.12, wallShare: 0.55 };
 const POD_LIFT_SHARE = 0.3;
 const TELESCOPE = { tubeShare: 0.3, shadeShare: 0.5, shadeFromShare: 0.4, mirrorDepthShare: 0.8 };
+const ANTENNA = { mountShare: 0.22, mountRadiusShare: 0.08, dishDepthShare: 0.38, reflectorRadiusShare: 0.075, struts: 3, strutFootShare: 0.6, strutRadiusM: 0.025 };
 const LEG = { strutRadiusM: 0.12, braceRadiusM: 0.07, footRadiusM: 0.4, braceShare: 0.45 };
 const CANOPY = { depthShare: 0.45, linesShare: 1.3, lines: 16, lineRadiusM: 0.04, splayRadians: 0.3 };
 export const CANOPY_STEPS = 4;
@@ -73,6 +74,20 @@ const SHAPES = {
     b.tube(at(0), at(shadeFrom), widthM * TELESCOPE.tubeShare, grey);
     b.tube(at(shadeFrom), at(heightM), widthM * TELESCOPE.shadeShare, white, { open: true });
     b.disc(at(heightM * TELESCOPE.mirrorDepthShare), [0, 0, 1], widthM * TELESCOPE.shadeShare, black);
+  },
+  antenna(b, at, { widthM, heightM }) {
+    const { mountShare, mountRadiusShare, dishDepthShare, reflectorRadiusShare, struts, strutFootShare, strutRadiusM } = ANTENNA;
+    const radius = widthM / 2;
+    const dishFrom = heightM * mountShare;
+    const depth = heightM * dishDepthShare;
+    const reflectorRadius = widthM * reflectorRadiusShare;
+    b.tube(at(0), at(dishFrom), widthM * mountRadiusShare, grey);
+    b.dish(at(dishFrom), [0, 0, 1], radius, depth, white, grey);
+    b.tube(at(heightM * 0.92), at(heightM), reflectorRadius, grey);
+    for (const angle of anglesOf(struts)) {
+      const beside = (lift, out) => at(lift).map((value, axis) => value + [Math.cos(angle), Math.sin(angle), 0][axis] * out);
+      b.tube(beside(dishFrom + depth * strutFootShare ** 2, radius * strutFootShare), beside(heightM * 0.92, reflectorRadius), strutRadiusM, grey, { sides: 6 });
+    }
   },
 };
 

@@ -12,6 +12,7 @@ export const OUTLINES = {
   battery: [[0, 0], [1, 0], [1, 1], [0, 1]],
   reactionWheel: [[0, 0], [1, 0], [1, 1], [0, 1]],
   rtg: [[0.3, 0], [0.7, 0], [0.7, 0.1], [1, 0.1], [1, 0.9], [0.7, 0.9], [0.7, 1], [0.3, 1], [0.3, 0.9], [0, 0.9], [0, 0.1], [0.3, 0.1]],
+  antenna: [[0.42, 0], [0.58, 0], [0.58, 0.08], [0.52, 0.08], [0.52, 0.4], [1, 0.4], [0.9, 0.56], [0.76, 0.69], [0.58, 0.78], [0.58, 1], [0.42, 1], [0.42, 0.78], [0.24, 0.69], [0.1, 0.56], [0, 0.4], [0.48, 0.4], [0.48, 0.08], [0.42, 0.08]],
 };
 
 const PAINT = {
@@ -28,6 +29,7 @@ const PAINT = {
   battery: [180, 186, 194],
   rtg: [70, 74, 80],
   reactionWheel: [150, 156, 164],
+  antenna: [222, 226, 230],
 };
 const CHUTE_ORANGE = [232, 118, 44];
 const STEEL = [150, 156, 163];
@@ -131,6 +133,10 @@ const DETAILS = {
   },
   reactionWheel(context, box) {
     for (const v of [1 / 3, 2 / 3]) line(context, box, [0, v], [1, v], SEAM);
+  },
+  antenna(context, box) {
+    band(context, box, PUMP_GREY, 0, 0.4);
+    band(context, box, PUMP_GREY, 0.78, 1);
   },
 };
 
