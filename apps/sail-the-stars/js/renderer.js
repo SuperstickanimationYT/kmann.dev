@@ -42,7 +42,6 @@ import { lattice, mapCoordinates, PATCH_FLOATS, patchIndices } from './terrain.j
 import { nebulaLight, nebulaRadius, STAR_FLOATS } from './stars.js';
 import { DISPLAY_GAMMA } from './exoplanets.js';
 import { cross, dot, normalize } from './vectors.js';
-import { GRANULE_PHASE_WRAP, granulationOf } from './star-surface.js';
 
 const NANOMAGGIES_PER_LIGHT_AT_PC = 1.169e9;
 const NOISE_SEED = 1;
@@ -486,7 +485,7 @@ function bodyReaches(shown, pixelAngle, coronaShown) {
 
 const edgeOn = (body, direction) => body.kind === 'mirror' && Math.abs(body.north[0] * direction[0] + body.north[1] * direction[1] + body.north[2] * direction[2]) < MIRROR_OCCLUDES_FROM_COSINE;
 
-function bodyArrays(shown, { slotOf, reliefs, shapes }, giants, { granuleSeconds, starGlow }) {
+function bodyArrays(shown, { slotOf, reliefs, shapes }, giants, { starGlow }) {
   const arrays = {
     uBodyPlace: new Float32Array(MAX_BODIES * 4),
     uBodyOccluder: new Float32Array(MAX_BODIES * 4),
@@ -525,8 +524,7 @@ function bodyArrays(shown, { slotOf, reliefs, shapes }, giants, { granuleSeconds
       arrays.uBodyEclipser.set([...eclipserKm.map((value) => value / body.radiusKm), ((reddens ? REDDENING_ECLIPSER_SIGN : 1) * radiusKm) / body.radiusKm], (i * ECLIPSERS_PER_BODY + k) * 4));
     arrays.uBodyNorth.set(body.north, i * 3);
     arrays.uBodyFlattening[i] = body.flattening ?? 0;
-    const granules = star ? granulationOf(body) : null;
-    arrays.uBodySurface.set(granules ? [granules.strength, granules.sizeShare, 0, body.radiusKm] : [body.invented?.wet ? 1 : 0, body.invented?.openSea ?? (mapped ? body.ground?.craters ?? 0 : 0), body.thickAir?.dayKelvin ?? 0, body.radiusKm], i * 4);
+    arrays.uBodySurface.set([body.invented?.wet ? 1 : 0, body.invented?.openSea ?? (mapped ? body.ground?.craters ?? 0 : 0), body.thickAir?.dayKelvin ?? 0, body.radiusKm], i * 4);
     arrays.uBodyNarrowing.set([...narrowAxis(body).map((value) => value * Math.sqrt(1 / (1 - (body.narrowing ?? 0)) - 1)), longestRadiusKm(body) / body.radiusKm], i * 4);
     arrays.uBodyFigure.set([body.flattening ?? 0, ...(shape ? [shape.lowestShare, shape.rangeShare] : ROUND), body.lunarLambert ? 1 : 0], i * 4);
     arrays.uBodyMeridian.set(body.cloudMeridian || body.meridian, i * 3);
@@ -538,7 +536,7 @@ function bodyArrays(shown, { slotOf, reliefs, shapes }, giants, { granuleSeconds
     arrays.uBodyClouds.set([body.invented?.cloudMap ?? EARTH_CLOUDS, body.cloudTurn ?? 0, body.invented?.cloudiness ?? body.invented?.terrain?.cloudiness ?? 1, body.tideLocked ? 1 : 0], i * 4);
     arrays.uBodyMap.set([
       slot,
-      granules ? (granuleSeconds / granules.seconds) % GRANULE_PHASE_WRAP : giantFaces ? giantFaces.now : body.invented?.seed ?? relief,
+      giantFaces ? giantFaces.now : body.invented?.seed ?? relief,
       star ? body.kelvin ?? 0 : giantFaces ? giantFaces.next : body.invented?.kelvin ?? body.measured?.kelvin ?? body.roughness ?? 0,
       shownAsPoint(body) ? flashingBrightness(pointMagnitude(body, offsetKm), flash) : 0,
     ], i * 4);
@@ -802,7 +800,6 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
 
   let motionBlur = null;
   let systemLight = SUNLIGHT;
-  let granuleSeconds = 0;
   let solarFilter = false;
   const craftView = createCraftView(gl, emptyVao);
   const plumeView = createPlumeView(gl, emptyVao);
@@ -821,7 +818,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
       gl.uniform1i(program.uniforms.uCityLights, CITY_LIGHTS_UNIT);
       useCityLights(program, shown);
     }
-    const { arrays, count, rings } = bodyArrays(shown, { slotOf: mapSlotOf, reliefs: mapRelief, shapes: mapShapes }, giants, { granuleSeconds, starGlow: solarFilter ? MADE_UP_FILTERED_DISK_GLOW : SUN_DISK_GLOW });
+    const { arrays, count, rings } = bodyArrays(shown, { slotOf: mapSlotOf, reliefs: mapRelief, shapes: mapShapes }, giants, { starGlow: solarFilter ? MADE_UP_FILTERED_DISK_GLOW : SUN_DISK_GLOW });
     const groundValues = groundUniforms(ground, shown);
     setUniforms(gl, program, groundValues);
     if (groundValues.uGround.int >= 0 && program.uniforms.uGroundAnchor) gl.uniform3iv(program.uniforms.uGroundAnchor, ground.frame.anchor);
@@ -1663,7 +1660,6 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     }
 
     giants.advance(bodies ?? [], view.pixelAngle, cloudSeconds);
-    granuleSeconds += cloudSeconds;
     riverSeconds = (riverSeconds + cloudSeconds) % RIVER_CYCLE_SECONDS;
     const groundView = ground && !warp ? drawGround(view, bodies, ground) : null;
     const lens = warp ? null : blackHoleView.lensed(hole && { ...hole, beyond }, { view, sky: shownSky.textures[0], keptSky, farSky, width: canvas.width, height: canvas.height });
