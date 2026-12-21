@@ -12,12 +12,13 @@ export const VISIBILITY_LAYERS = [
   { key: 'galaxies', name: 'Galaxies', icon: 'icon-galaxies', about: 'Galaxies beyond the Milky Way.' },
   { key: 'planets', name: 'Planets', icon: 'icon-planets', about: 'Planets, dwarf planets and other worlds circling a star.' },
   { key: 'moons', name: 'Moons', icon: 'icon-moons', about: 'Worlds circling a planet.' },
+  { key: 'orbits', name: 'Orbits', icon: 'icon-orbits', about: 'The paths of planets and moons, and where spacecraft are.', hiddenAtFirst: true },
 ];
 
-const allShown = () => Object.fromEntries(VISIBILITY_LAYERS.map(({ key }) => [key, true]));
+const shownAtFirst = () => Object.fromEntries(VISIBILITY_LAYERS.map(({ key, hiddenAtFirst }) => [key, !hiddenAtFirst]));
 
 export function recallVisibility() {
-  const shown = allShown();
+  const shown = shownAtFirst();
   try {
     if (localStorage.getItem(ATMOSPHERES_STORAGE_KEY) === 'off') shown.atmospheres = false;
     const kept = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}');
@@ -48,9 +49,9 @@ export function createVisibilityMenu({ openButton, panel, layers, shown, changed
     grid: layers,
     items: VISIBILITY_LAYERS,
     shown,
-    changed: (layersShown) => {
+    changed: (layersShown, key) => {
       keepVisibility(layersShown);
-      changed(layersShown);
+      changed(layersShown, key);
     },
   });
 }

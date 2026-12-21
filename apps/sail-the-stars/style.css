@@ -112,6 +112,10 @@
   line-height: 1.2;
 }
 
+.fh-dock .fh-toggle-grid button[hidden] {
+  display: none;
+}
+
 .fh-dock .fh-toggle-grid button[aria-pressed="false"] {
   opacity: 0.45;
   text-decoration: line-through;
