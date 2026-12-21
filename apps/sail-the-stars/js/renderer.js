@@ -23,6 +23,7 @@ import { createFillStarTrail } from './fill-star-trail.js';
 import { createSettlementPainter, settlementShown } from './settlements.js';
 import { speculationShown } from './speculation.js';
 import { createCraftView } from './craft-view.js';
+import { createAuroraView } from './auroras.js';
 import { createPlumeView } from './enceladus-plumes.js';
 import { MAP_SLOTS } from './map-slots.js';
 import { createMotionBlur } from './motion-blur.js';
@@ -264,6 +265,7 @@ const MAPPED_DUST_UNIT = 12;
 const RING_PROFILE_UNIT = 1;
 const CLOUD_HISTORY_DEPTH_UNIT = 13;
 const PLUME_UNIT = 0;
+const AURORA_UNITS = { groundDepth: 0, cloudView: 2 };
 const CLOUD_PASS_OUTPUTS = 2;
 const CLOUD_RESOLUTION_SHARE = 0.5;
 const CLOUD_BILLOWS_WIDTH = 1024 * 2 ** (CLOUD_BAKED_OCTAVES - 1);
@@ -622,6 +624,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   let cloudFrame = 0;
   let previousCloudView = null;
   let riverSeconds = 0;
+  let auroraSeconds = 0;
   const sampleTarget = createByteTarget(gl, SAMPLE_WIDTH, SAMPLE_HEIGHT);
   const photoMeter = createPhotoMeter(gl, emptyVao, meterProgram, armMap);
 
@@ -803,6 +806,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   let solarFilter = false;
   const craftView = createCraftView(gl, emptyVao);
   const plumeView = createPlumeView(gl, emptyVao);
+  const auroraView = createAuroraView(gl, emptyVao);
   const settlements = createSettlementPainter(gl, SETTLEMENTS_UNIT);
 
   function setBodies(program, seen, ground, pixelAngle = 0, standingOn = ground?.body) {
@@ -1661,6 +1665,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
 
     giants.advance(bodies ?? [], view.pixelAngle, cloudSeconds);
     riverSeconds = (riverSeconds + cloudSeconds) % RIVER_CYCLE_SECONDS;
+    auroraSeconds += cloudSeconds;
     const groundView = ground && !warp ? drawGround(view, bodies, ground) : null;
     const lens = warp ? null : blackHoleView.lensed(hole && { ...hole, beyond }, { view, sky: shownSky.textures[0], keptSky, farSky, width: canvas.width, height: canvas.height });
     const photoTone = photoMeter.toneFor(lens?.sky ?? shownSky.textures[0], WHITE_BALANCE, view.camera, longExposure && !warp);
@@ -1730,6 +1735,12 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
       if (starsDrawn.drawn === 'all' && companionStars.count) drawStars(eyeStarProgram, companionStars, view, { ...shared, uAnchorShift: NO_STAR_SHIFT, ...NO_FLASH, ...NO_HOST }, HIDDEN_BEHIND_FOREGROUND);
     }
     if (lens?.farStarImages && !pointStarsHidden()) drawFarStars(view, beyond, lens);
+    if (atmospheres && !warp) {
+      for (const entry of bodies ?? []) {
+        const onThisGround = ground?.body?.name === entry.body.name;
+        auroraView.draw(entry, { view, seconds: auroraSeconds, groundDepth: onThisGround ? groundView?.depth : null, cloudView: onThisGround ? groundView?.clouds : null, cameraAboveGroundKm: onThisGround ? ground.aboveGroundKm : Infinity, units: AURORA_UNITS });
+      }
+    }
     const plumed = plumes && !warp && bodies?.find(({ body }) => body.plumes);
     if (plumed) plumeView.draw(plumed, { view, clock: plumes, light: systemLight, groundDepth: ground?.body?.plumes ? groundView?.depth : null, textureUnit: PLUME_UNIT });
     if (craft.length && !warp) craftView.draw({ craft, bodies, ground, groundDepth: groundView?.depth ?? null, view, width: canvas.width, height: canvas.height, light: systemLight, drawInto: null });
