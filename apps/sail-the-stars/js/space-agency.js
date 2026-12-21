@@ -9,9 +9,9 @@ import { CANOPY_STEPS, canopyModel, canopyTopZ, FEET_BELOW_ORIGIN_M, modelOfPart
 import { dropAway, FARTHEST_DROPPED_KM, MOST_DROPPED, stepDropped } from './dropped-stages.js';
 import { exhaustOf } from './rocket-exhaust.js';
 import { glowOf } from './reentry-glow.js';
-import { airAround, airVelocityKmS, densityAt, dynamicPressurePa, fallThroughAir, insideAir, seaLevelsOfPressure } from './air-drag.js';
+import { airAround, airTorque, airVelocityKmS, densityAt, dynamicPressurePa, fallThroughAir, insideAir, seaLevelsOfPressure } from './air-drag.js';
 import { assemble, attachedEntries, boilOff, burn, carriesRcs, DEFAULT_DESIGN, designFrom, DRACO, DRACOS_THRUST_N, fireStage, firingEngines, lowestOf, massKg, PARTS, rcsLeftKg, refuel, shapeOf, STANDARD_GRAVITY, stagesAhead, stagesLeft, stageSummaries, thrustOf, useRcs } from './rocket-stages.js';
-import { aimingTorque, authorityOf, brakingTorque, canTurn, share, steeredTorque, turnsWithWheels, wheelPeakW } from './rocket-attitude.js';
+import { aimingTorque, authorityOf, brakingTorque, canTurn, countering, inertiaOf, share, steeredTorque, turnsWithWheels, wheelPeakW } from './rocket-attitude.js';
 import { createFlightHud } from './flight-hud.js';
 import { batteryWattHours, carriesPower, freshPower, powered, spareShare, stepPower } from './rocket-power.js';
 import { horizonOf } from './navball.js';
@@ -69,11 +69,12 @@ const FIRST_BURN_SECONDS = 600;
 const BURN_WINDOW_PAD_SECONDS = 60;
 const BURN_DONE_KMS = 0.0005;
 const BURN_CLOSE_ENOUGH_KMS = 0.001;
-const MADE_UP_WEATHERVANE_RADIANS_PER_S = 0.6;
-const MADE_UP_AIR_SPIN_DAMPING_RADIANS_PER_S2 = 0.6;
 const HELD_RADIANS_PER_S = 1e-6;
 const HELD_RADIANS = 1e-7;
 const LONGEST_TURN_STEP_SECONDS = FASTEST_BURN_RATE * 0.1;
+const LARGEST_AIR_SWING_RADIANS = 0.2;
+const MOST_AIR_TURN_STEPS = 64;
+const NO_SPIN_KICK = [0, 0, 0];
 const AUTOPILOT_ALIGNED_RADIANS = (2 * Math.PI) / 180;
 const AUTOPILOT_LEAD_REAL_SECONDS = 4;
 const BURN_RGB = '120, 200, 255';
@@ -839,18 +840,6 @@ export function createSpaceAgency(host) {
 
   const angleBetween = (a, b) => Math.acos(Math.min(1, Math.max(-1, dot(a, b))));
 
-  function turnToward(direction, seconds) {
-    const angle = angleBetween(host.game.ship.forward, direction);
-    if (!angle) return 0;
-    const across = cross(host.game.ship.forward, direction);
-    const axis = Math.hypot(...across) > Number.EPSILON ? normalize(across) : host.game.ship.up;
-    const turned = Math.min(angle, MADE_UP_WEATHERVANE_RADIANS_PER_S * seconds);
-    const basis = rotateBasis(host.game.ship, axis, turned);
-    host.game.ship = orthonormal(basis.forward, basis.up);
-    aimView();
-    return angle - turned;
-  }
-
   function steerToBurn(seconds, thrusted, turned) {
     const { plan } = rocket;
     if ((thrusted || turned) && plan.autopilot) setAutopilot(false, 'Autopilot off: you have the controls.');
@@ -1198,21 +1187,44 @@ export function createSpaceAgency(host) {
     const pushed = push.some(Boolean);
     const turnSeconds = Math.min(rocket.stepSeconds, LONGEST_TURN_STEP_SECONDS);
     const authority = turnSeconds > 0 ? turningAuthority() : null;
-    const wanted = authority ? wantedTorque(push, axes, authority, turnSeconds) : null;
+    const air = airTurning();
+    const airNm = axes.map((axis) => (air ? dot(air.at(ship.forward).torqueNm, axis) : 0));
+    const wanted = authority ? wantedTorque(push, axes, authority, turnSeconds, airNm) : null;
     warnIfStuck(pushed || Boolean(rocket.attitude.steerToward), authority);
     const turning = Boolean(wanted?.some(Boolean));
     if (turning && capRate(FASTEST_BURN_RATE)) {
       showStatus(`Time slowed to ${FASTEST_BURN_RATE}× while the rocket turns.`);
       return false;
     }
-    if (turning) applyTorque(wanted, axes, authority, turnSeconds);
-    const spinSeconds = turning ? turnSeconds : rocket.stepSeconds;
-    if (!pushed && rocket.trail) rocket.spin = slowedByAir(spinSeconds);
-    const rate = Math.hypot(...rocket.spin);
-    if (!rate || !spinSeconds) return false;
-    const turned = rotateBasis(ship, scale(rocket.spin, 1 / rate), rate * spinSeconds);
-    host.game.ship = orthonormal(turned.forward, turned.up);
-    return true;
+    const kick = turning ? controlKick(wanted, axes, authority, turnSeconds) : NO_SPIN_KICK;
+    return turnThroughAir(kick, air, turning ? turnSeconds : rocket.stepSeconds);
+  }
+
+  function airTurning() {
+    const air = rocketAir(bodyNamed(rocket.state.holder));
+    if (!insideAir(air, rocket.state.positionKm)) return null;
+    const craft = rocketCraft();
+    const { centreM, momentsKgM2 } = inertiaOf(rocket.vehicle);
+    return { acrossKgM2: momentsKgM2[0], at: (noseward) => airTorque(air, rocket.state, { ...craft, noseward }, centreM) };
+  }
+
+  function turnThroughAir(kick, air, seconds) {
+    if (!seconds) return false;
+    const swingsPerSecond = air ? Math.sqrt(air.at(host.game.ship.forward).stiffnessNmPerRadian / air.acrossKgM2) : 0;
+    const steps = Math.min(MOST_AIR_TURN_STEPS, Math.max(1, Math.ceil((seconds * swingsPerSecond) / LARGEST_AIR_SWING_RADIANS)));
+    const stepSeconds = seconds / steps;
+    let { ship } = host.game;
+    let turned = false;
+    for (let step = 0; step < steps; step++) {
+      if (air) rocket.spin = swungByAir(rocket.spin, air.at(ship.forward), ship.forward, air.acrossKgM2, stepSeconds);
+      rocket.spin = add(rocket.spin, scale(kick, stepSeconds));
+      const rate = Math.hypot(...rocket.spin);
+      if (!rate) continue;
+      ship = rotateBasis(ship, scale(rocket.spin, 1 / rate), rate * stepSeconds);
+      turned = true;
+    }
+    if (turned) host.game.ship = orthonormal(ship.forward, ship.up);
+    return turned;
   }
 
   function turningAuthority() {
@@ -1223,34 +1235,33 @@ export function createSpaceAgency(host) {
     return authorityOf(vehicle, { engines, thrustPerEngineN: count ? (thrustN / count) * rocket.firing : 0, wheelShare, wheelStrength: agencyRules().wheelStrength, rcsLeft: rcsLeftKg(vehicle) > 0 });
   }
 
-  function wantedTorque(push, axes, authority, seconds) {
+  function wantedTorque(push, axes, authority, seconds, airNm) {
     const spin = axes.map((axis) => dot(rocket.spin, axis));
     if (push.some(Boolean)) return steeredTorque(push, authority);
     const toward = rocket.attitude.steerToward;
     const held = Math.hypot(...spin) < HELD_RADIANS_PER_S;
     if (toward) {
       const angle = angleBetween(host.game.ship.forward, toward);
-      if (angle < HELD_RADIANS && held) return holdStill();
+      if (angle < HELD_RADIANS && held) return holdStill(airNm, authority);
       const across = cross(host.game.ship.forward, toward);
       const error = Math.hypot(...across) > Number.EPSILON ? scale(normalize(across), angle) : scale(host.game.ship.up, angle);
-      return aimingTorque(axes.map((axis, index) => (index === 2 ? 0 : dot(error, axis))), spin, authority, seconds);
+      return countering(airNm, aimingTorque(axes.map((axis, index) => (index === 2 ? 0 : dot(error, axis))), spin, authority, seconds), authority);
     }
     if (!rocket.sas) return null;
-    return held ? holdStill() : brakingTorque(spin, authority, seconds);
+    return held ? holdStill(airNm, authority) : countering(airNm, brakingTorque(spin, authority, seconds), authority);
   }
 
-  function holdStill() {
+  function holdStill(airNm, authority) {
     rocket.spin = [0, 0, 0];
-    return null;
+    return airNm.some(Boolean) ? countering(airNm, NO_SPIN_KICK, authority) : null;
   }
 
-  function applyTorque(wanted, axes, authority, seconds) {
+  function controlKick(wanted, axes, authority, seconds) {
     const given = share(wanted, authority, rocket.attitude.wheelNms, seconds);
     rocket.attitude.wheelNms = given.wheelNms;
     rocket.attitude.wheelW = given.wheelW;
     if (!cheats.unlimitedFuel) useRcs(rocket.vehicle, given.rcsKg);
-    const spun = axes.reduce((sum, axis, index) => add(sum, scale(axis, (given.torqueNm[index] / authority.momentsKgM2[index]) * seconds)), [0, 0, 0]);
-    rocket.spin = add(rocket.spin, spun);
+    return axes.reduce((sum, axis, index) => add(sum, scale(axis, given.torqueNm[index] / authority.momentsKgM2[index])), [0, 0, 0]);
   }
 
   function warnIfStuck(wantsToTurn, authority) {
@@ -1261,10 +1272,10 @@ export function createSpaceAgency(host) {
 
   const standingOnGround = () => Boolean(rocket?.state?.landedKm);
 
-  function slowedByAir(seconds) {
-    const rate = Math.hypot(...rocket.spin);
-    const slower = Math.max(0, rate - MADE_UP_AIR_SPIN_DAMPING_RADIANS_PER_S2 * seconds);
-    return rate ? scale(rocket.spin, slower / rate) : rocket.spin;
+  function swungByAir(spin, air, noseward, acrossKgM2, seconds) {
+    const kicked = add(spin, scale(air.torqueNm, seconds / acrossKgM2));
+    const roll = scale(noseward, dot(kicked, noseward));
+    return add(roll, scale(subtract(kicked, roll), 1 / (1 + (air.dampingNmS * seconds) / acrossKgM2)));
   }
 
   function steerToward(direction) {
@@ -1307,7 +1318,6 @@ export function createSpaceAgency(host) {
     if (rocket?.attitude) rocket.attitude.steerToward = null;
     if (rocket?.aim && rocketAboard() && host.solarFrame) holdTelescopeAim(seconds, turned);
     else if (rocket?.plan && rocketAboard() && host.solarFrame) steerToBurn(seconds, thrusting, turned);
-    else if (rocket?.trail && rocketAboard() && !turned && !standingOnGround()) turnToward(rocket.trail, seconds);
   }
 
   function returnInsideWhenIdle() {

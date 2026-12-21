@@ -100,6 +100,8 @@ export function share(wanted, authority, wheelNms, seconds) {
   return { torqueNm: given, wheelNms: wheelAfter, rcsKg: rcsNewtonSeconds * DRACO_FLOW_KG_PER_N_S, wheelW: (wheelNmUsed / (torqueNm * authority.wheelStrength)) * peakW };
 }
 
+export const countering = (outsideNm, wanted, authority) => mostTorque(authority).map((most, axis) => clamp(wanted[axis] - outsideNm[axis], most));
+
 export const steeredTorque = (push, authority) => mostTorque(authority).map((most, axis) => push[axis] * most);
 
 export const brakingTorque = (spin, authority, seconds) => mostTorque(authority).map((most, axis) => clamp((-authority.momentsKgM2[axis] * spin[axis]) / seconds, most));
