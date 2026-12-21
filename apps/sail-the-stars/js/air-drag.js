@@ -1,7 +1,7 @@
 import { coastedState } from './kepler.js';
 import { add, cross, dot, scale, subtract } from './vectors.js';
 
-const MEASURED_AIR = {
+export const MEASURED_AIR = {
   Venus: { kgPerM3: 65, scaleKm: 15.9, surfaceKPa: 9200 },
   Earth: { kgPerM3: 1.217, scaleKm: 8.5, surfaceKPa: 101.325 },
   Mars: { kgPerM3: 0.02, scaleKm: 11.1, surfaceKPa: 0.636 },
