@@ -9,6 +9,7 @@ import { PLANCK_MICRON_KELVIN, STAR_CHANNEL_MICRONS } from './star-surface.js';
 import { PHOTO_DEPTH_MAGNITUDES } from './stars.js';
 import { SMALLEST_ROCK_PIXELS } from './surface-scatter.js';
 import { RING_LEVEL_SHRINK, RING_PROFILE_LEVELS } from './ring-profile.js';
+import { SEA_WAVES_DRAWN } from './sea-waves.js';
 import { ANCHOR_METRES, COARSEST_CRATER_MAP_TEXELS, COARSEST_CRATER_OCTAVE, COAST_ROUGHNESS, CRATER_CELL_SHIFT_STEPS, CRATER_CELLS_PER_FOOTPRINT_SEEN, CRATER_CELLS_PER_MESH_SPACING, CRATER_CHANCE, CRATER_GENERATIONS, CRATER_LAST_OCTAVE, MAP_TEXELS_AROUND, CRATER_SALTS, CRATER_SHAPE, GROUND_OCTAVES, NOISE_TRADED_FOR_CRATERS } from './terrain.js';
 
 export const LAYERS_PER_MAP = 3;
@@ -3838,6 +3839,7 @@ float lavaKelvin(float kelvin, vec3 offset, float footprint) {
 
 vec4 surfaceTint = vec4(1.0, 1.0, 1.0, 0.0);
 vec3 freshWater = vec3(-1.0);
+float waterShininess = OCEAN_SHININESS;
 bool groundGlowHidden = false;
 float riverLevel = 0.0;
 const float RIVER_MEETS_SEA_METRES = 8.0;
@@ -3885,7 +3887,7 @@ vec3 shadeGround(vec3 up, vec3 offset, vec3 normal, bool water, float t, float f
     float facing = clamp(dot(-ray, normal), 0.0, 1.0);
     float fresnel = WATER_FRESNEL_HEAD_ON + (1.0 - WATER_FRESNEL_HEAD_ON) * pow(1.0 - facing, 5.0);
     vec3 skyInWater = groundSky(normalize(reflect(ray, normal) + normal * 0.02), sun, up);
-    lit = seaAlbedo * (max(sunHeight, 0.0) * sunlight * shadow + ambient) * (1.0 - fresnel) + skyInWater * fresnel + sunlight * shadow * OCEAN_GLINT * pow(max(dot(normal, halfway), 0.0), OCEAN_SHININESS);
+    lit = seaAlbedo * (max(sunHeight, 0.0) * sunlight * shadow + ambient) * (1.0 - fresnel) + skyInWater * fresnel + sunlight * shadow * OCEAN_GLINT * (waterShininess + 2.0) / (OCEAN_SHININESS + 2.0) * pow(max(dot(normal, halfway), 0.0), waterShininess);
   } else {
     lit = albedo * (reflectedTowardViewer(uGround, normal, sun, -ray) * sunlight * shadow + ambient);
   }
@@ -4353,10 +4355,16 @@ in vec4 vTint;
 in float vOwnMeshShare;
 uniform vec4 uRockShadow;
 uniform float uPatchSpacing;
+uniform vec4 uSeaWaves[${SEA_WAVES_DRAWN}];
+uniform vec3 uSea;
 
 const float ROCK_SHADOW_FADES_FROM = 0.8;
 const float ROCK_SHADOW_NORMAL_OFFSET_TEXELS = 0.75;
 const float ROCK_GRAIN = 0.16;
+const float TAU = 6.2831853;
+const float SEA_GROUP_WAVELENGTHS = 3.0;
+const vec2 SEA_GROUP_STRENGTHS = vec2(0.3, 1.4);
+const float SEA_FLATTEST_LOOK = 0.02;
 
 float sunPastRocks(vec3 fromCamera, vec3 normal) {
   if (uShadowsOn < 0.5 || uRockShadow.z <= 0.0) return 1.0;
@@ -4369,6 +4377,28 @@ float sunPastRocks(vec3 fromCamera, vec3 normal) {
   float lit = 0.0;
   for (int tap = 0; tap < 4; tap++) lit += texture(uShadowMaps, vec4(across * 0.5 + 0.5 + (vec2(tap & 1, tap >> 1) - 0.5) / SHADOW_MAP_SIZE, float(${ROCK_SHADOW_LAYER}), depth));
   return mix(lit * 0.25, 1.0, smoothstep(ROCK_SHADOW_FADES_FROM, SHADOW_MAP_EDGE, outward));
+}
+
+float waveGroup(vec3 offset, float wavelength, int seed) {
+  int octave = max(0, int(round(log2(ANCHOR_METRES / (SEA_GROUP_WAVELENGTHS * wavelength)))) - 1);
+  float cell = ANCHOR_METRES / float(2 << octave);
+  return SEA_GROUP_STRENGTHS.x + SEA_GROUP_STRENGTHS.y * groundDetail(octave, offset, cell, seed).w;
+}
+
+vec3 seaNormal(vec3 up, vec3 offset, float footprint) {
+  vec3 tilt = vec3(0.0);
+  float bandsUnseen = uSea.z;
+  for (int k = 0; k < ${SEA_WAVES_DRAWN}; k++) {
+    vec3 perMetre = uSeaWaves[k].xyz;
+    float wavenumber = length(perMetre);
+    float wavelength = TAU / wavenumber;
+    float shown = octaveFade(wavelength, footprint);
+    bandsUnseen += 1.0 - shown;
+    if (shown <= 0.0) continue;
+    tilt += shown * uSea.x * waveGroup(offset, wavelength, k) * cos(uSeaWaves[k].w + dot(vFromCamera, perMetre)) * perMetre / wavenumber;
+  }
+  waterShininess = 2.0 / (uSea.y * bandsUnseen) - 2.0;
+  return normalize(up - (tilt - up * dot(tilt, up)));
 }
 
 vec3 rockSlope(vec3 place) {
@@ -4387,7 +4417,7 @@ void main() {
   bool rock = abs(vDetail.w - 1.0) < 0.5;
   surfaceTint = vTint;
   vec3 slope = rock ? ROCK_GRAIN * rockSlope(vDetail.xyz) : water || vDetail.w > 1.5 ? vec3(0.0) : slopeFinerThanMesh(uGroundFromAnchor + vFromCamera, footprint, uPatchSpacing, vOwnMeshShare) + bumpsSeenFromAfar(up, footprint);
-  vec3 normal = water ? up : normalize(normalize(vNormal) - (slope - up * dot(slope, up)));
+  vec3 normal = water ? seaNormal(up, uGroundFromAnchor + vFromCamera, footprint / max(abs(dot(ray, up)), SEA_FLATTEST_LOOK)) : normalize(normalize(vNormal) - (slope - up * dot(slope, up)));
   float sunVisible = sunVisibleAt(vFromCamera, normalize(vNormal)) * sunPastRocks(vFromCamera, normalize(vNormal));
   vec3 lit = shadeGround(up, uGroundFromAnchor + vFromCamera, normal, water, distance / 1000.0, footprint, ray, sun, normalize(uGroundCamera), sunVisible);
   outColour = vec4(lit, GROUND_HIT + distance / 1000.0);

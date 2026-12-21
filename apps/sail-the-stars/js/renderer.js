@@ -24,6 +24,7 @@ import { createSettlementPainter, settlementShown } from './settlements.js';
 import { speculationShown } from './speculation.js';
 import { createCraftView } from './craft-view.js';
 import { createAuroraView } from './auroras.js';
+import { seaUniforms } from './sea-waves.js';
 import { createPlumeView } from './enceladus-plumes.js';
 import { MAP_SLOTS } from './map-slots.js';
 import { createMotionBlur } from './motion-blur.js';
@@ -624,6 +625,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   let cloudFrame = 0;
   let previousCloudView = null;
   let riverSeconds = 0;
+  let seaSeconds = 0;
   let auroraSeconds = 0;
   const sampleTarget = createByteTarget(gl, SAMPLE_WIDTH, SAMPLE_HEIGHT);
   const photoMeter = createPhotoMeter(gl, emptyVao, meterProgram, armMap);
@@ -1586,6 +1588,9 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     useOnGround(patchProgram, view, bodies, ground, shadows);
+    const sea = seaUniforms(ground.cameraLocalKm, seaSeconds);
+    setUniforms(gl, patchProgram, { uSea: sea.uSea });
+    setArray(gl, patchProgram, 'uSeaWaves', sea.waves, 4);
     gl.clearDepth(1);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
@@ -1665,6 +1670,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
 
     giants.advance(bodies ?? [], view.pixelAngle, cloudSeconds);
     riverSeconds = (riverSeconds + cloudSeconds) % RIVER_CYCLE_SECONDS;
+    seaSeconds += cloudSeconds;
     auroraSeconds += cloudSeconds;
     const groundView = ground && !warp ? drawGround(view, bodies, ground) : null;
     const lens = warp ? null : blackHoleView.lensed(hole && { ...hole, beyond }, { view, sky: shownSky.textures[0], keptSky, farSky, width: canvas.width, height: canvas.height });
