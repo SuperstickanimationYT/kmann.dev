@@ -48,8 +48,6 @@ export const temperatureFromColour = (colour) => 4600 * (1 / (0.92 * colour + 1.
 
 const radiusOf = (luminosity, kelvin) => Math.sqrt(luminosity) * (SUN_KELVIN / kelvin) ** 2;
 
-export const mainSequenceMass = (kelvin) => between(COOLEST_FIRST, kelvin, (row) => row.kelvin, (row) => row.mass);
-
 export function dwarfOfMass(mass) {
   const absolute = between(DWARFS, -Math.log10(mass), (row) => -Math.log10(row.mass), (row) => row.absolute);
   return { absolute, colour: colourIndex(absolute, NO_GIANT_ROLL) };

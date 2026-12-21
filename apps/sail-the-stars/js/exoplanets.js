@@ -380,12 +380,12 @@ function buildSystem(data, { random, toFrame, catalogueStar: listed }) {
   });
   const north = data.hole?.pole ?? (data.pulsar?.spin && spinFromSky(data.pulsar.spin, toFrame, random)) ?? normalize(toFrame(poleOf(planets[0]?.orbit ?? { inclination: madeUpInclination * DEGREES, node })));
   const meridian = normalize(cross(north, [0.3, 0.5, 0.8]));
-  const star = { name: data.name, iauName: data.iau?.star, kind: 'star', radiusKm, kelvin: data.kelvin, solarMasses: data.mass, tint: light, magnitude: absolute, host: data.name, hole: data.hole, pulsar: data.pulsar, north, meridian, fromSunKm: [0, 0, 0] };
+  const star = { name: data.name, iauName: data.iau?.star, kind: 'star', radiusKm, kelvin: data.kelvin, tint: light, magnitude: absolute, host: data.name, hole: data.hole, pulsar: data.pulsar, north, meridian, fromSunKm: [0, 0, 0] };
   const relativeAt = ({ orbit }, ms) => toFrame(orbitPoint({ ...orbit, meanAnomaly: orbit.meanAnomalyAt(ms) }));
   const companionStars = companions.map((member) => ({
     ...member,
     orbit: orbitOf(member.orbit, node, madeUpInclination, random),
-    body: { name: `${data.name} ${member.label}`, kind: 'star', companion: true, colour: member.colour, radiusKm: member.radius * SUN_RADIUS_KM, kelvin: member.kelvin, solarMasses: member.mass, tint: whiteForSunlight(member.kelvin), magnitude: member.absolute, host: data.name, north, meridian },
+    body: { name: `${data.name} ${member.label}`, kind: 'star', companion: true, colour: member.colour, radiusKm: member.radius * SUN_RADIUS_KM, kelvin: member.kelvin, tint: whiteForSunlight(member.kelvin), magnitude: member.absolute, host: data.name, north, meridian },
   }));
   const [second, third] = companionStars;
   const secondShare = second ? second.mass / (data.mass + second.mass) : 0;

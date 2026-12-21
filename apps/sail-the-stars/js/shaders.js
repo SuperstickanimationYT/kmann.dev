@@ -5,7 +5,7 @@ import { IONIZED_GAS_COLOUR } from './population.js';
 import { STAR_FORMATION_GAS_POWER, STAR_FORMATION_PER_YOUNG_AT_SUN, SUN_POSITION } from './milky-way.js';
 import { GIANT_FACE_OVERSCAN, GIANT_FACE_SIZE } from './giant-shader.js';
 import { SHADOW_MAP_SIZE } from './ground-patches.js';
-import { GRANULE_KELVIN_SHARE, MADE_UP_GRANULE_PATTERN, PLANCK_MICRON_KELVIN, STAR_CHANNEL_MICRONS } from './star-surface.js';
+import { PLANCK_MICRON_KELVIN, STAR_CHANNEL_MICRONS } from './star-surface.js';
 import { PHOTO_DEPTH_MAGNITUDES } from './stars.js';
 import { SMALLEST_ROCK_PIXELS } from './surface-scatter.js';
 import { RING_LEVEL_SHRINK, RING_PROFILE_LEVELS } from './ring-profile.js';
@@ -2550,14 +2550,7 @@ vec3 placeOnShape(int i, vec3 fromCentre, BodyFrame frame, vec3 ballLocal) {
 
 const vec3 STAR_CHANNEL_MICRONS = vec3(${STAR_CHANNEL_MICRONS.join(', ')});
 const float PLANCK_MICRON_KELVIN = ${PLANCK_MICRON_KELVIN.toFixed(2)};
-const float GRANULE_KELVIN_SHARE = ${GRANULE_KELVIN_SHARE};
-const float GRANULE_LANE_WIDTH = ${MADE_UP_GRANULE_PATTERN.laneWidth};
-const float GRANULE_LANE_DEPTH = ${MADE_UP_GRANULE_PATTERN.laneDepth};
-const float GRANULE_OWN_BRIGHTNESS = ${MADE_UP_GRANULE_PATTERN.ownBrightness};
-const float GRANULE_MEAN = ${MADE_UP_GRANULE_PATTERN.mean};
-const float GRANULE_SPREAD = ${MADE_UP_GRANULE_PATTERN.spread};
 const float LINEAR_LIMB_MEAN = 0.8;
-const vec2 GRANULES_RESOLVED_PIXELS = vec2(1.5, 4.0);
 const vec4 LIMB_NODES = vec4(0.0469101, 0.2307653, 0.7692347, 0.9530899);
 const vec4 LIMB_WEIGHTS = vec4(0.1184634, 0.2393143, 0.2393143, 0.1184634);
 const float LIMB_MIDDLE_WEIGHT = 0.2844444;
@@ -2580,43 +2573,10 @@ vec3 discMeanOfLimbShare(float kelvin) {
   return 2.0 * sum;
 }
 
-uint granuleKey(vec3 cell) {
-  uvec3 key = uvec3(ivec3(cell) + 65536);
-  return hashUint(key.x + hashUint(key.y + hashUint(key.z)));
-}
-
-vec3 granuleCentre(vec3 cell, uint key, float phase) {
-  vec3 seed = vec3(key & 1023u, (key >> 10) & 1023u, (key >> 20) & 1023u) / 1023.0;
-  return cell + 0.5 + 0.4 * sin(6.2831853 * (seed + phase * (0.5 + 0.5 * seed.yzx)));
-}
-
-float granuleBrightness(vec3 point, float phase) {
-  vec3 home = floor(point);
-  float nearest = 9.0;
-  float second = 9.0;
-  uint own = 0u;
-  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
-    vec3 cell = home + vec3(x, y, z);
-    uint key = granuleKey(cell);
-    float apart = distance(granuleCentre(cell, key, phase), point);
-    second = min(second, max(nearest, apart));
-    if (apart < nearest) own = key;
-    nearest = min(nearest, apart);
-  }
-  float dome = sqrt(clamp(1.0 - 2.0 * nearest / (nearest + second), 0.0, 1.0));
-  float ownBrightness = 1.0 - GRANULE_OWN_BRIGHTNESS + GRANULE_OWN_BRIGHTNESS * float(hashUint(own) >> 8) / 16777215.0;
-  return smoothstep(0.0, GRANULE_LANE_WIDTH, second - nearest) * (GRANULE_LANE_DEPTH + (1.0 - GRANULE_LANE_DEPTH) * dome) * ownBrightness;
-}
-
-vec3 starSurface(int i, float mu, vec3 local, float footprint) {
+vec3 starSurface(int i, float mu) {
   float kelvin = uBodyMap[i].z;
   if (kelvin <= 0.0) return uBodyLook[i].rgb * (0.4 + 0.6 * mu);
-  float sizeShare = uBodySurface[i].y;
-  float resolved = sizeShare > 0.0 ? uBodySurface[i].x * smoothstep(GRANULES_RESOLVED_PIXELS.x, GRANULES_RESOLVED_PIXELS.y, sizeShare / max(footprint, 1e-12)) : 0.0;
-  float pattern = resolved > 0.0 ? (granuleBrightness(local / sizeShare, uBodyMap[i].y) - GRANULE_MEAN) / GRANULE_SPREAD : 0.0;
-  float kelvinHere = eddingtonKelvin(kelvin, mu) * (1.0 + GRANULE_KELVIN_SHARE * resolved * sqrt(mu) * pattern);
-  vec3 share = planckShape(kelvinHere) / planckShape(eddingtonKelvin(kelvin, 1.0));
-  return uBodyLook[i].rgb * LINEAR_LIMB_MEAN * share / discMeanOfLimbShare(kelvin);
+  return uBodyLook[i].rgb * LINEAR_LIMB_MEAN * limbShare(kelvin, mu) / discMeanOfLimbShare(kelvin);
 }
 
 vec3 shadeBody(int i, vec3 direction, float hit, float radius) {
@@ -2626,7 +2586,7 @@ vec3 shadeBody(int i, vec3 direction, float hit, float radius) {
   vec3 radial = normalize(direction * hit - place.xyz);
   vec3 normal = shapedByMap(i) ? shapeNormal(i, direction * hit - place.xyz, radius) : surfaceNormal(i, direction * hit - place.xyz);
   float mu = max(dot(normal, -direction), 0.0);
-  if (look.w == BODY_STAR) return starSurface(i, mu, bodyLocal(normal, frameOf(i)), uPixelAngle * hit / radius);
+  if (look.w == BODY_STAR) return starSurface(i, mu);
   bool invented = INVENTED_PASS == 1;
   bool wet = invented && uBodySurface[i].x > 0.5;
 
