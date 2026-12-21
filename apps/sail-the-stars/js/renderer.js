@@ -806,7 +806,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   let solarFilter = false;
   const craftView = createCraftView(gl, emptyVao);
   const plumeView = createPlumeView(gl, emptyVao);
-  const auroraView = createAuroraView(gl, emptyVao);
+  const auroraView = createAuroraView(gl, emptyVao, { bindRingProfile });
   const settlements = createSettlementPainter(gl, SETTLEMENTS_UNIT);
 
   function setBodies(program, seen, ground, pixelAngle = 0, standingOn = ground?.body) {
@@ -1738,7 +1738,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     if (atmospheres && !warp) {
       for (const entry of bodies ?? []) {
         const onThisGround = ground?.body?.name === entry.body.name;
-        auroraView.draw(entry, { view, seconds: auroraSeconds, groundDepth: onThisGround ? groundView?.depth : null, cloudView: onThisGround ? groundView?.clouds : null, cameraAboveGroundKm: onThisGround ? ground.aboveGroundKm : Infinity, units: AURORA_UNITS });
+        auroraView.draw(entry, { view, seconds: auroraSeconds, groundDepth: ground ? groundView?.depth : null, cloudView: onThisGround ? groundView?.clouds : null, cameraAboveGroundKm: onThisGround ? ground.aboveGroundKm : Infinity, occluders: bodies, units: AURORA_UNITS });
       }
     }
     const plumed = plumes && !warp && bodies?.find(({ body }) => body.plumes);

@@ -126,6 +126,52 @@ float exactSine(float angle) {
 }
 `;
 
+export const RING_DEPTHS = `
+uniform highp sampler2D uRingProfile;
+uniform float uRingProfileStartKm;
+uniform float uRingProfileKmPerValue;
+uniform ivec2 uRingProfileLevel[${RING_PROFILE_LEVELS}];
+
+const float RING_INNER_KM = 66900.0;
+const float RING_OUTER_KM = 140300.0;
+const float C_RING_INNER_KM = 74490.0;
+const float C_RING_OUTER_KM = 92000.0;
+const vec2 CASSINI_DIVISION_KM = vec2(117580.0, 122170.0);
+const float D_RING_DEPTH = 0.002;
+const vec2 F_RING_KM = vec2(140155.0, 140205.0);
+const float F_RING_DEPTH = 0.6;
+
+float band(float r, float footprint, float inner, float outer) {
+  return clamp((min(r + 0.5 * footprint, outer) - max(r - 0.5 * footprint, inner)) / footprint, 0.0, 1.0);
+}
+
+float ringProfileValue(int level, int k) {
+  ivec2 placement = uRingProfileLevel[level];
+  if (k < 0 || k >= placement.y) return 0.0;
+  int width = textureSize(uRingProfile, 0).x;
+  return texelFetch(uRingProfile, ivec2(k % width, placement.x + k / width), 0).r;
+}
+
+float ringProfileAt(int level, float rKm) {
+  float x = (rKm - uRingProfileStartKm) / (uRingProfileKmPerValue * pow(${RING_LEVEL_SHRINK}.0, float(level))) - 0.5;
+  float below = floor(x);
+  return mix(ringProfileValue(level, int(below)), ringProfileValue(level, int(below) + 1), x - below);
+}
+
+float measuredRingDepth(float rKm, float footprint) {
+  float level = clamp(log2(footprint / uRingProfileKmPerValue) / log2(${RING_LEVEL_SHRINK}.0), 0.0, float(${RING_PROFILE_LEVELS} - 1));
+  int finer = min(int(level), ${RING_PROFILE_LEVELS} - 2);
+  return mix(ringProfileAt(finer, rKm), ringProfileAt(finer + 1, rKm), level - float(finer));
+}
+
+vec2 ringDepths(float r, float w) {
+  float measured = measuredRingDepth(r, w);
+  float dustyShare = band(r, w, RING_INNER_KM, C_RING_OUTER_KM) + band(r, w, CASSINI_DIVISION_KM.x, CASSINI_DIVISION_KM.y);
+  float dRing = D_RING_DEPTH * band(r, w, RING_INNER_KM, C_RING_INNER_KM);
+  return vec2(dRing + measured * dustyShare, measured * (1.0 - dustyShare));
+}
+`;
+
 const BODY_OCCLUDERS = `
 ${EXACT_SINE}
 bool withinAngle(vec3 direction, vec3 centre, float angle) {
@@ -2710,61 +2756,20 @@ vec3 shadeBody(int i, vec3 direction, float hit, float radius) {
 
 uniform int uRingedBody;
 uniform float uRingedBodyKm;
-uniform highp sampler2D uRingProfile;
-uniform float uRingProfileStartKm;
-uniform float uRingProfileKmPerValue;
-uniform ivec2 uRingProfileLevel[${RING_PROFILE_LEVELS}];
 
-const float RING_INNER_KM = 66900.0;
-const float RING_OUTER_KM = 140300.0;
 const float RING_BRIGHTNESS = 3.5;
 const float RING_BRIGHTEST_SHARE = 0.3;
-const float C_RING_INNER_KM = 74490.0;
-const float C_RING_OUTER_KM = 92000.0;
-const vec2 CASSINI_DIVISION_KM = vec2(117580.0, 122170.0);
-const float D_RING_DEPTH = 0.002;
 const vec2 RING_BRIGHTENING_DEPTHS = vec2(0.1, 4.0);
 const float RING_THINNEST_ALBEDO_SHARE = 0.5;
 const float RING_SHADOW_SOFTNESS = 0.004;
 const float RING_FLATTEST_VIEW = 1e-3;
-const vec2 F_RING_KM = vec2(140155.0, 140205.0);
-const float F_RING_DEPTH = 0.6;
 const int RING_SAMPLES = 2;
 const int RING_SHADOW_SAMPLES = 3;
 const float RING_SHADOW_LEAST_FACING = 0.05;
 const vec3 RING_DUSTY_COLOUR = vec3(0.6, 0.55, 0.5);
 const vec3 RING_ICY_COLOUR = vec3(0.86, 0.78, 0.64);
 
-float band(float r, float footprint, float inner, float outer) {
-  return clamp((min(r + 0.5 * footprint, outer) - max(r - 0.5 * footprint, inner)) / footprint, 0.0, 1.0);
-}
-
-float ringProfileValue(int level, int k) {
-  ivec2 placement = uRingProfileLevel[level];
-  if (k < 0 || k >= placement.y) return 0.0;
-  int width = textureSize(uRingProfile, 0).x;
-  return texelFetch(uRingProfile, ivec2(k % width, placement.x + k / width), 0).r;
-}
-
-float ringProfileAt(int level, float rKm) {
-  float x = (rKm - uRingProfileStartKm) / (uRingProfileKmPerValue * pow(${RING_LEVEL_SHRINK}.0, float(level))) - 0.5;
-  float below = floor(x);
-  return mix(ringProfileValue(level, int(below)), ringProfileValue(level, int(below) + 1), x - below);
-}
-
-float measuredRingDepth(float rKm, float footprint) {
-  float level = clamp(log2(footprint / uRingProfileKmPerValue) / log2(${RING_LEVEL_SHRINK}.0), 0.0, float(${RING_PROFILE_LEVELS} - 1));
-  int finer = min(int(level), ${RING_PROFILE_LEVELS} - 2);
-  return mix(ringProfileAt(finer, rKm), ringProfileAt(finer + 1, rKm), level - float(finer));
-}
-
-vec2 ringDepths(float r, float w) {
-  float measured = measuredRingDepth(r, w);
-  float dustyShare = band(r, w, RING_INNER_KM, C_RING_OUTER_KM) + band(r, w, CASSINI_DIVISION_KM.x, CASSINI_DIVISION_KM.y);
-  float dRing = D_RING_DEPTH * band(r, w, RING_INNER_KM, C_RING_INNER_KM);
-  return vec2(dRing + measured * dustyShare, measured * (1.0 - dustyShare));
-}
-
+${RING_DEPTHS}
 vec4 ringLook(float depth, vec3 albedo, float viewSlant, float sunSlant, bool litFace) {
   float scattered = depth / viewSlant * exp(-depth / viewSlant);
   if (litFace) scattered = sunSlant / (sunSlant + viewSlant) * (1.0 - exp(-depth * (1.0 / sunSlant + 1.0 / viewSlant)));

@@ -1,6 +1,7 @@
 import { createProgram, setUniforms } from './gl.js';
 import { DEGREES } from './milky-way.js';
-import { FARTHEST_SEEN_METRES, FULLSCREEN_VERTEX, NEAREST_SEEN_METRES } from './shaders.js';
+import { FARTHEST_SEEN_METRES, FULLSCREEN_VERTEX, NEAREST_SEEN_METRES, RING_DEPTHS } from './shaders.js';
+import { longestRadiusKm, SATURN_RING_OUTER_KM } from './solar-system.js';
 import { cross, dot } from './vectors.js';
 
 const IGRF_2025_NORTH_GEOMAGNETIC_POLE = { latitude: 80.8, westLongitude: 72.7 };
@@ -19,6 +20,8 @@ const FOLD_PERIOD_SECONDS = 240;
 const SHIMMER_PERIOD_SECONDS = 12;
 const ACTIVITY_PERIOD_SECONDS = 5400;
 const SECONDS_KEPT = 1e6;
+const MAX_OCCLUDERS = 8;
+const RING_FLATTEST_VIEW = 1e-3;
 
 function poleAt(latitude, westLongitude) {
   const [lat, lon] = [latitude * DEGREES, -westLongitude * DEGREES];
@@ -86,6 +89,10 @@ uniform float uPixelAngle;
 uniform vec3 uSunward;
 uniform vec3 uPole;
 uniform float uRadiusKm;
+uniform float uFlattening;
+uniform float uRingKmPerKm;
+uniform vec4 uOccluders[${MAX_OCCLUDERS}];
+uniform int uOccluderCount;
 uniform vec3 uOval;
 uniform vec4 uHeightsKm;
 uniform vec2 uCurtainAndRayKm;
@@ -97,6 +104,7 @@ uniform float uGroundOn;
 uniform sampler2D uCloudView;
 uniform float uCloudsInFront;
 out vec4 outColour;
+${RING_DEPTHS}
 
 const int LOWER_STEPS = ${LOWER_STEPS};
 const int UPPER_STEPS = ${UPPER_STEPS};
@@ -109,6 +117,17 @@ const float DISPLAY_GAIN = ${DISPLAY_GAIN.toFixed(3)};
 const float DIFFUSE_SHARE = ${DIFFUSE_SHARE.toFixed(3)};
 const vec3 ARC_OFFSETS = vec3(-0.7, 0.0, 0.6);
 const vec3 ARC_STRENGTHS = ${ARC_BRIGHTNESS.toFixed(1)} * vec3(0.5, 1.0, 0.35);
+const int MAX_OCCLUDERS = ${MAX_OCCLUDERS};
+const float RING_FLATTEST_VIEW = ${RING_FLATTEST_VIEW};
+const vec2 NO_RING_CROSSING = vec2(1e30, 1.0);
+
+struct Sight {
+  vec3 eye;
+  vec3 ray;
+  float realPerStretched;
+  float limit;
+  vec2 ringCrossing;
+};
 
 vec2 sphereSpan(vec3 from, vec3 ray, float radius) {
   float b = dot(from, ray);
@@ -140,6 +159,37 @@ float groundDistanceKm(vec3 seenRay) {
   if (depth >= 1.0) return 1e30;
   float seenZ = ${NEAREST_SEEN_METRES} * exp2(depth * log2(${FARTHEST_SEEN_METRES.toFixed(1)} / ${NEAREST_SEEN_METRES}));
   return seenZ / seenRay.z / 1000.0;
+}
+
+float nearestOccluderKm(vec3 ray) {
+  float nearest = 1e30;
+  for (int i = 0; i < MAX_OCCLUDERS; i++) {
+    if (i >= uOccluderCount) break;
+    vec3 centre = uOccluders[i].xyz;
+    float radius = uOccluders[i].w;
+    float along = dot(centre, ray);
+    vec3 miss = centre - ray * along;
+    float missSquared = dot(miss, miss);
+    if (along > 0.0 && missSquared < radius * radius && dot(centre, centre) > radius * radius) nearest = min(nearest, along - sqrt(radius * radius - missSquared));
+  }
+  return nearest;
+}
+
+vec2 ringCrossing(vec3 eye, vec3 ray) {
+  if (uRingKmPerKm <= 0.0 || abs(ray.z) < 1e-6) return NO_RING_CROSSING;
+  float hit = -eye.z / ray.z;
+  if (hit <= 0.0) return NO_RING_CROSSING;
+  float slant = max(abs(ray.z), RING_FLATTEST_VIEW);
+  float rKm = length((eye + ray * hit).xy) * uRingKmPerKm;
+  float footprint = max(uPixelAngle * hit * uRingKmPerKm / slant, 1.0);
+  if (rKm + footprint < RING_INNER_KM || rKm - footprint > RING_OUTER_KM) return NO_RING_CROSSING;
+  vec2 depths = ringDepths(rKm, footprint);
+  float depth = depths.x + depths.y + F_RING_DEPTH * band(rKm, footprint, F_RING_KM.x, F_RING_KM.y);
+  return vec2(hit, exp(-depth / slant));
+}
+
+float heightKm(vec3 up, float stretchedRadius) {
+  return (stretchedRadius - uRadiusKm) * length(vec3(up.xy, up.z * (1.0 - uFlattening)));
 }
 
 struct Footing {
@@ -180,12 +230,12 @@ vec3 upperGlow(float heightKm) {
   return uHigh.rgb * uHigh.a * rising / (uHeightsKm.w - 0.8 * uHeightsKm.z);
 }
 
-vec3 marchShell(vec3 eye, vec3 ray, vec2 radii, float limitKm, int steps, bool upper, float jitter) {
-  vec2 outer = sphereSpan(eye, ray, radii.y);
+vec3 marchShell(Sight sight, vec2 radii, int steps, bool upper, float jitter) {
+  vec2 outer = sphereSpan(sight.eye, sight.ray, radii.y);
   if (outer.y <= 0.0) return vec3(0.0);
-  vec2 inner = sphereSpan(eye, ray, radii.x);
+  vec2 inner = sphereSpan(sight.eye, sight.ray, radii.x);
   float start = max(outer.x, 0.0);
-  float end = min(outer.y, limitKm);
+  float end = min(outer.y, sight.limit);
   bool crossesInner = inner.x < inner.y && inner.y > start;
   vec2 first = crossesInner ? vec2(start, clamp(inner.x, start, end)) : vec2(start, end);
   vec2 second = crossesInner ? vec2(max(inner.y, start), end) : vec2(0.0);
@@ -198,13 +248,16 @@ vec3 marchShell(vec3 eye, vec3 ray, vec2 radii, float limitKm, int steps, bool u
   for (int n = 0; n < steps; n++) {
     float travelled = (float(n) + jitter) * stepKm;
     float along = travelled < firstKm ? first.x + travelled : second.x + travelled - firstKm;
-    vec3 place = eye + ray * along;
+    vec3 place = sight.eye + sight.ray * along;
     float r = length(place);
-    Footing footing = footingAt(place / r, max(0.5 * stepKm, along * uPixelAngle));
+    vec3 up = place / r;
+    Footing footing = footingAt(up, max(0.5 * stepKm, along * uPixelAngle) * sight.realPerStretched);
     if (footing.curtains <= 0.0) continue;
-    light += footing.curtains * (upper ? upperGlow(r - uRadiusKm) : lowerGlow(r - uRadiusKm, footing)) * stepKm;
+    float height = heightKm(up, r);
+    float throughRings = along > sight.ringCrossing.x ? sight.ringCrossing.y : 1.0;
+    light += throughRings * footing.curtains * (upper ? upperGlow(height) : lowerGlow(height, footing)) * stepKm;
   }
-  return light;
+  return light * sight.realPerStretched;
 }
 
 void main() {
@@ -212,28 +265,45 @@ void main() {
   mat3 toBody = transpose(uToCamera);
   vec3 ray = toBody * seenRay;
   vec3 eye = toBody * -uOffset;
-  if (sphereSpan(eye, ray, uRadiusKm + uHeightsKm.w).y <= 0.0) discard;
-  vec2 planet = sphereSpan(eye, ray, uRadiusKm);
-  float limitKm = groundDistanceKm(seenRay);
-  if (planet.x > 0.0 && planet.x < planet.y) limitKm = min(limitKm, planet.x);
+  vec3 stretch = vec3(1.0, 1.0, 1.0 / (1.0 - uFlattening));
+  float stretchedPerReal = length(ray * stretch);
+  Sight sight = Sight(eye * stretch, ray * stretch / stretchedPerReal, 1.0 / stretchedPerReal, 0.0, NO_RING_CROSSING);
+  if (sphereSpan(sight.eye, sight.ray, uRadiusKm + uHeightsKm.w * stretch.z).y <= 0.0) discard;
+  vec2 planet = sphereSpan(sight.eye, sight.ray, uRadiusKm);
+  sight.limit = min(groundDistanceKm(seenRay), nearestOccluderKm(ray)) * stretchedPerReal;
+  if (planet.x > 0.0 && planet.x < planet.y) sight.limit = min(sight.limit, planet.x);
+  sight.ringCrossing = ringCrossing(eye, ray) * vec2(stretchedPerReal, 1.0);
   float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-  vec2 lowerRadii = uRadiusKm + vec2(0.9 * uHeightsKm.x, uHeightsKm.x + LOWER_FADES * uHeightsKm.y);
-  vec2 upperRadii = uRadiusKm + vec2(0.8 * uHeightsKm.z, uHeightsKm.w);
-  vec3 light = marchShell(eye, ray, lowerRadii, limitKm, LOWER_STEPS, false, jitter) + marchShell(eye, ray, upperRadii, limitKm, UPPER_STEPS, true, jitter);
+  vec2 lowerRadii = uRadiusKm + vec2(0.9 * uHeightsKm.x, (uHeightsKm.x + LOWER_FADES * uHeightsKm.y) * stretch.z);
+  vec2 upperRadii = uRadiusKm + vec2(0.8 * uHeightsKm.z, uHeightsKm.w * stretch.z);
+  vec3 light = marchShell(sight, lowerRadii, LOWER_STEPS, false, jitter) + marchShell(sight, upperRadii, UPPER_STEPS, true, jitter);
   float clouds = uCloudsInFront > 0.5 ? texture(uCloudView, vUv).a : 0.0;
   outColour = vec4((1.0 - exp(-DISPLAY_GAIN * light)) * (1.0 - clouds), 0.0);
 }`;
 
-export function createAuroraView(gl, emptyVao) {
+export function createAuroraView(gl, emptyVao, { bindRingProfile }) {
   let program = null;
+  const occluderValues = new Float32Array(4 * MAX_OCCLUDERS);
 
   function seenLargeEnough({ body, offsetKm }, aurora, pixelAngle) {
     const distanceKm = Math.hypot(...offsetKm);
-    const shellKm = body.radiusKm + aurora.topKm;
+    const shellKm = longestRadiusKm(body) + aurora.topKm;
     return distanceKm < shellKm || shellKm / distanceKm / pixelAngle > SMALLEST_SHOWN_PIXELS;
   }
 
-  function draw(entry, { view, seconds, groundDepth, cloudView, cameraAboveGroundKm, units }) {
+  function occludersInFront(entry, others, bodyAxes, pixelAngle) {
+    const behindKm = Math.hypot(...entry.offsetKm) + longestRadiusKm(entry.body) + AURORAE[entry.body.name].topKm;
+    const seen = others
+      .filter((other) => other !== entry)
+      .map(({ body, offsetKm }) => ({ offsetKm, radiusKm: body.radiusKm, distanceKm: Math.hypot(...offsetKm) }))
+      .filter(({ radiusKm, distanceKm }) => distanceKm - radiusKm < behindKm && radiusKm / distanceKm > 0.5 * pixelAngle)
+      .sort((a, b) => b.radiusKm / b.distanceKm - a.radiusKm / a.distanceKm)
+      .slice(0, MAX_OCCLUDERS);
+    seen.forEach(({ offsetKm, radiusKm }, k) => occluderValues.set([...bodyAxes.map((axis) => dot(axis, offsetKm)), radiusKm], 4 * k));
+    return seen.length;
+  }
+
+  function draw(entry, { view, seconds, groundDepth, cloudView, cameraAboveGroundKm, occluders, units }) {
     const aurora = AURORAE[entry.body.name];
     if (!aurora || !seenLargeEnough(entry, aurora, view.pixelAngle)) return;
     const { body, offsetKm } = entry;
@@ -250,7 +320,10 @@ export function createAuroraView(gl, emptyVao) {
       uPixelAngle: pixelAngle,
       uSunward: inAxes(bodyAxes, body.sunward),
       uPole: aurora.pole,
-      uRadiusKm: body.radiusKm,
+      uRadiusKm: longestRadiusKm(body),
+      uFlattening: body.flattening ?? 0,
+      uRingKmPerKm: body.rings ? SATURN_RING_OUTER_KM / body.ringOuterKm : 0,
+      uOccluderCount: { int: occludersInFront(entry, occluders, bodyAxes, pixelAngle) },
       uOval: [aurora.ovalColatitude, aurora.ovalSpread, aurora.nightwardShift],
       uHeightsKm: [aurora.lowestKm, aurora.fadeKm, aurora.upperFromKm, aurora.topKm],
       uCurtainAndRayKm: [aurora.curtainKm, aurora.rayKm],
@@ -262,6 +335,8 @@ export function createAuroraView(gl, emptyVao) {
     });
     gl.uniform1i(program.uniforms.uGroundDepth, units.groundDepth);
     gl.uniform1i(program.uniforms.uCloudView, units.cloudView);
+    gl.uniform4fv(program.uniforms.uOccluders, occluderValues);
+    bindRingProfile(program);
     withTexturesBound([[units.groundDepth, groundDepth], [units.cloudView, cloudView]], () => {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);
