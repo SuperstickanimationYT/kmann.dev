@@ -15,6 +15,7 @@ const CREW_DRAGON_TOUCHDOWN_M_S = 25 * 0.3048;
 export const DRACOS_THRUST_N = DRAGON_2.dracos * DRACO.thrustN;
 const HONEYWELL_HR16_100 = { kg: 12, momentumNms: 100, torqueNm: 0.4, peakW: 195 };
 const WHEELS_PER_ASSEMBLY = 3;
+const MRO_X_BAND = { dishM: 3, reflectorKg: 19.1, feedKg: 1.6, transpondersKg: 5.8, amplifiersKg: 1.9, amplifierConvertersKg: 3, transponderW: 16, amplifierW: 172 };
 const TOUCHING_M = 0.01;
 const SIDE_COPIES_SEEN = 2;
 const APOLLO_SHIELD = { sphereRadiusM: 4.694, diameterM: 3.912 };
@@ -41,6 +42,7 @@ export const PARTS = {
   battery: { widthM: 0.4, heightM: 0.3, kg: BATTERY_CELLS * GS_YUASA_LSE134_CELL.kg, wattHours: BATTERY_CELLS * GS_YUASA_LSE134_CELL.ampHours * GS_YUASA_LSE134_CELL.volts },
   rtg: { widthM: 0.42, heightM: 1.14, kg: 55.9, wattsAtFueling: 245.7 },
   reactionWheel: { widthM: 0.5, heightM: 0.6, kg: WHEELS_PER_ASSEMBLY * HONEYWELL_HR16_100.kg, wheel: HONEYWELL_HR16_100 },
+  antenna: { widthM: MRO_X_BAND.dishM, heightM: 1.4, kg: MRO_X_BAND.reflectorKg + MRO_X_BAND.feedKg + MRO_X_BAND.transpondersKg + MRO_X_BAND.amplifiersKg + MRO_X_BAND.amplifierConvertersKg, drawW: MRO_X_BAND.transponderW + MRO_X_BAND.amplifierW },
 };
 
 export const MADE_UP_TANK_LENGTHS_M = { shortest: 1, longest: 16, step: 0.5 };

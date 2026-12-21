@@ -15,6 +15,7 @@ export const PART_NAMES = {
   battery: 'Battery',
   rtg: 'RTG (New Horizons)',
   reactionWheel: 'Reaction wheels (3 × HR16)',
+  antenna: 'Antenna (MRO)',
 };
 const PART_GROUPS = [
   { name: 'Command', types: ['capsule', 'reactionWheel'] },
@@ -23,6 +24,7 @@ const PART_GROUPS = [
   { name: 'Engines', types: ['engine'] },
   { name: 'Separators', types: ['separator', 'sideSeparator'] },
   { name: 'Power', types: ['solarPanel', 'battery', 'rtg'] },
+  { name: 'Communications', types: ['antenna'] },
   { name: 'Science', types: ['telescope'] },
 ];
 
