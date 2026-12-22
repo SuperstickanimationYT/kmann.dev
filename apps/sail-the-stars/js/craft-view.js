@@ -1,7 +1,7 @@
 import { createByteTarget, createProgram, setUniforms } from './gl.js';
 import { MODEL_ATTRIBUTES, MODEL_FLOATS, SURFACE } from './model-builder.js';
 import { modelNamed } from './spacecraft-models.js';
-import { EXHAUST_REACH_METRES, createExhaustView } from './rocket-exhaust.js';
+import { createExhaustView } from './rocket-exhaust.js';
 import { createGlowView, GLOW_REACH_METRES } from './reentry-glow.js';
 import { FARTHEST_SEEN_METRES, FULLSCREEN_VERTEX, NEAREST_SEEN_METRES } from './shaders.js';
 import { cross, dot, normalize, scale, subtract } from './vectors.js';
@@ -317,7 +317,7 @@ export function createCraftView(gl, emptyVao) {
         const spot = inAxes([view.basis.right, view.basis.up, view.basis.forward], seen.offsetKm).map((km) => km * 1000);
         const distance = Math.hypot(...spot);
         if ((seen.body.radiusKm * 1000 * 2) / distance / view.pixelAngle < SMALLEST_SHOWN_PIXELS) return null;
-        const radiusMetres = modelNamed(seen.body.model).radiusMetres + Math.max(seen.body.exhaust ? EXHAUST_REACH_METRES : 0, seen.body.glow ? GLOW_REACH_METRES : 0);
+        const radiusMetres = modelNamed(seen.body.model).radiusMetres + Math.max(seen.body.exhaust?.reachMetres ?? 0, seen.body.glow ? GLOW_REACH_METRES : 0);
         if (spot[2] < -radiusMetres) return null;
         const box = pixelBox(spot, radiusMetres, view, width, height);
         return box[2] > 0 && box[3] > 0 ? { ...seen, spot, distance, radiusMetres, box } : null;

@@ -8,7 +8,13 @@ const { white, grey, dark, black, glass, steel, red, gold } = FINISH;
 const BAND_M = 0.14;
 const BAND_LIFT_M = 0.015;
 const CAPSULE_TOP_SHARE = 0.36;
-const ENGINE = { mountShare: 0.3, mountRadiusShare: 0.22, throatShare: 0.2, exitShare: 0.5 };
+const ENGINE_EXIT_SHARE = 0.5;
+const GAS_WITHIN_NOZZLE_SHARE = 0.85;
+const ENGINES = {
+  engine: { mount: { fromShare: 0.7, radiusShare: 0.22 }, bell: [[0, ENGINE_EXIT_SHARE], [0.7, 0.2]] },
+  vacuumEngine: { mount: { fromShare: 0.7, radiusShare: 0.13 }, bell: [[0, ENGINE_EXIT_SHARE], [0.22, 0.42], [0.42, 0.3], [0.56, 0.17], [0.64, 0.07], [0.7, 0.09]], extension: steel },
+  heavyEngine: { mount: { fromShare: 0.68, radiusShare: 0.24 }, bell: [[0, ENGINE_EXIT_SHARE], [0.25, 0.42], [0.45, 0.3], [0.56, 0.19], [0.62, 0.13], [0.68, 0.17]], extension: grey },
+};
 const PARACHUTE = { radiusShare: 0.34, tipShare: 0.12, wallShare: 0.55 };
 const POD_LIFT_SHARE = 0.3;
 const TELESCOPE = { tubeShare: 0.3, shadeShare: 0.5, shadeFromShare: 0.4, mirrorDepthShare: 0.8 };
@@ -23,7 +29,16 @@ export const copyAngles = ({ copies, angle = 0 }) => anglesOf(copies).map((turn)
 
 const centresOf = ({ x, ...part }) => copyAngles(part).map((angle) => [x * Math.cos(angle), x * Math.sin(angle)]);
 
+const engineShape = ({ mount, bell, extension = dark }) => (b, at, { widthM, heightM }) => {
+  b.tube(at(heightM * mount.fromShare), at(heightM), widthM * mount.radiusShare, grey);
+  bell.slice(1).forEach(([toShare, narrowShare], k) => {
+    const [fromShare, wideShare] = bell[k];
+    b.tube(at(heightM * toShare), at(heightM * fromShare), widthM * narrowShare, k ? dark : extension, { end: widthM * wideShare, open: true });
+  });
+};
+
 const SHAPES = {
+  ...Object.fromEntries(Object.entries(ENGINES).map(([type, engine]) => [type, engineShape(engine)])),
   capsule(b, at, { widthM, heightM }) {
     const radius = widthM / 2;
     b.tube(at(0), at(heightM), radius, white, { end: radius * CAPSULE_TOP_SHARE });
@@ -45,11 +60,6 @@ const SHAPES = {
     b.tube(at(0), at(heightM), radius, white);
     b.tube(at(0), at(BAND_M), radius + BAND_LIFT_M, grey);
     b.tube(at(heightM - BAND_M), at(heightM), radius + BAND_LIFT_M, grey);
-  },
-  engine(b, at, { widthM, heightM }) {
-    const mountBottom = heightM * (1 - ENGINE.mountShare);
-    b.tube(at(mountBottom), at(heightM), widthM * ENGINE.mountRadiusShare, grey);
-    b.tube(at(mountBottom), at(0), widthM * ENGINE.throatShare, dark, { end: widthM * ENGINE.exitShare, open: true });
   },
   separator(b, at, { widthM, heightM }) {
     b.tube(at(0), at(heightM), widthM / 2, black);
@@ -131,7 +141,11 @@ export function modelOfParts(parts, bottomM) {
 }
 
 export function nozzlesOf(engines, bottomM) {
-  return engines.flatMap((engine) => centresOf(engine).map(([x, y]) => [x, y, zOf(engine.y, bottomM), PARTS.engine.widthM * ENGINE.exitShare * 0.85]));
+  return engines.flatMap((engine) => {
+    const { widthM, vacuumThrustN } = specOf(engine);
+    const plumeScale = Math.sqrt(vacuumThrustN / PARTS.engine.vacuumThrustN);
+    return centresOf(engine).map(([x, y]) => [x, y, zOf(engine.y, bottomM), widthM * ENGINE_EXIT_SHARE * GAS_WITHIN_NOZZLE_SHARE, plumeScale]);
+  });
 }
 
 export const canopyTopZ = (parachutes, bottomM) => Math.max(...parachutes.map(({ y }) => zOf(y + PARTS.parachute.heightM, bottomM)));
