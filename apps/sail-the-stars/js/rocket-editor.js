@@ -1,5 +1,5 @@
 import { paintPart, partBox } from './part-art.js';
-import { activatedByStaging, assemble, DEFAULT_DESIGN, PARTS, rectOf, resizable, rounded, settled, specOf, STANDARD_GRAVITY, stageSummaries, SYMMETRIES, tankLengthNear, touching } from './rocket-stages.js';
+import { activatedByStaging, assemble, DEFAULT_DESIGN, PARTS, rectOf, resizable, rounded, settled, specOf, SQUARE_M, STANDARD_GRAVITY, stageSummaries, SYMMETRIES, tankLengthNear, touching } from './rocket-stages.js';
 
 export const PART_NAMES = {
   capsule: 'Capsule',
@@ -40,8 +40,8 @@ const BLUEPRINT = {
 };
 
 const SNAP_PIXELS = 14;
-const GRID_STEP_M = 0.1;
-const MAJOR_GRID_M = 5;
+const SNAP_STEP_M = { across: SQUARE_M / 2, up: SQUARE_M };
+const MAJOR_SQUARES = 5;
 const SMALLEST_VIEW_M = 30;
 const FEWEST_PIXELS_PER_M = 1;
 const MOST_PIXELS_PER_M = 160;
@@ -72,9 +72,9 @@ function problemWith(placed, others) {
   return hit ? 'It would overlap another part.' : null;
 }
 
-function nearest(value, options, reach) {
+function nearest(value, options, reach, stepM) {
   const best = options.reduce((closest, option) => (Math.abs(option - value) < Math.abs(closest - value) ? option : closest), Infinity);
-  return Math.abs(best - value) <= reach ? best : Math.round(value / GRID_STEP_M) * GRID_STEP_M;
+  return Math.abs(best - value) <= reach ? best : Math.round(value / stepM) * stepM;
 }
 
 function snapped({ type, lengthM }, copiesWanted, rawX, rawY, others, metresPerPixel) {
@@ -87,9 +87,9 @@ function snapped({ type, lengthM }, copiesWanted, rawX, rawY, others, metresPerP
     ys.push(rect.top, rect.bottom - heightM, rect.bottom, rect.top - heightM);
   }
   const reach = SNAP_PIXELS * metresPerPixel;
-  const across = nearest(Math.abs(rawX), xs.filter((x) => x >= 0), reach);
+  const across = nearest(Math.abs(rawX), xs.filter((x) => x >= 0), reach, SNAP_STEP_M.across);
   const x = across < widthM / 2 ? 0 : rounded(across);
-  const placed = { type, x, y: rounded(nearest(rawY, ys, reach)), copies: x ? Math.max(2, copiesWanted) : 1, ...(lengthM === undefined ? {} : { lengthM }) };
+  const placed = { type, x, y: rounded(nearest(rawY, ys, reach, SNAP_STEP_M.up)), copies: x ? Math.max(2, copiesWanted) : 1, ...(lengthM === undefined ? {} : { lengthM }) };
   return { placed, problem: problemWith(placed, others) };
 }
 
@@ -128,6 +128,7 @@ function symmetryIcon(copies) {
   return icon;
 }
 
+const formatSquares = (metres) => `${Math.round(metres / SQUARE_M)} ${Math.round(metres / SQUARE_M) === 1 ? 'square' : 'squares'} (${metres.toFixed(1)} m)`;
 const formatKmS = (metresPerSecond) => `${(metresPerSecond / 1000).toFixed(2)} km/s`;
 function powerNote({ widthM, heightM, wattsPerM2AtEarth, wattHours, wattsAtFueling, drawW, rcsKg, wheel }) {
   if (rcsKg) return `${formatTonnes(rcsKg)} RCS propellant`;
@@ -261,22 +262,22 @@ export function createRocketEditor(panel) {
   function drawGrid(context) {
     context.fillStyle = BLUEPRINT.paper;
     context.fillRect(0, 0, view.width, view.height);
-    const metres = (pixels) => pixels / view.scale;
-    const [leftM, rightM] = [metres(-view.originX), metres(view.width - view.originX)];
-    const [bottomM, topM] = [metres(view.originY - view.height), metres(view.originY)];
+    const squarePx = SQUARE_M * view.scale;
+    const [left, right] = [-view.originX / squarePx, (view.width - view.originX) / squarePx];
+    const [bottom, top] = [(view.originY - view.height) / squarePx, view.originY / squarePx];
     context.lineWidth = 1;
-    const step = view.scale < MINOR_LINES_FROM_PIXELS ? MAJOR_GRID_M : 1;
-    for (let x = Math.ceil(leftM / step) * step; x <= rightM; x += step) {
-      context.strokeStyle = x === 0 ? BLUEPRINT.axis : x % MAJOR_GRID_M ? BLUEPRINT.minor : BLUEPRINT.major;
-      const px = Math.round(view.originX + x * view.scale) + 0.5;
+    const step = squarePx < MINOR_LINES_FROM_PIXELS ? MAJOR_SQUARES : 1;
+    for (let x = Math.ceil(left / step) * step; x <= right; x += step) {
+      context.strokeStyle = x === 0 ? BLUEPRINT.axis : x % MAJOR_SQUARES ? BLUEPRINT.minor : BLUEPRINT.major;
+      const px = Math.round(view.originX + x * squarePx) + 0.5;
       context.beginPath();
       context.moveTo(px, 0);
       context.lineTo(px, view.height);
       context.stroke();
     }
-    for (let y = Math.ceil(bottomM / step) * step; y <= topM; y += step) {
-      context.strokeStyle = y % MAJOR_GRID_M ? BLUEPRINT.minor : BLUEPRINT.major;
-      const py = Math.round(view.originY - y * view.scale) + 0.5;
+    for (let y = Math.ceil(bottom / step) * step; y <= top; y += step) {
+      context.strokeStyle = y % MAJOR_SQUARES ? BLUEPRINT.minor : BLUEPRINT.major;
+      const py = Math.round(view.originY - y * squarePx) + 0.5;
       context.beginPath();
       context.moveTo(0, py);
       context.lineTo(view.width, py);
@@ -368,7 +369,7 @@ export function createRocketEditor(panel) {
     const lengthM = tankLengthNear(toMetres(event.clientX, event.clientY).y - tank.y);
     resize.preview = resizedDesign(tank, lengthM);
     const { kg, fuelKg } = specOf({ type: tank.type, lengthM });
-    note.textContent = resize.preview.problem ?? `${PART_NAMES[tank.type]} ${lengthM} m long: ${formatTonnes(kg)} + ${formatTonnes(fuelKg)} fuel.`;
+    note.textContent = resize.preview.problem ?? `${PART_NAMES[tank.type]} ${formatSquares(lengthM)} long: ${formatTonnes(kg)} + ${formatTonnes(fuelKg)} fuel.`;
     draw();
   }
 
@@ -535,10 +536,10 @@ export function createRocketEditor(panel) {
     const bottom = Math.min(...rects.map((rect) => rect.bottom));
     const top = Math.max(...rects.map((rect) => rect.top));
     const ys = [0, -bottom, ...others.map(rectOf).flatMap((rect) => [rect.top - bottom, rect.bottom - top, rect.bottom - bottom, rect.top - top])];
-    const dy = rounded(nearest(at.y - grabM.y, ys, reach));
+    const dy = rounded(nearest(at.y - grabM.y, ys, reach, SNAP_STEP_M.up));
     const xs = [0, ...group.flatMap((part) => others.map((other) => rectOf(other).right + specOf(part).widthM / 2 - part.x))];
     const offMiddle = group.every(({ x }) => x > 0);
-    const dx = offMiddle ? rounded(nearest(outward * (at.x - grabM.x), xs, reach)) : 0;
+    const dx = offMiddle ? rounded(nearest(outward * (at.x - grabM.x), xs, reach, SNAP_STEP_M.across)) : 0;
     const moved = new Map(group.map((part) => [part, { ...part, x: rounded(part.x + dx), y: rounded(part.y + dy) }]));
     const problem = [...moved.values()].map((part) => problemWith(part, others)).find(Boolean) ?? null;
     return { moved, problem, ghosts: [...moved.values()] };

@@ -5,8 +5,15 @@ const MERLIN_OXIDIZER_TO_FUEL = 2.36;
 const OXYGEN_SHARE = MERLIN_OXIDIZER_TO_FUEL / (MERLIN_OXIDIZER_TO_FUEL + 1);
 const CENTAUR_OXYGEN_BOIL_OFF_PER_DAY = 0.019;
 const SECONDS_PER_DAY = 86400;
+const FALCON_9_WIDTH_M = 3.7;
+const TANK_SQUARES = 4;
+export const SQUARE_M = FALCON_9_WIDTH_M / TANK_SQUARES;
 const APPLIED_SOLAR_PANEL = { wattsPerM2: 230, wattsPerKg: 105 };
-const SOLAR_PANEL_SIZE_M = { widthM: 3, heightM: 2 };
+const POSITION_DECIMALS = 10000;
+export const rounded = (metres) => Math.round(metres * POSITION_DECIMALS) / POSITION_DECIMALS;
+const squares = (wide, tall) => ({ widthM: rounded(wide * SQUARE_M), heightM: rounded(tall * SQUARE_M) });
+const SOLAR_PANEL_SIZE_M = squares(3, 2);
+const KG_PER_TANK_METRE = { empty: 500, fuel: 11000 };
 const GS_YUASA_LSE134_CELL = { kg: 3.53, ampHours: 134, volts: 3.7 };
 const BATTERY_CELLS = 8;
 export const DRACO = { thrustN: 400, ispS: 300 };
@@ -15,43 +22,42 @@ const CREW_DRAGON_TOUCHDOWN_M_S = 25 * 0.3048;
 export const DRACOS_THRUST_N = DRAGON_2.dracos * DRACO.thrustN;
 const HONEYWELL_HR16_100 = { kg: 12, momentumNms: 100, torqueNm: 0.4, peakW: 195 };
 const WHEELS_PER_ASSEMBLY = 3;
-const MRO_X_BAND = { dishM: 3, reflectorKg: 19.1, feedKg: 1.6, transpondersKg: 5.8, amplifiersKg: 1.9, amplifierConvertersKg: 3, transponderW: 16, amplifierW: 172 };
+const MRO_X_BAND = { reflectorKg: 19.1, feedKg: 1.6, transpondersKg: 5.8, amplifiersKg: 1.9, amplifierConvertersKg: 3, transponderW: 16, amplifierW: 172 };
 const TOUCHING_M = 0.01;
 const SIDE_COPIES_SEEN = 2;
 const APOLLO_SHIELD = { sphereRadiusM: 4.694, diameterM: 3.912 };
-const POSITION_DECIMALS = 1000;
 export const SYMMETRIES = [2, 3, 4, 6, 8];
 
-const CAPSULE = { widthM: 3.7, heightM: 3.5, kg: 6000, rcsKg: DRAGON_2.propellantKg };
-const HEAT_SHIELD = { widthM: 3.7, heightM: 0.5, kg: 1000 };
+const CAPSULE = { ...squares(4, 4), kg: 6000, rcsKg: DRAGON_2.propellantKg };
+const HEAT_SHIELD = { ...squares(4, 1), kg: 1000 };
 const PARACHUTE_KG = 600;
 const CAPSULE_STACK_KG = CAPSULE.kg + CAPSULE.rcsKg + HEAT_SHIELD.kg + PARACHUTE_KG;
 const dragAreaToFallAt = (kg, mPerS) => (2 * kg * STANDARD_GRAVITY) / (MEASURED_AIR.Earth.kgPerM3 * mPerS ** 2);
 
 export const PARTS = {
   capsule: CAPSULE,
-  tank: { widthM: 3.7, heightM: 4, kg: 2000, fuelKg: 44000 },
-  engine: { widthM: 1.2, heightM: 2.4, kg: 470, thrustN: { sea: 845e3, vacuum: 914e3 }, ispS: { sea: 282, vacuum: 311 } },
-  separator: { widthM: 3.7, heightM: 0.4, kg: 300, separates: true },
-  sideSeparator: { widthM: 0.4, heightM: 1.2, kg: 100, separates: true },
+  tank: { ...squares(TANK_SQUARES, 4), kg: KG_PER_TANK_METRE.empty * 4 * SQUARE_M, fuelKg: KG_PER_TANK_METRE.fuel * 4 * SQUARE_M },
+  engine: { ...squares(1, 3), kg: 470, thrustN: { sea: 845e3, vacuum: 914e3 }, ispS: { sea: 282, vacuum: 311 } },
+  separator: { ...squares(4, 1), kg: 300, separates: true },
+  sideSeparator: { ...squares(1, 2), kg: 100, separates: true },
   heatShield: HEAT_SHIELD,
-  parachute: { widthM: 1.2, heightM: 0.8, kg: PARACHUTE_KG, canopyDragAreaM2: dragAreaToFallAt(CAPSULE_STACK_KG, CREW_DRAGON_TOUCHDOWN_M_S), tearsAtPa: 10000 },
-  legs: { widthM: 1, heightM: 3, kg: 300 },
-  telescope: { widthM: 0.4, heightM: 0.9, kg: 8.8, drawW: 5.8 },
+  parachute: { ...squares(2, 1), kg: PARACHUTE_KG, canopyDragAreaM2: dragAreaToFallAt(CAPSULE_STACK_KG, CREW_DRAGON_TOUCHDOWN_M_S), tearsAtPa: 10000 },
+  legs: { ...squares(1, 3), kg: 300 },
+  telescope: { ...squares(1, 2), kg: 8.8, drawW: 5.8 },
   solarPanel: { ...SOLAR_PANEL_SIZE_M, kg: (SOLAR_PANEL_SIZE_M.widthM * SOLAR_PANEL_SIZE_M.heightM * APPLIED_SOLAR_PANEL.wattsPerM2) / APPLIED_SOLAR_PANEL.wattsPerKg, wattsPerM2AtEarth: APPLIED_SOLAR_PANEL.wattsPerM2 },
-  battery: { widthM: 0.4, heightM: 0.3, kg: BATTERY_CELLS * GS_YUASA_LSE134_CELL.kg, wattHours: BATTERY_CELLS * GS_YUASA_LSE134_CELL.ampHours * GS_YUASA_LSE134_CELL.volts },
-  rtg: { widthM: 0.42, heightM: 1.14, kg: 55.9, wattsAtFueling: 245.7 },
-  reactionWheel: { widthM: 0.5, heightM: 0.6, kg: WHEELS_PER_ASSEMBLY * HONEYWELL_HR16_100.kg, wheel: HONEYWELL_HR16_100 },
-  antenna: { widthM: MRO_X_BAND.dishM, heightM: 1.4, kg: MRO_X_BAND.reflectorKg + MRO_X_BAND.feedKg + MRO_X_BAND.transpondersKg + MRO_X_BAND.amplifiersKg + MRO_X_BAND.amplifierConvertersKg, drawW: MRO_X_BAND.transponderW + MRO_X_BAND.amplifierW },
+  battery: { ...squares(1, 2), kg: BATTERY_CELLS * GS_YUASA_LSE134_CELL.kg, wattHours: BATTERY_CELLS * GS_YUASA_LSE134_CELL.ampHours * GS_YUASA_LSE134_CELL.volts },
+  rtg: { ...squares(1, 2), kg: 55.9, wattsAtFueling: 245.7 },
+  reactionWheel: { ...squares(2, 1), kg: WHEELS_PER_ASSEMBLY * HONEYWELL_HR16_100.kg, wheel: HONEYWELL_HR16_100 },
+  antenna: { ...squares(3, 2), kg: MRO_X_BAND.reflectorKg + MRO_X_BAND.feedKg + MRO_X_BAND.transpondersKg + MRO_X_BAND.amplifiersKg + MRO_X_BAND.amplifierConvertersKg, drawW: MRO_X_BAND.transponderW + MRO_X_BAND.amplifierW },
 };
 
-export const MADE_UP_TANK_LENGTHS_M = { shortest: 1, longest: 16, step: 0.5 };
+export const MADE_UP_TANK_LENGTHS = { shortest: 1, longest: 17 };
 
 export const resizable = (type) => type === 'tank';
 
 export function tankLengthNear(lengthM) {
-  const { shortest, longest, step } = MADE_UP_TANK_LENGTHS_M;
-  return Math.min(longest, Math.max(shortest, Math.round(lengthM / step) * step));
+  const { shortest, longest } = MADE_UP_TANK_LENGTHS;
+  return rounded(Math.min(longest, Math.max(shortest, Math.round(lengthM / SQUARE_M))) * SQUARE_M);
 }
 
 export function specOf({ type, lengthM }) {
@@ -61,20 +67,22 @@ export function specOf({ type, lengthM }) {
   return { ...part, heightM: lengthM, kg: part.kg * share, fuelKg: part.fuelKg * share };
 }
 
-const stack = (types) => {
+const stack = (parts) => {
   let y = 0;
-  return types.map((type) => {
-    const placed = { type, x: 0, y, copies: 1 };
-    y += PARTS[type].heightM;
+  return parts.map((part) => {
+    const placed = { x: 0, y, copies: 1, ...part };
+    y = rounded(y + specOf(placed).heightM);
     return placed;
   });
 };
 
-const firstStage = ['engine', ...Array(6).fill('tank'), 'separator'];
-const secondStage = ['engine', 'tank', 'separator', 'heatShield', 'capsule', 'parachute'];
+const tankOf = (tall) => ({ type: 'tank', lengthM: rounded(tall * SQUARE_M) });
+
+const firstStage = [{ type: 'engine' }, tankOf(13), tankOf(13), { type: 'separator' }];
+const secondStage = [{ type: 'engine' }, tankOf(5), { type: 'separator' }, { type: 'heatShield' }, { type: 'capsule' }, { type: 'parachute' }];
 
 export const DEFAULT_DESIGN = {
-  parts: [...stack([...firstStage, ...secondStage]), { type: 'engine', x: 1.25, y: 0, copies: 6 }],
+  parts: [...stack([...firstStage, ...secondStage]), { type: 'engine', x: SQUARE_M, y: 0, copies: 6 }],
 };
 
 export const rectOf = (entry) => {
@@ -111,8 +119,6 @@ export function designFrom(value) {
   const stages = stagesFrom(value.stages, kept);
   return stages ? { parts: kept, stages } : { parts: kept };
 }
-
-export const rounded = (metres) => Math.round(metres * POSITION_DECIMALS) / POSITION_DECIMALS;
 
 export function settled(design) {
   const lowest = Math.min(...design.parts.map(({ y }) => y));
