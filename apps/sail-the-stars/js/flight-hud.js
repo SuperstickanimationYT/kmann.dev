@@ -44,10 +44,10 @@ function stageCard({ parts, burnAfter }, position) {
   return card;
 }
 
-export function createFlightHud(root, { fireNextStage, toggleEngines, toggleSas, setThrottle, stepThrottle, openTimePanel, formatDate }) {
+export function createFlightHud(root, { fireNextStage, toggleEngines, toggleSas, setThrottle, stepThrottle, openTimePanel, runToDay, formatDate }) {
   const $ = (selector) => root.querySelector(selector);
   const navball = createNavball($('[data-navball]'));
-  const timeWarp = { fold: $('[data-time-warp-fold]'), body: $('[data-time-warp-body]'), pause: $('[data-time-warp-pause]'), rate: $('[data-time-warp-rate]'), rateName: $('[data-time-warp-rate-name]'), date: $('[data-time-warp-date]') };
+  const timeWarp = { fold: $('[data-time-warp-fold]'), body: $('[data-time-warp-body]'), pause: $('[data-time-warp-pause]'), rate: $('[data-time-warp-rate]'), rateName: $('[data-time-warp-rate-name]'), date: $('[data-time-warp-date]'), toDay: $('[data-time-warp-day]') };
   const stages = { fold: $('[data-stages-fold]'), body: $('[data-stages-body]'), now: $('[data-stages-now]'), list: $('[data-stages-list]'), fire: $('[data-stages-fire]'), fireNow: $('[data-stage-now]') };
   const readouts = { altitude: $('[data-flight-altitude]'), speed: $('[data-flight-speed]'), speedFrame: $('[data-flight-speed-frame]'), deltaV: $('[data-flight-delta-v]'), power: $('[data-flight-power]'), rcs: $('[data-flight-rcs]'), notice: $('[data-flight-notice]'), attitude: $('[data-flight-attitude]') };
   const throttle = { slider: $('[data-throttle-slider]'), track: $('[data-throttle-slider] .fh-throttle-track'), fill: $('[data-throttle-fill]'), name: $('[data-throttle-name]'), lamp: $('[data-engines-lamp]') };
@@ -85,16 +85,18 @@ export function createFlightHud(root, { fireNextStage, toggleEngines, toggleSas,
   timeWarp.rate.addEventListener('pointerdown', () => (draggingRate = true));
   for (const type of ['pointerup', 'pointercancel', 'blur']) timeWarp.rate.addEventListener(type, () => (draggingRate = false));
   timeWarp.date.addEventListener('click', openTimePanel);
+  timeWarp.toDay.addEventListener('click', runToDay);
   stages.fire.addEventListener('click', fireNextStage);
   stages.fireNow.addEventListener('click', fireNextStage);
 
-  function showTimeWarp(simMs) {
+  function showTimeWarp({ simMs, waitsForDay }) {
     const step = Math.max(0, forwardStep());
     if (!draggingRate && timeWarp.rate.value !== String(step)) timeWarp.rate.value = String(step);
     setText(timeWarp.rateName, describeForwardStep(step));
     setText(timeWarp.pause, paused() ? '▶' : '❚❚');
     timeWarp.pause.setAttribute('aria-label', paused() ? 'Play' : 'Pause');
     setText(timeWarp.date, formatDate(simMs));
+    timeWarp.toDay.hidden = !waitsForDay;
   }
 
   function showStages({ ahead, nowBurn }) {
@@ -159,7 +161,7 @@ export function createFlightHud(root, { fireNextStage, toggleEngines, toggleSas,
   return {
     show(flight) {
       root.hidden = false;
-      showTimeWarp(flight.simMs);
+      showTimeWarp(flight);
       showStages(flight.stages);
       showReadouts(flight);
       showThrottle(flight.throttle);
