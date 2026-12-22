@@ -151,10 +151,10 @@ function orbitRange(state, gm) {
   return { lowest: Number.isFinite(lowest) ? lowest : 0, highest: e < 1 && a > 0 ? a * (1 + e) : Infinity };
 }
 
-function stepSeconds(state, holder, children, range, left) {
+function stepSeconds(state, holder, children, range, left, groundWatchShare) {
   const distance = Math.hypot(...state.positionKm);
   const margins = [];
-  if (range.lowest < GROUND_WATCH_SHARE * holder.body.radiusKm) margins.push(distance - holder.body.radiusKm);
+  if (range.lowest < groundWatchShare * holder.body.radiusKm) margins.push(distance - holder.body.radiusKm);
   if (range.highest > holder.reachKm) margins.push(holder.reachKm - distance);
   for (const { offsetKm, reachKm } of children) {
     const apart = Math.hypot(...offsetKm);
@@ -183,7 +183,7 @@ function childrenAcross(wells, holderName, before, now) {
 
 const fallingIn = ({ positionKm, velocityKmS }) => dot(positionKm, velocityKmS) < 0;
 
-export function flown(state, { wells, before, now, fromMs, toMs, pushKmS2, placeAt, groundKm, drag }) {
+export function flown(state, { wells, before, now, fromMs, toMs, pushKmS2, placeAt, groundKm, drag, groundWatchShare = GROUND_WATCH_SHARE }) {
   const direction = Math.sign(toMs - fromMs);
   const burning = Math.hypot(...pushKmS2) > 0;
   const [placesBefore, placesNow] = [placesOf(before), placesOf(now)];
@@ -199,7 +199,7 @@ export function flown(state, { wells, before, now, fromMs, toMs, pushKmS2, place
     const finalStep = step === MOST_STEPS_PER_FRAME - 1;
     const air = drag && direction > 0 ? drag.airOf(holder.body) : null;
     const inAir = insideAir(air, current.positionKm);
-    const seconds = finalStep ? leftSeconds : burning || inAir ? Math.min(leftSeconds, burning ? BURN_STEP_SECONDS : Infinity, inAir ? airStepSeconds(current, air, drag.craft) : Infinity) : stepSeconds(current, holder, children, orbitRange(current, holder.gm), leftSeconds);
+    const seconds = finalStep ? leftSeconds : burning || inAir ? Math.min(leftSeconds, burning ? BURN_STEP_SECONDS : Infinity, inAir ? airStepSeconds(current, air, drag.craft) : Infinity) : stepSeconds(current, holder, children, orbitRange(current, holder.gm), leftSeconds, groundWatchShare);
     const push = burning ? scale(pushKmS2, 0.5 * direction) : null;
     if (inAir) current = dragged(current, air, drag.craft, seconds / 2);
     current = push ? kicked(coastFor(kicked(current, push, seconds), holder.gm, seconds * direction), push, seconds) : coastFor(current, holder.gm, seconds * direction);
@@ -207,7 +207,7 @@ export function flown(state, { wells, before, now, fromMs, toMs, pushKmS2, place
     if (inAir) drag.throughAir?.(current, air, seconds);
     ms += seconds * 1000 * direction;
     const distance = Math.hypot(...current.positionKm);
-    if (distance < GROUND_WATCH_SHARE * holder.body.radiusKm && fallingIn(current) && distance < groundKm(holder.body, current.positionKm)) return { state: current, ms, landed: true };
+    if (distance < groundWatchShare * holder.body.radiusKm && fallingIn(current) && distance < groundKm(holder.body, current.positionKm)) return { state: current, ms, landed: true };
     if (distance > holder.reachKm) {
       const relative = relativeMotion(placeAt, ms, holder.body.name, holder.parent);
       current = { holder: holder.parent, positionKm: add(current.positionKm, relative.positionKm), velocityKmS: add(current.velocityKmS, relative.velocityKmS) };
