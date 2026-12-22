@@ -2152,8 +2152,8 @@ body.fh-flying .fh-hud {
 }
 
 .fh-flight .fh-build {
-  bottom: 16px;
-  left: 228px;
+  top: calc(var(--dock-height) + 8px);
+  right: 10px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2168,14 +2168,10 @@ body.fh-flying .fh-hud {
   background: #ffd873;
 }
 
-@media (max-width: 720px) {
-  .fh-flight .fh-build {
-    bottom: 270px;
-  }
-}
-
 @media (pointer: coarse) {
   .fh-flight .fh-build {
+    top: auto;
+    right: auto;
     bottom: 7px;
     left: 50%;
     min-height: 44px;
@@ -2277,6 +2273,10 @@ body.fh-flying .fh-hud {
   body.fh-flying :is(.fh-recent, .fh-toggle-panel) {
     top: calc(100% + 16px);
     bottom: auto;
+  }
+
+  body.fh-flying .fh-toggle-panel {
+    top: calc(100% + 60px);
   }
 
   body.fh-flying .fh-status {
