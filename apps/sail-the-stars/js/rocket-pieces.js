@@ -1,6 +1,6 @@
 import { inertiaOf } from './rocket-attitude.js';
-import { copyAngles, FEET_BELOW_ORIGIN_M } from './rocket-model.js';
-import { attachedEntries, massKg, shapeOf, specOf, touching } from './rocket-stages.js';
+import { FEET_BELOW_ORIGIN_M } from './rocket-model.js';
+import { attachedEntries, copiesAroundRocket, massKg, placesOf, shapeOf, specOf, touching } from './rocket-stages.js';
 import { solidOf } from './rigid-bodies.js';
 
 const SAME_M = 0.01;
@@ -15,15 +15,16 @@ const placeOf = ({ x, angle }) => [x * Math.cos(angle), x * Math.sin(angle)];
 
 function singles(entry) {
   const share = 1 / entry.copies;
-  return copyAngles(entry).map((angle) => ({ ...entry, copies: 1, angle, fuelKg: entry.fuelKg * share, strandedKg: entry.strandedKg * share, rcsKg: entry.rcsKg * share, whole: entry }));
+  return placesOf(entry).map(({ place, facing, side }) => ({ ...entry, copies: 1, around: undefined, x: Math.hypot(...place), angle: Math.atan2(place[1], place[0]), facing, side, fuelKg: entry.fuelKg * share, strandedKg: entry.strandedKg * share, rcsKg: entry.rcsKg * share, whole: entry }));
 }
 
-function angleApart(a, b) {
-  const turn = Math.abs(a.angle - b.angle) % (2 * Math.PI);
+function sidesApart(a, b) {
+  const turn = Math.abs(a.side - b.side) % (2 * Math.PI);
   return Math.min(turn, 2 * Math.PI - turn);
 }
 
-const sameSide = (a, b) => !a.x || !b.x || angleApart(a, b) < Math.PI / Math.max(a.whole.copies, b.whole.copies);
+const inMiddle = ({ whole }) => whole.copies === 1;
+const sameSide = (a, b) => inMiddle(a) || inMiddle(b) || sidesApart(a, b) < Math.PI / Math.max(copiesAroundRocket(a.whole), copiesAroundRocket(b.whole));
 
 export function connectedPieces(entries) {
   const left = new Set(entries.flatMap(singles));
@@ -45,16 +46,16 @@ export function connectedPieces(entries) {
 
 function columnsOf(part) {
   const { widthM } = specOf(part);
-  if (part.type !== 'solarPanel') return [{ x: part.x, radiusM: widthM / 2 }];
+  if (part.type !== 'solarPanel') return [{ outwardM: 0, radiusM: widthM / 2 }];
   const radiusM = widthM / PANEL_COLUMNS / 2;
-  return Array.from({ length: PANEL_COLUMNS }, (_, k) => ({ x: part.x - widthM / 2 + (2 * k + 1) * radiusM, radiusM }));
+  return Array.from({ length: PANEL_COLUMNS }, (_, k) => ({ outwardM: (2 * k + 1) * radiusM - widthM / 2, radiusM }));
 }
 
 function cylindersOf(parts, bottomM) {
-  const cylinders = parts.flatMap((part) => columnsOf(part).map(({ x, radiusM }) => {
-    const [cx, cy] = placeOf({ x, angle: part.angle });
+  const cylinders = parts.flatMap((part) => columnsOf(part).map(({ outwardM, radiusM }) => {
+    const [x, y] = placeOf(part);
     const bottomZ = part.y - bottomM - FEET_BELOW_ORIGIN_M;
-    return { x: cx, y: cy, radiusM, bottomZ, topZ: bottomZ + specOf(part).heightM };
+    return { x: x + outwardM * Math.cos(part.facing), y: y + outwardM * Math.sin(part.facing), radiusM, bottomZ, topZ: bottomZ + specOf(part).heightM };
   }));
   const merged = [];
   for (const cylinder of cylinders.sort((a, b) => a.bottomZ - b.bottomZ)) {

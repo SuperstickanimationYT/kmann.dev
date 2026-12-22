@@ -1,5 +1,5 @@
 import { paintPart, partBox } from './part-art.js';
-import { activatedByStaging, assemble, DEFAULT_DESIGN, engineAt, isEngine, PARTS, rectOf, resizable, rounded, settled, specOf, SQUARE_M, STANDARD_GRAVITY, stageSummaries, SYMMETRIES, tankLengthNear, touching } from './rocket-stages.js';
+import { activatedByStaging, assemble, centresRightOfAxis, copiesInRing, DEFAULT_DESIGN, engineAt, isEngine, PARTS, rectAt, rectOf, rectsOf, resizable, rounded, settled, specOf, SQUARE_M, STANDARD_GRAVITY, stageSummaries, SYMMETRIES, tankLengthNear, touching } from './rocket-stages.js';
 
 export const PART_NAMES = {
   capsule: 'Capsule',
@@ -52,6 +52,8 @@ const ZOOM_STEP = 1.4;
 const WHEEL_ZOOM_RATE = 0.0015;
 const GHOST_OPACITY = 0.7;
 const SYMMETRY_ICON = { size: 32, rocketRadius: 6.5, ringRadius: 11.5, copyRadius: 3.2 };
+const AXIS_ICON = { size: 32, ringRadius: 10, boosterRadius: 3, boosterRingRadius: 5.4 };
+const MADE_UP_FIRST_BOOSTER_RING = 6;
 const VIEW_MARGIN_M = 8;
 const DRAG_START_PIXELS = 4;
 const TOUCHING_M = 0.01;
@@ -63,14 +65,20 @@ const DOUBLE_TAP_MS = 400;
 
 const overlapping = (p, q) => Math.min(p.right, q.right) - Math.max(p.left, q.left) > TOUCHING_M && Math.min(p.top, q.top) - Math.max(p.bottom, q.bottom) > TOUCHING_M;
 
-const images = (part) => (part.copies > 1 ? [1, -1] : [1]);
+const copiesDrawn = (part) => centresRightOfAxis(part).flatMap((x, k) => (part.copies > 1 ? [{ x, mirrored: k === 1 }, { x: -x, mirrored: k === 0 }] : [{ x, mirrored: false }]));
+const drawnRects = (part) => copiesDrawn(part).map(({ x }) => rectAt(part, x));
+const aroundRocket = (part) => part.copies > 1 && !part.around;
+const isBooster = (part) => aroundRocket(part) && specOf(part).widthM >= PARTS.tank.widthM;
 const crossing = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
 function problemWith(placed, others) {
   const { widthM } = specOf(placed);
-  if (placed.copies > 1 && 2 * placed.x * Math.sin(Math.PI / placed.copies) < widthM - TOUCHING_M) return `Too close to the middle for ${placed.copies} around.`;
-  const own = rectOf(placed);
-  const hit = others.some((other) => images(other).some((sign) => overlapping(own, rectOf({ ...other, x: other.x * sign }))));
+  const { x, copies, around } = placed;
+  const inRing = copiesInRing(placed);
+  const gapBetween = (radiusM, count) => 2 * radiusM * Math.sin(Math.PI / count);
+  if (copies > 1 && gapBetween(x, inRing) < widthM - TOUCHING_M) return `Too close to the middle for ${inRing} around.`;
+  if (around && gapBetween(around.x, around.copies) < 2 * x + widthM - TOUCHING_M) return 'It would run into the next booster.';
+  const hit = others.some((other) => drawnRects(other).some((rect) => rectsOf(placed).some((own) => overlapping(own, rect))));
   return hit ? 'It would overlap another part.' : null;
 }
 
@@ -79,19 +87,30 @@ function nearest(value, options, reach, stepM) {
   return Math.abs(best - value) <= reach ? best : Math.round(value / stepM) * stepM;
 }
 
-function snapped({ type, lengthM }, copiesWanted, rawX, rawY, others, metresPerPixel) {
+function boosterNear(x, others) {
+  const fromPointer = (part) => Math.abs(part.x - x);
+  const closest = others.filter(isBooster).reduce((best, part) => (best && fromPointer(best) <= fromPointer(part) ? best : part), null);
+  return closest && fromPointer(closest) < x ? { x: closest.x, copies: closest.copies } : null;
+}
+
+function ringAt(x, inRing, around) {
+  if (!around) return { x, copies: x ? inRing : 1 };
+  return x ? { x, copies: inRing * around.copies, around } : { x: around.x, copies: around.copies };
+}
+
+function snapped({ type, lengthM }, { copies, aroundBooster }, rawX, rawY, others, metresPerPixel) {
   const { widthM, heightM } = specOf({ type, lengthM });
+  const around = aroundBooster ? boosterNear(Math.abs(rawX), others) : null;
+  const axisX = around?.x ?? 0;
   const xs = [0];
   const ys = [0];
-  for (const other of others) {
-    const rect = rectOf(other);
-    xs.push(other.x, rect.right + widthM / 2, rect.left - widthM / 2);
+  for (const rect of others.flatMap(rectsOf)) {
+    for (const x of [(rect.left + rect.right) / 2, rect.right + widthM / 2, rect.left - widthM / 2]) xs.push(x - axisX, axisX - x);
     ys.push(rect.top, rect.bottom - heightM, rect.bottom, rect.top - heightM);
   }
   const reach = SNAP_PIXELS * metresPerPixel;
-  const across = nearest(Math.abs(rawX), xs.filter((x) => x >= 0), reach, SNAP_STEP_M.across);
-  const x = across < widthM / 2 ? 0 : rounded(across);
-  const placed = { type, x, y: rounded(nearest(rawY, ys, reach, SNAP_STEP_M.up)), copies: x ? Math.max(2, copiesWanted) : 1, ...(lengthM === undefined ? {} : { lengthM }) };
+  const across = nearest(Math.abs(Math.abs(rawX) - axisX), xs.filter((x) => x >= 0), reach, SNAP_STEP_M.across);
+  const placed = { type, y: rounded(nearest(rawY, ys, reach, SNAP_STEP_M.up)), ...ringAt(across < widthM / 2 ? 0 : rounded(across), Math.max(2, copies), around), ...(lengthM === undefined ? {} : { lengthM }) };
   return { placed, problem: problemWith(placed, others) };
 }
 
@@ -130,6 +149,19 @@ function symmetryIcon(copies) {
   return icon;
 }
 
+function axisIcon(aroundBooster) {
+  const { size, ringRadius, boosterRadius, boosterRingRadius } = AXIS_ICON;
+  const middle = size / 2;
+  const icon = document.createElementNS(SVG, 'svg');
+  icon.setAttribute('viewBox', `0 0 ${size} ${size}`);
+  icon.setAttribute('aria-hidden', 'true');
+  const boosters = [middle - ringRadius, middle + ringRadius];
+  icon.append(circle(middle, middle, boosterRadius, aroundBooster ? 'fh-symmetry-rocket' : 'fh-symmetry-copy'));
+  icon.append(...boosters.map((x) => circle(x, middle, boosterRadius, aroundBooster ? 'fh-symmetry-copy' : 'fh-symmetry-rocket')));
+  icon.append(...(aroundBooster ? boosters.map((x) => circle(x, middle, boosterRingRadius, 'fh-symmetry-ring')) : [circle(middle, middle, boosterRingRadius, 'fh-symmetry-ring')]));
+  return icon;
+}
+
 const formatSquares = (metres) => `${Math.round(metres / SQUARE_M)} ${Math.round(metres / SQUARE_M) === 1 ? 'square' : 'squares'} (${metres.toFixed(1)} m)`;
 const formatKmS = (metresPerSecond) => `${(metresPerSecond / 1000).toFixed(2)} km/s`;
 function engineNote(type) {
@@ -159,6 +191,7 @@ export function createRocketEditor(panel) {
   const groupButton = panel.querySelector('[data-editor-group]');
   const groupMenu = panel.querySelector('[data-editor-groups]');
   const symmetryButton = panel.querySelector('[data-editor-symmetry]');
+  const axisButton = panel.querySelector('[data-editor-axis]');
   const note = panel.querySelector('[data-editor-note]');
   const stagesList = panel.querySelector('[data-editor-stages]');
   const total = panel.querySelector('[data-editor-total]');
@@ -166,7 +199,10 @@ export function createRocketEditor(panel) {
   const removeButton = panel.querySelector('[data-editor-remove]');
   let design = { parts: [] };
   let staging = [];
-  let symmetry = 2;
+  const symmetry = { rocket: SYMMETRIES[0], booster: MADE_UP_FIRST_BOOSTER_RING };
+  let aroundBooster = false;
+  const ringWanted = () => ({ copies: aroundBooster ? symmetry.booster : symmetry.rocket, aroundBooster });
+  const symmetryAfter = (copies) => SYMMETRIES[(SYMMETRIES.indexOf(copies) + 1) % SYMMETRIES.length];
   let selected = [];
   let lastTap = null;
   let drag = null;
@@ -192,7 +228,7 @@ export function createRocketEditor(panel) {
       return;
     }
     if (drag && view) return;
-    const rects = design.parts.flatMap((part) => images(part).map((sign) => rectOf({ ...part, x: part.x * sign })));
+    const rects = design.parts.flatMap(drawnRects);
     const top = Math.max(0, ...rects.map((rect) => rect.top));
     const bottom = Math.min(0, ...rects.map((rect) => rect.bottom));
     const reach = Math.max(0, ...rects.map((rect) => Math.abs(rect.right)));
@@ -206,19 +242,18 @@ export function createRocketEditor(panel) {
   };
 
   function partAt({ x, y }) {
-    const hits = design.parts.filter((part) => images(part).some((sign) => {
-      const rect = rectOf({ ...part, x: part.x * sign });
-      return x >= rect.left && x <= rect.right && y >= rect.bottom && y <= rect.top;
-    }));
+    const hits = design.parts.filter((part) => drawnRects(part).some((rect) => x >= rect.left && x <= rect.right && y >= rect.bottom && y <= rect.top));
     return hits.at(-1) ?? null;
   }
 
+  const grabbedCentreX = (part, { x }) => copiesDrawn(part).reduce((best, copy) => (Math.abs(copy.x - x) < Math.abs(best.x - x) ? copy : best)).x;
+
   function drawPart(context, part, outline) {
     const { widthM, heightM } = specOf(part);
-    for (const sign of images(part)) {
-      const left = view.originX + (part.x * sign - widthM / 2) * view.scale;
+    for (const { x, mirrored } of copiesDrawn(part)) {
+      const left = view.originX + (x - widthM / 2) * view.scale;
       const top = view.originY - (part.y + heightM) * view.scale;
-      paintPart(context, part.type, partBox(left, top, widthM * view.scale, heightM * view.scale, sign < 0), outline ? { outline, outlineWidth: 2 } : undefined);
+      paintPart(context, part.type, partBox(left, top, widthM * view.scale, heightM * view.scale, mirrored), outline ? { outline, outlineWidth: 2 } : undefined);
     }
   }
 
@@ -241,8 +276,7 @@ export function createRocketEditor(panel) {
     draw();
   }
 
-  function onScreen(part, sign) {
-    const rect = rectOf({ ...part, x: part.x * sign });
+  function onScreen(rect) {
     return { left: view.originX + rect.left * view.scale, right: view.originX + rect.right * view.scale, top: view.originY - rect.top * view.scale, bottom: view.originY - rect.bottom * view.scale };
   }
 
@@ -257,11 +291,11 @@ export function createRocketEditor(panel) {
   }
 
   function drawCopyLabels(context, shown) {
-    const taken = shown.flatMap(({ part }) => images(part).map((sign) => onScreen(part, sign)));
+    const taken = shown.flatMap(({ part }) => drawnRects(part).map(onScreen));
     for (const { part, colour } of shown) {
       if (part.copies < 2) continue;
-      const text = `×${part.copies}`;
-      const spots = copyLabelSpots(onScreen(part, 1), context.measureText(text).width);
+      const text = part.around ? `×${copiesInRing(part)} each` : `×${part.copies}`;
+      const spots = copyLabelSpots(onScreen(rectOf(part)), context.measureText(text).width);
       const spot = spots.find((candidate) => !taken.some((box) => crossing(candidate, box))) ?? spots[0];
       taken.push(spot);
       context.fillStyle = colour;
@@ -327,7 +361,7 @@ export function createRocketEditor(panel) {
   }
 
   function handleOf(part) {
-    const box = onScreen(part, 1);
+    const box = onScreen(rectOf(part));
     return { centreX: (box.left + box.right) / 2, centreY: box.top };
   }
 
@@ -355,12 +389,12 @@ export function createRocketEditor(panel) {
   }
 
   function carriedBy(tank) {
-    const below = rectOf(tank);
+    const below = rectsOf(tank);
     return (part) => {
       if (part === tank) return false;
-      const rect = rectOf(part);
-      const inColumn = tank.x === 0 || Math.min(rect.right, below.right) - Math.max(rect.left, below.left) > TOUCHING_M;
-      return rect.bottom >= below.top - TOUCHING_M && inColumn;
+      const rects = rectsOf(part);
+      const inColumn = tank.x === 0 || rects.some((rect) => below.some((column) => Math.min(rect.right, column.right) - Math.max(rect.left, column.left) > TOUCHING_M));
+      return rects[0].bottom >= below[0].top - TOUCHING_M && inColumn;
     };
   }
 
@@ -534,7 +568,7 @@ export function createRocketEditor(panel) {
 
   function movedPart(at) {
     const others = design.parts.filter((part) => part !== drag.from);
-    const place = snapped({ type: drag.type, lengthM: drag.lengthM }, drag.copies, at.x - drag.grabX, at.y - drag.grabY, others, 1 / view.scale);
+    const place = snapped({ type: drag.type, lengthM: drag.lengthM }, drag.ring, at.x - drag.grabX, at.y - drag.grabY, others, 1 / view.scale);
     return { ...place, ghosts: [place.placed] };
   }
 
@@ -547,10 +581,11 @@ export function createRocketEditor(panel) {
     const top = Math.max(...rects.map((rect) => rect.top));
     const ys = [0, -bottom, ...others.map(rectOf).flatMap((rect) => [rect.top - bottom, rect.bottom - top, rect.bottom - bottom, rect.top - top])];
     const dy = rounded(nearest(at.y - grabM.y, ys, reach, SNAP_STEP_M.up));
-    const xs = [0, ...group.flatMap((part) => others.map((other) => rectOf(other).right + specOf(part).widthM / 2 - part.x))];
-    const offMiddle = group.every(({ x }) => x > 0);
+    const sides = group.filter(aroundRocket);
+    const xs = [0, ...sides.flatMap((part) => others.map((other) => rectOf(other).right + specOf(part).widthM / 2 - part.x))];
+    const offMiddle = sides.length > 0 && group.every(({ x }) => x > 0);
     const dx = offMiddle ? rounded(nearest(outward * (at.x - grabM.x), xs, reach, SNAP_STEP_M.across)) : 0;
-    const moved = new Map(group.map((part) => [part, { ...part, x: rounded(part.x + dx), y: rounded(part.y + dy) }]));
+    const moved = new Map(group.map((part) => [part, { ...part, ...(part.around ? { around: { ...part.around, x: rounded(part.around.x + dx) } } : { x: rounded(part.x + dx) }), y: rounded(part.y + dy) }]));
     const problem = [...moved.values()].map((part) => problemWith(part, others)).find(Boolean) ?? null;
     return { moved, problem, ghosts: [...moved.values()] };
   }
@@ -629,7 +664,7 @@ export function createRocketEditor(panel) {
     const label = document.createElement('span');
     label.append(PART_NAMES[type], Object.assign(document.createElement('small'), { textContent: [fuelKg ? `${formatTonnes(kg)} + ${formatTonnes(fuelKg)} fuel` : formatTonnes(kg), isEngine(type) ? engineNote(type) : powerNote(PARTS[type])].filter(Boolean).join(', ') }));
     button.append(paletteIcon(type), label);
-    button.addEventListener('pointerdown', (event) => startDrag(event, { type, copies: symmetry, from: null, grabY: PARTS[type].heightM / 2 }));
+    button.addEventListener('pointerdown', (event) => startDrag(event, { type, ring: ringWanted(), from: null, grabY: PARTS[type].heightM / 2 }));
     button.addEventListener('keydown', (event) => (event.key === 'Enter' || event.key === ' ') && (event.preventDefault(), stackOnTop(type)));
     return button;
   }
@@ -727,12 +762,11 @@ export function createRocketEditor(panel) {
       pan = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, moved: false };
       return;
     }
-    const sign = at.x < 0 && part.copies > 1 ? -1 : 1;
     if (isSelected(part) && selected.length > 1) {
-      startDrag(event, { group: selected, from: part, grabM: at, outward: sign });
+      startDrag(event, { group: selected, from: part, grabM: at, outward: at.x < 0 && part.copies > 1 ? -1 : 1 });
       return;
     }
-    startDrag(event, { type: part.type, lengthM: part.lengthM, copies: part.copies > 1 ? part.copies : symmetry, from: part, grabX: at.x - part.x * sign, grabY: at.y - part.y });
+    startDrag(event, { type: part.type, lengthM: part.lengthM, ring: part.copies > 1 ? { copies: copiesInRing(part), aroundBooster: Boolean(part.around) } : ringWanted(), from: part, grabX: at.x - grabbedCentreX(part, at), grabY: at.y - part.y });
   });
 
   grid.addEventListener('pointermove', (event) => {
@@ -794,27 +828,51 @@ export function createRocketEditor(panel) {
   panel.querySelector('[data-editor-zoom-in]').addEventListener('click', () => zoomAbout(...middleOfGrid(), ZOOM_STEP));
   panel.querySelector('[data-editor-zoom-out]').addEventListener('click', () => zoomAbout(...middleOfGrid(), 1 / ZOOM_STEP));
   panel.querySelector('[data-editor-fit]').addEventListener('click', refit);
-  symmetryButton.addEventListener('click', () => chooseSymmetry(SYMMETRIES[(SYMMETRIES.indexOf(symmetry) + 1) % SYMMETRIES.length]));
+  axisButton.addEventListener('click', switchAxis);
+  symmetryButton.addEventListener('click', () => chooseSymmetry(symmetryAfter(ringWanted().copies)));
 
   function showSymmetry() {
-    symmetryButton.replaceChildren(symmetryIcon(symmetry));
-    symmetryButton.setAttribute('aria-label', `Side parts: ${symmetry} around the rocket. Press for ${SYMMETRIES[(SYMMETRIES.indexOf(symmetry) + 1) % SYMMETRIES.length]}.`);
-    symmetryButton.title = `Side parts: ${symmetry} around the rocket`;
+    const { copies } = ringWanted();
+    symmetryButton.replaceChildren(symmetryIcon(copies));
+    const axis = aroundBooster ? 'each booster' : 'the rocket';
+    symmetryButton.setAttribute('aria-label', `Side parts: ${copies} around ${axis}. Press for ${symmetryAfter(copies)}.`);
+    symmetryButton.title = `Side parts: ${copies} around ${axis}`;
+    axisButton.replaceChildren(axisIcon(aroundBooster));
+    axisButton.setAttribute('aria-pressed', String(aroundBooster));
   }
 
-  function chooseSymmetry(copies) {
-    symmetry = copies;
-    showSymmetry();
-    const sides = selected.filter((part) => part.copies > 1);
-    if (!sides.length) return;
-    const group = [...new Set(sides.flatMap((part) => linkedTo(part, (other) => other.copies > 1)))];
-    const regrouped = new Map(group.map((part) => [part, { ...part, copies }]));
-    const kept = design.parts.filter((part) => !regrouped.has(part));
-    const problem = [...regrouped.values()].map((part) => problemWith(part, kept)).find(Boolean);
+  const onBoosters = (part, copies) => (part.around ? { ...part, copies: copiesInRing(part) * copies, around: { ...part.around, copies } } : { ...part, copies });
+
+  function regroupedBy(copies) {
+    if (aroundBooster) {
+      const rings = selected.filter(({ around }) => around).flatMap((part) => linkedTo(part, ({ around }) => around?.x === part.around.x));
+      return new Map(rings.map((part) => [part, { ...part, copies: copies * part.around.copies }]));
+    }
+    const sides = selected.filter((part) => part.copies > 1).flatMap((part) => linkedTo(part, (other) => other.copies > 1));
+    return new Map(sides.map((part) => [part, onBoosters(part, copies)]));
+  }
+
+  function applyRegrouped(regrouped) {
+    const parts = design.parts.map((part) => regrouped.get(part) ?? part);
+    const problem = [...regrouped.values()].map((part) => problemWith(part, parts.filter((other) => other !== part))).find(Boolean);
     note.textContent = problem ?? '';
     if (problem) return;
     followMoves(regrouped);
-    commit({ parts: design.parts.map((part) => regrouped.get(part) ?? part) }, regrouped);
+    commit({ parts }, regrouped);
+  }
+
+  function switchAxis() {
+    aroundBooster = !aroundBooster;
+    showSymmetry();
+    const boosterNote = design.parts.some(isBooster) ? 'Side parts you add near a booster now go around that booster.' : 'Add a side fuel tank first: parts near it will then go around it.';
+    note.textContent = aroundBooster ? boosterNote : 'Side parts you add now go around the rocket.';
+  }
+
+  function chooseSymmetry(copies) {
+    symmetry[aroundBooster ? 'booster' : 'rocket'] = copies;
+    showSymmetry();
+    const regrouped = regroupedBy(copies);
+    if (regrouped.size) applyRegrouped(regrouped);
   }
 
   function removeSelected() {
@@ -869,7 +927,7 @@ export function createRocketEditor(panel) {
       selected = [];
       framing = null;
       note.textContent = '';
-      chooseSymmetry(symmetry);
+      showSymmetry();
       update();
     },
     launch() {

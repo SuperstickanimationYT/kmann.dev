@@ -99,13 +99,14 @@ export function createFlightHud(root, { fireNextStage, toggleEngines, toggleSas,
     timeWarp.toDay.hidden = !waitsForDay;
   }
 
-  function showStages({ ahead, nowBurn }) {
+  function showStages({ ahead, nowBurn, dropsSpentEngines }) {
     const key = JSON.stringify(ahead);
     if (key !== stagesShown) {
       stagesShown = key;
       stages.list.replaceChildren(...ahead.map(stageCard));
     }
-    setText(stages.now, nowBurn ? `This burn: ${nowBurn}` : 'No burn left before the next stage');
+    const withoutBurn = dropsSpentEngines ? 'Next stage drops empty engines: fire it now' : 'No burn left before the next stage';
+    setText(stages.now, nowBurn ? `This burn: ${nowBurn}` : withoutBurn);
     stages.fire.disabled = !ahead.length;
     stages.fireNow.disabled = !ahead.length;
   }

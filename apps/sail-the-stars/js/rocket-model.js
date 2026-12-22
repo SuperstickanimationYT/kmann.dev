@@ -1,5 +1,5 @@
 import { FINISH } from './model-builder.js';
-import { PARTS, specOf } from './rocket-stages.js';
+import { anglesOf, PARTS, placesOf, specOf } from './rocket-stages.js';
 import { addModel } from './spacecraft-models.js';
 
 export const FEET_BELOW_ORIGIN_M = 2;
@@ -22,12 +22,6 @@ const ANTENNA = { mountShare: 0.22, mountRadiusShare: 0.08, dishDepthShare: 0.38
 const LEG = { strutRadiusM: 0.12, braceRadiusM: 0.07, footRadiusM: 0.4, braceShare: 0.45 };
 const CANOPY = { depthShare: 0.45, linesShare: 1.3, lines: 16, lineRadiusM: 0.04, splayRadians: 0.3 };
 export const CANOPY_STEPS = 4;
-
-const anglesOf = (copies) => Array.from({ length: copies }, (_, k) => (2 * Math.PI * k) / copies);
-
-export const copyAngles = ({ copies, angle = 0 }) => anglesOf(copies).map((turn) => turn + angle);
-
-const centresOf = ({ x, ...part }) => copyAngles(part).map((angle) => [x * Math.cos(angle), x * Math.sin(angle)]);
 
 const engineShape = ({ mount, bell, extension = dark }) => (b, at, { widthM, heightM }) => {
   b.tube(at(heightM * mount.fromShare), at(heightM), widthM * mount.radiusShare, grey);
@@ -108,20 +102,18 @@ const RTG_FIN = { count: 8, thicknessM: 0.02, coreShare: 0.4 };
 
 function solarPanelsAt(b, part, bottomZ) {
   const { widthM, heightM } = PARTS.solarPanel;
-  for (const angle of copyAngles(part)) {
-    const outward = [Math.cos(angle), Math.sin(angle), 0];
-    const centre = [part.x * outward[0], part.x * outward[1], bottomZ + heightM / 2];
-    b.panel(centre, [widthM, heightM], { across: outward, normal: [-Math.sin(angle), Math.cos(angle), 0] });
+  for (const { place, facing } of placesOf(part)) {
+    b.panel([...place, bottomZ + heightM / 2], [widthM, heightM], { across: [Math.cos(facing), Math.sin(facing), 0], normal: [-Math.sin(facing), Math.cos(facing), 0] });
   }
 }
 
 function legsAt(b, part, bottomZ) {
   const { widthM, heightM } = PARTS.legs;
-  for (const angle of copyAngles(part)) {
-    const out = (radius, lift) => [radius * Math.cos(angle), radius * Math.sin(angle), bottomZ + lift];
-    const foot = out(part.x + widthM / 2, LEG.footRadiusM * 0.2);
-    b.tube(out(part.x - widthM / 2, heightM), foot, LEG.strutRadiusM, grey, { sides: 6 });
-    b.tube(out(part.x - widthM / 2, heightM * LEG.braceShare), out(part.x + widthM * 0.2, LEG.footRadiusM), LEG.braceRadiusM, grey, { sides: 6 });
+  for (const { place: [x, y], facing } of placesOf(part)) {
+    const out = (outwardM, lift) => [x + outwardM * Math.cos(facing), y + outwardM * Math.sin(facing), bottomZ + lift];
+    const foot = out(widthM / 2, LEG.footRadiusM * 0.2);
+    b.tube(out(-widthM / 2, heightM), foot, LEG.strutRadiusM, grey, { sides: 6 });
+    b.tube(out(-widthM / 2, heightM * LEG.braceShare), out(widthM * 0.2, LEG.footRadiusM), LEG.braceRadiusM, grey, { sides: 6 });
     b.disc(foot, [0, 0, 1], LEG.footRadiusM, steel);
   }
 }
@@ -129,12 +121,12 @@ function legsAt(b, part, bottomZ) {
 const zOf = (y, bottomM) => y - bottomM - FEET_BELOW_ORIGIN_M;
 
 export function modelOfParts(parts, bottomM) {
-  const name = `rocket ${bottomM} ${JSON.stringify(parts.map(({ type, x, y, copies, lengthM, angle }) => [type, x, y, copies, lengthM, angle]))}`;
+  const name = `rocket ${bottomM} ${JSON.stringify(parts.map(({ type, x, y, copies, around, lengthM, angle, facing }) => [type, x, y, copies, around, lengthM, angle, facing]))}`;
   addModel(name, (b) => {
     for (const part of parts) {
       if (part.type === 'legs') legsAt(b, part, zOf(part.y, bottomM));
       else if (part.type === 'solarPanel') solarPanelsAt(b, part, zOf(part.y, bottomM));
-      else for (const [cx, cy] of centresOf(part)) SHAPES[part.type](b, (lift) => [cx, cy, zOf(part.y, bottomM) + lift], specOf(part));
+      else for (const { place: [cx, cy] } of placesOf(part)) SHAPES[part.type](b, (lift) => [cx, cy, zOf(part.y, bottomM) + lift], specOf(part));
     }
   });
   return name;
@@ -144,7 +136,7 @@ export function nozzlesOf(engines, bottomM) {
   return engines.flatMap((engine) => {
     const { widthM, vacuumThrustN } = specOf(engine);
     const plumeScale = Math.sqrt(vacuumThrustN / PARTS.engine.vacuumThrustN);
-    return centresOf(engine).map(([x, y]) => [x, y, zOf(engine.y, bottomM), widthM * ENGINE_EXIT_SHARE * GAS_WITHIN_NOZZLE_SHARE, plumeScale]);
+    return placesOf(engine).map(({ place: [x, y] }) => [x, y, zOf(engine.y, bottomM), widthM * ENGINE_EXIT_SHARE * GAS_WITHIN_NOZZLE_SHARE, plumeScale]);
   });
 }
 

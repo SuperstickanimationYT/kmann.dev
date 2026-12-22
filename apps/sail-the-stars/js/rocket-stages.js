@@ -92,21 +92,48 @@ export const DEFAULT_DESIGN = {
   parts: [...stack([...firstStage, ...secondStage]), { type: 'engine', x: SQUARE_M, y: 0, copies: 6 }],
 };
 
-export const rectOf = (entry) => {
+export const anglesOf = (copies) => Array.from({ length: copies }, (_, k) => (2 * Math.PI * k) / copies);
+const polar = (radius, angle) => [radius * Math.cos(angle), radius * Math.sin(angle)];
+
+export const copiesAroundRocket = ({ copies, around }) => around?.copies ?? copies;
+export const copiesInRing = ({ copies, around }) => copies / (around?.copies ?? 1);
+
+export function placesOf({ x, copies, around, angle = 0, facing = angle }) {
+  if (!around) return anglesOf(copies).map((turn) => ({ place: polar(x, turn + angle), facing: turn + facing, side: turn + angle }));
+  return anglesOf(around.copies).flatMap((side) => {
+    const [centreX, centreY] = polar(around.x, side);
+    return anglesOf(copies / around.copies).map((turn) => {
+      const [outX, outY] = polar(x, side + turn);
+      return { place: [centreX + outX, centreY + outY], facing: side + turn, side };
+    });
+  });
+}
+
+export const meanSquareFromAxisM2 = ({ x, around }) => (around?.x ?? 0) ** 2 + x ** 2;
+
+export const centresRightOfAxis = ({ x, around }) => (around ? [around.x + x, around.x - x] : [x]);
+
+export const rectAt = (entry, centreX) => {
   const { widthM, heightM } = specOf(entry);
-  return { left: entry.x - widthM / 2, right: entry.x + widthM / 2, bottom: entry.y, top: entry.y + heightM };
+  return { left: centreX - widthM / 2, right: centreX + widthM / 2, bottom: entry.y, top: entry.y + heightM };
 };
+
+export const rectsOf = (entry) => centresRightOfAxis(entry).map((centreX) => rectAt(entry, centreX));
+export const rectOf = (entry) => rectsOf(entry)[0];
 
 const overlap = (a0, a1, b0, b1) => Math.min(a1, b1) - Math.max(a0, b0) > TOUCHING_M;
 
-export function touching(a, b) {
-  const [p, q] = [rectOf(a), rectOf(b)];
+const anyPair = (a, b, passes) => rectsOf(a).some((p) => rectsOf(b).some((q) => passes(p, q)));
+
+function rectsTouch(p, q) {
   const stacked = (Math.abs(p.top - q.bottom) < TOUCHING_M || Math.abs(q.top - p.bottom) < TOUCHING_M) && overlap(p.left, p.right, q.left, q.right);
   const beside = (Math.abs(p.right - q.left) < TOUCHING_M || Math.abs(q.right - p.left) < TOUCHING_M) && overlap(p.bottom, p.top, q.bottom, q.top);
   return stacked || beside;
 }
 
-const rests = (upper, lower) => Math.abs(rectOf(upper).bottom - rectOf(lower).top) < TOUCHING_M && overlap(rectOf(upper).left, rectOf(upper).right, rectOf(lower).left, rectOf(lower).right);
+export const touching = (a, b) => anyPair(a, b, rectsTouch);
+
+const rests = (upper, lower) => anyPair(upper, lower, (p, q) => Math.abs(p.bottom - q.top) < TOUCHING_M && overlap(p.left, p.right, q.left, q.right));
 
 export const activatedByStaging = (type) => Boolean(PARTS[type].separates) || type === 'parachute';
 
@@ -117,12 +144,25 @@ function stagesFrom(stages, parts) {
   return stages.every((group) => Array.isArray(group) && group.length && group.every(fits)) ? stages.map((group) => [...group]) : null;
 }
 
+function wellPlaced({ x, y, copies, around }) {
+  if (!Number.isFinite(x) || x < 0 || !Number.isFinite(y)) return false;
+  if (!around) return copies === 1 || SYMMETRIES.includes(copies);
+  return Number.isFinite(around.x) && around.x > 0 && x > 0 && SYMMETRIES.includes(around.copies) && SYMMETRIES.includes(copies / around.copies);
+}
+
 export function designFrom(value) {
   const parts = value?.parts;
   if (!Array.isArray(parts) || !parts.length) return null;
-  const valid = parts.every(({ type, x, y, copies }) => Object.hasOwn(PARTS, type) && Number.isFinite(x) && x >= 0 && Number.isFinite(y) && (copies === 1 || SYMMETRIES.includes(copies)));
+  const valid = parts.every((part) => Object.hasOwn(PARTS, part.type) && wellPlaced(part));
   if (!valid) return null;
-  const kept = parts.map(({ type, x, y, copies, lengthM }) => (resizable(type) && Number.isFinite(lengthM) ? { type, x, y, copies, lengthM: tankLengthNear(lengthM) } : { type, x, y, copies }));
+  const kept = parts.map(({ type, x, y, copies, around, lengthM }) => ({
+    type,
+    x,
+    y,
+    copies,
+    ...(around ? { around: { x: around.x, copies: around.copies } } : {}),
+    ...(resizable(type) && Number.isFinite(lengthM) ? { lengthM: tankLengthNear(lengthM) } : {}),
+  }));
   const stages = stagesFrom(value.stages, kept);
   return stages ? { parts: kept, stages } : { parts: kept };
 }
@@ -306,6 +346,14 @@ export function fireStage(vehicle) {
   return { fired: false, opensParachute: false, dropped: [] };
 }
 
+const ranDry = (members) => members.some(({ type }) => isEngine(type)) && members.some((entry) => fullFuelKg(entry) > 0) && members.every(({ fuelKg }) => !fuelKg);
+
+export function nextStageDropsSpentEngines(vehicle) {
+  const dropped = new Set(fireStage({ ...vehicle, attached: new Set(vehicle.attached) }).dropped);
+  const droppedAmong = (found) => found.some((members) => members.some((entry) => dropped.has(entry)));
+  return droppedAmong(sections(vehicle).filter(ranDry)) && !droppedAmong(firingSections(vehicle).map(({ members }) => members));
+}
+
 export function stageSummaries(vehicle) {
   const copy = { ...vehicle, entries: vehicle.entries.map((entry) => ({ ...entry })), attached: new Set(vehicle.attached) };
   const stages = [];
@@ -313,7 +361,7 @@ export function stageSummaries(vehicle) {
   begin(null);
   for (let guard = 0; guard < 100; guard++) {
     const firing = firingSections(copy);
-    if (!firing.length) {
+    if (!firing.length || nextStageDropsSpentEngines(copy)) {
       const group = copy.nextStage;
       const { fired, dropped } = fireStage(copy);
       if (!fired) break;
@@ -340,14 +388,15 @@ export function shapeOf(vehicle) {
   const sideColumns = new Map();
   for (const { entry, left, right } of rects) {
     if (entry.copies < 2 || left < coreRadiusM - TOUCHING_M) continue;
-    const key = `${entry.x} ${entry.copies}`;
+    const key = `${entry.around?.x ?? entry.x} ${copiesAroundRocket(entry)}`;
     sideColumns.set(key, Math.max(sideColumns.get(key) ?? 0, entry.copies * Math.PI * ((right - left) / 2) ** 2));
   }
   const endAreaM2 = Math.PI * coreRadiusM ** 2 + [...sideColumns.values()].reduce((sum, area) => sum + area, 0);
   return { kg: massKg(vehicle), endAreaM2, sideAreaM2: lengthM * 2 * outerM, lengthM, coreRadiusM, sideCentreM: sideCentreOf(rects), canopyAtM: canopyAttachOf(rects), shieldedEnds: shieldedEnds(rects), shieldCurveCentresM: shieldCurveCentresM(rects) };
 }
 
-const sideAreaOf = ({ entry, top, bottom, left, right }) => (top - bottom) * (right - left) * Math.min(entry.copies, SIDE_COPIES_SEEN);
+const copiesSeen = (entry) => Math.min(copiesInRing(entry), SIDE_COPIES_SEEN) * Math.min(entry.around?.copies ?? 1, SIDE_COPIES_SEEN);
+const sideAreaOf = ({ entry, top, bottom, left, right }) => (top - bottom) * (right - left) * copiesSeen(entry);
 
 const sideCentreOf = (rects) => rects.reduce((sum, rect) => sum + (sideAreaOf(rect) * (rect.top + rect.bottom)) / 2, 0) / rects.reduce((sum, rect) => sum + sideAreaOf(rect), 0);
 
