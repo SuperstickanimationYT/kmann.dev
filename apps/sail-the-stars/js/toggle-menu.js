@@ -10,6 +10,19 @@ function toggleButton({ key, name, icon, about }, shown, toggle) {
   return button;
 }
 
+export function openPanelWith(openButton, panel) {
+  function setOpen(open) {
+    panel.hidden = !open;
+    openButton.setAttribute('aria-expanded', String(open));
+  }
+  openButton.addEventListener('click', () => setOpen(panel.hidden));
+  panel.querySelector('[data-panel-close]').addEventListener('click', () => {
+    setOpen(false);
+    openButton.focus();
+  });
+  return setOpen;
+}
+
 export function createToggleMenu({ openButton, panel, grid, items, shown, changed }) {
   const buttons = new Map();
   function toggle(key) {
@@ -19,10 +32,6 @@ export function createToggleMenu({ openButton, panel, grid, items, shown, change
   }
   for (const item of items) buttons.set(item.key, toggleButton(item, shown, toggle));
   grid.replaceChildren(...buttons.values());
-  function setOpen(open) {
-    panel.hidden = !open;
-    openButton.setAttribute('aria-expanded', String(open));
-  }
-  openButton.addEventListener('click', () => setOpen(panel.hidden));
+  const setOpen = openPanelWith(openButton, panel);
   return { close: () => setOpen(false), toggle, buttonFor: (key) => buttons.get(key) };
 }

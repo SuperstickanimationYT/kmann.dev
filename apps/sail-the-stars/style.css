@@ -95,6 +95,22 @@
   color: var(--text-strong);
 }
 
+.fh-dock .fh-panel-close {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 18px;
+}
+
+.fh-dock .fh-panel-close:hover {
+  background: #133659;
+}
+
 .fh-toggle-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -222,7 +238,8 @@
   background: linear-gradient(103deg, var(--accent) 0%, var(--accent-deep) 100%);
 }
 
-.fh-dock [aria-pressed="true"] {
+.fh-dock [aria-pressed="true"],
+.fh-dock-buttons [aria-controls][aria-expanded="true"] {
   border-color: var(--link);
   background: #164a7a;
 }
@@ -1678,6 +1695,14 @@ body.fh-building .studio-stage {
   .fh-pick-close {
     top: 0;
     right: 0;
+  }
+
+  .fh-dock .fh-panel-close {
+    top: 0;
+    right: 0;
+    width: 44px;
+    height: 44px;
+    padding: 0;
   }
 
   .fh-pick {
