@@ -1,4 +1,4 @@
-import { attachedEntries, DRACO, PARTS, specOf, STANDARD_GRAVITY } from './rocket-stages.js';
+import { attachedEntries, DRACO, meanSquareFromAxisM2, PARTS, specOf, STANDARD_GRAVITY } from './rocket-stages.js';
 
 const MADE_UP_GIMBAL_RADIANS = (5 * Math.PI) / 180;
 const MADE_UP_DRACOS_FIRING = { pitchOrYaw: 2, roll: 4 };
@@ -22,8 +22,8 @@ export function inertiaOf(vehicle) {
     const partKg = entryKg(entry);
     const { heightM } = specOf(entry);
     const lever = middleM(entry) - centreM;
-    acrossKgM2 += partKg * ((3 * radiusM(entry) ** 2 + heightM ** 2) / 12 + lever ** 2 + entry.x ** 2 / 2);
-    aroundKgM2 += partKg * (radiusM(entry) ** 2 / 2 + entry.x ** 2);
+    acrossKgM2 += partKg * ((3 * radiusM(entry) ** 2 + heightM ** 2) / 12 + lever ** 2 + meanSquareFromAxisM2(entry) / 2);
+    aroundKgM2 += partKg * (radiusM(entry) ** 2 / 2 + meanSquareFromAxisM2(entry));
   }
   return { centreM, momentsKgM2: [acrossKgM2, acrossKgM2, aroundKgM2] };
 }
@@ -35,7 +35,7 @@ function gimbalTorques(engines, thrustPerEngineN, centreM) {
     const lever = Math.abs(centreM - (engine.y + PARTS.engine.heightM));
     torques[0] += sidewaysN * lever;
     torques[1] += sidewaysN * lever;
-    torques[ROLL] += sidewaysN * engine.x;
+    torques[ROLL] += sidewaysN * Math.sqrt(meanSquareFromAxisM2(engine));
   }
   return torques;
 }
@@ -45,7 +45,7 @@ const farEndM = (entry, centreM) => Math.max(Math.abs(entry.y - centreM), Math.a
 function dracoTorques(vehicle, centreM) {
   const capsules = attachedEntries(vehicle).filter((entry) => entry.rcsKg > 0);
   const acrossNm = capsules.reduce((sum, capsule) => sum + farEndM(capsule, centreM) * capsule.copies, 0) * MADE_UP_DRACOS_FIRING.pitchOrYaw * DRACO.thrustN;
-  const aroundNm = capsules.reduce((sum, capsule) => sum + (radiusM(capsule) + capsule.x) * capsule.copies, 0) * MADE_UP_DRACOS_FIRING.roll * DRACO.thrustN;
+  const aroundNm = capsules.reduce((sum, capsule) => sum + (radiusM(capsule) + Math.sqrt(meanSquareFromAxisM2(capsule))) * capsule.copies, 0) * MADE_UP_DRACOS_FIRING.roll * DRACO.thrustN;
   const copies = capsules.reduce((sum, capsule) => sum + capsule.copies, 0);
   const thrustN = (count) => copies * count * DRACO.thrustN;
   return { torquesNm: [acrossNm, acrossNm, aroundNm], thrustsN: [thrustN(MADE_UP_DRACOS_FIRING.pitchOrYaw), thrustN(MADE_UP_DRACOS_FIRING.pitchOrYaw), thrustN(MADE_UP_DRACOS_FIRING.roll)] };

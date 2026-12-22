@@ -1,4 +1,4 @@
-import { attachedEntries, PARTS } from './rocket-stages.js';
+import { attachedEntries, PARTS, placesOf } from './rocket-stages.js';
 import { KM_PER_AU } from './solar-system.js';
 import { dot } from './vectors.js';
 
@@ -16,12 +16,11 @@ export const carriesPower = (vehicle) => attachedEntries(vehicle).some(({ type }
 export const freshPower = (vehicle, ms) => ({ storedWh: batteryWattHours(vehicle), fueledMs: ms, generatedW: 0, drawnW: drawWatts(vehicle) });
 
 const tangentAt = (angle) => [-Math.sin(angle), Math.cos(angle), 0];
-const anglesOf = (copies) => Array.from({ length: copies }, (_, k) => (2 * Math.PI * k) / copies);
 
 function panelWatts(vehicle, { sunInModel, sunlitShare, sunDistanceKm }) {
   const { widthM, heightM, wattsPerM2AtEarth } = PARTS.solarPanel;
   const perPanelW = widthM * heightM * wattsPerM2AtEarth * (KM_PER_AU / sunDistanceKm) ** 2 * sunlitShare;
-  return partsOfType(vehicle, 'solarPanel').reduce((sum, { copies }) => sum + anglesOf(copies).reduce((facing, angle) => facing + Math.max(0, dot(tangentAt(angle), sunInModel)), 0) * perPanelW, 0);
+  return partsOfType(vehicle, 'solarPanel').reduce((sum, panel) => sum + placesOf(panel).reduce((lit, { facing }) => lit + Math.max(0, dot(tangentAt(facing), sunInModel)), 0) * perPanelW, 0);
 }
 
 const rtgWatts = (vehicle, ms, fueledMs) => summed(vehicle, 'rtg', ({ wattsAtFueling }) => wattsAtFueling) * 0.5 ** (Math.max(0, ms - fueledMs) / MS_PER_YEAR / PLUTONIUM_238_HALF_LIFE_YEARS);
