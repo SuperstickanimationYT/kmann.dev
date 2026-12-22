@@ -2151,6 +2151,38 @@ body.fh-flying .fh-hud {
   display: none;
 }
 
+.fh-flight .fh-build {
+  bottom: 16px;
+  left: 228px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px 10px 14px;
+  border-color: #ffe39a;
+  background: #f2c14e;
+  font-size: 16px;
+  color: #1d1400;
+}
+
+.fh-flight .fh-build:hover {
+  background: #ffd873;
+}
+
+@media (max-width: 720px) {
+  .fh-flight .fh-build {
+    bottom: 270px;
+  }
+}
+
+@media (pointer: coarse) {
+  .fh-flight .fh-build {
+    bottom: 7px;
+    left: 50%;
+    min-height: 44px;
+    transform: translateX(-50%);
+  }
+}
+
 .fh-throttle-slider {
   padding: 0 10px;
   cursor: ns-resize;
@@ -2648,8 +2680,8 @@ body.fh-flying .fh-hud {
     left: var(--edge-left);
   }
 
-  .fh-flight .fh-stage-now,
-  body.fh-rocket .fh-dock:not(.fh-tray-open) .fh-dock-buttons > :is([data-rocket-view], [data-build]):not([hidden]) {
+  .fh-flight :is(.fh-stage-now, .fh-build),
+  body.fh-rocket .fh-dock:not(.fh-tray-open) .fh-dock-buttons > [data-rocket-view]:not([hidden]) {
     position: fixed;
     left: var(--edge-left);
     display: grid;
@@ -2672,16 +2704,20 @@ body.fh-flying .fh-hud {
     bottom: calc(var(--edge-bottom) + 2 * (var(--corner-button) + 8px));
   }
 
-  body.fh-rocket .fh-dock:not(.fh-tray-open) .fh-dock-buttons > [data-build]:not([hidden]) {
+  .fh-flight .fh-build {
     bottom: calc(var(--edge-bottom) + 3 * (var(--corner-button) + 8px));
+    align-content: center;
+    gap: 0;
+    font-weight: 700;
+    transform: none;
   }
 
-  body.fh-rocket :is(.fh-dock-buttons > :is([data-rocket-view], [data-build]), .fh-stage-now) .fh-icon {
+  body.fh-rocket :is(.fh-dock-buttons > [data-rocket-view], .fh-stage-now) .fh-icon {
     width: 26px;
     height: 26px;
   }
 
-  body.fh-rocket :is(.fh-dock-buttons > :is([data-rocket-view], [data-build]), .fh-stage-now) .fh-name {
+  body.fh-rocket :is(.fh-dock-buttons > [data-rocket-view], .fh-stage-now) .fh-name {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -2689,7 +2725,7 @@ body.fh-flying .fh-hud {
     clip-path: inset(50%);
   }
 
-  body.fh-rocket .fh-tray-open .fh-dock-buttons > :is([data-rocket-view], [data-build]) {
+  body.fh-rocket .fh-tray-open .fh-dock-buttons > [data-rocket-view] {
     display: none;
   }
 }

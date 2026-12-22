@@ -32,7 +32,7 @@
   <symbol id="icon-follow" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 6 .4l3-3a4.2 4.2 0 0 0-6-6l-1.6 1.6M14 10a4 4 0 0 0-6-.4l-3 3a4.2 4.2 0 0 0 6 6l1.6-1.6"/></symbol>
   <symbol id="icon-rotate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M20.5 9.5A9 9 0 0 0 4 8M3.5 14.5A9 9 0 0 0 20 16M4 3.5V8h4.5M20 20.5V16h-4.5"/></symbol>
   <symbol id="icon-burn" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"/><path d="M12 12l5.5-5.5M14 6.5h3.5V10"/></symbol>
-  <symbol id="icon-build" viewBox="0 0 24 24"><path d="M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18"/></symbol>
+  <symbol id="icon-build" viewBox="0 0 24 24"><path d="M12 9 3 18l3 3 9-9M9 6c2-3 6-4 9-2l-1 3 5 5-3 3z"/></symbol>
   <symbol id="icon-stage" viewBox="0 0 24 24"><path d="M12 2.5l3 3.5v5H9V6zM9 14h6v7.5H9zM5.5 12.5h2M16.5 12.5h2"/></symbol>
   <symbol id="icon-recent" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M3.5 3.5v4h4M12 8v4.2l2.8 1.8"/></symbol>
   <symbol id="icon-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
@@ -92,6 +92,7 @@
         <button type="button" class="fh-flight-stages-fire" data-stages-fire aria-keyshortcuts="Enter"><svg class="fh-icon" aria-hidden="true"><use href="#icon-stage"/></svg>Fire next stage</button>
       </div>
     </aside>
+    <button type="button" class="fh-build" data-build aria-keyshortcuts="G" title="Design your own rocket on a blueprint grid (G)"><svg class="fh-icon" aria-hidden="true"><use href="#icon-build"/></svg><span>Build</span></button>
     <button type="button" class="fh-stage-now" data-stage-now aria-keyshortcuts="Enter" title="Fire the next stage (Enter)"><svg class="fh-icon" aria-hidden="true"><use href="#icon-stage"/></svg><span class="fh-name">Stage</span></button>
     <div class="fh-cockpit">
       <div class="fh-readouts">
@@ -187,7 +188,6 @@
       <button type="button" data-atlas-open data-interstellar data-ship-tool aria-description="Map of the Milky Way" aria-keyshortcuts="M"><svg class="fh-icon" aria-hidden="true"><use href="#icon-atlas"/></svg><span class="fh-name">Atlas</span></button>
       <button type="button" data-lineup aria-pressed="false" aria-description="Line up this system's planets side by side, to scale" aria-keyshortcuts="U" hidden><svg class="fh-icon" aria-hidden="true"><use href="#icon-lineup"/></svg><span class="fh-name">Line up</span></button>
       <button type="button" data-rocket-view aria-pressed="false" aria-description="Switch between a chase camera behind the rocket and a view of its whole orbit" aria-keyshortcuts="V" hidden><svg class="fh-icon" aria-hidden="true"><use href="#icon-outside"/></svg><span class="fh-name">View</span></button>
-      <button type="button" data-build aria-description="Design your own rocket on a blueprint grid" aria-keyshortcuts="G" hidden><svg class="fh-icon" aria-hidden="true"><use href="#icon-build"/></svg><span class="fh-name">Build</span></button>
       <button type="button" data-burn-open aria-pressed="false" aria-description="Plan a burn on the rocket's path and see how close it comes to the selected body" aria-keyshortcuts="B" hidden><svg class="fh-icon" aria-hidden="true"><use href="#icon-burn"/></svg><span class="fh-name">Burn</span></button>
       <button type="button" data-telescope aria-description="Turn the rocket to the selected target and take a picture with its telescope" aria-keyshortcuts="K" hidden><svg class="fh-icon" aria-hidden="true"><use href="#icon-photo"/></svg><span class="fh-name">Telescope</span></button>
       <button type="button" data-follow aria-pressed="true" aria-description="Move along with it" hidden><svg class="fh-icon" aria-hidden="true"><use href="#icon-follow"/></svg><span class="fh-name">Follow</span></button>
