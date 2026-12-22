@@ -3,14 +3,15 @@ import { FARTHEST_SEEN_METRES, NEAREST_SEEN_METRES } from './shaders.js';
 
 const PLUME_METRES = 18;
 const JET_METRES = 4;
-export const EXHAUST_REACH_METRES = PLUME_METRES * 1.2;
+const REACH_WITH_SPREAD = 1.2;
 
 const PARTICLES_PER_NOZZLE = 200;
 const PLUME_PARTICLES = { fewest: 1400, most: 12000 };
 const JET_PARTICLES_PER_POD = 90;
 const PODS = 4;
 const NOZZLE_LOCATION = 0;
-const NOZZLE_FLOATS = 4;
+const PLUME_SCALE_LOCATION = 1;
+const NOZZLE_FLOATS = { place: 4, plumeScale: 1 };
 const POD_FIRST_ANGLE = Math.PI / 4;
 const CROSSINGS_PER_SECOND = { plume: 7, jet: 9 };
 const SPREAD_RADIANS = { plume: 0.34, jet: 0.25 };
@@ -19,6 +20,7 @@ const SECONDS_WRAP = 1000;
 const EXHAUST_VERTEX = `#version 300 es
 precision highp float;
 layout(location = ${NOZZLE_LOCATION}) in vec4 aNozzle;
+layout(location = ${PLUME_SCALE_LOCATION}) in float aPlumeScale;
 uniform mat3 uToCamera;
 uniform vec3 uOffset;
 uniform vec2 uTanHalf;
@@ -80,7 +82,7 @@ void main() {
     axis = vec3(0.0, 0.0, -1.0);
     float ring = 2.0 * PI * hash(seed + cycle * 4.3);
     axisStart = aNozzle.xyz + vec3(cos(ring), sin(ring), 0.0) * aNozzle.w * sqrt(hash(seed + cycle * 5.9));
-    reach = ${PLUME_METRES.toFixed(1)} * sqrt(uPlume);
+    reach = ${PLUME_METRES.toFixed(1)} * sqrt(uPlume) * aPlumeScale;
     spread = ${SPREAD_RADIANS.plume.toFixed(2)};
   } else {
     float podAngle = ${POD_FIRST_ANGLE.toFixed(4)} + float(pod) * PI * 0.5;
@@ -100,7 +102,7 @@ void main() {
   vColour = plume
     ? mix(vec3(1.0, 0.92, 0.7), vec3(1.0, 0.42, 0.12), smoothstep(0.0, 0.45, age)) * fade * 0.32
     : vec3(0.75, 0.82, 0.9) * fade * 0.3;
-  float sizeMetres = plume ? 0.3 + 1.6 * age : 0.2 + 0.8 * age;
+  float sizeMetres = plume ? (0.3 + 1.6 * age) * aPlumeScale : 0.2 + 0.8 * age;
   float depth = (uPlanes.y * (seen.z - uPlanes.x)) / (uPlanes.y - uPlanes.x);
   gl_Position = lit && seen.z > 0.0 ? vec4(seen.xy / uTanHalf, 2.0 * depth - seen.z, seen.z) : vec4(2.0, 2.0, 2.0, 1.0);
   gl_PointSize = clamp(sizeMetres / max(seen.z, 0.01) / uPixelAngle, 1.5, 96.0);
@@ -140,6 +142,7 @@ export function exhaustOf({ pushInModel, groundUpInModel, groundMetres, nozzles,
     ground: groundUpInModel ? [...groundUpInModel, groundMetres] : [0, 0, 1, 1e6],
     nozzles: new Float32Array(nozzles.flat()),
     nozzleCount: nozzles.length,
+    reachMetres: PLUME_METRES * REACH_WITH_SPREAD * Math.max(1, ...nozzles.map(([, , , , plumeScale]) => plumeScale)),
     pods,
     seconds: (performance.now() / 1000) % SECONDS_WRAP,
   };
@@ -155,9 +158,13 @@ function createNozzleBuffer(gl) {
   const buffer = gl.createBuffer();
   gl.bindVertexArray(vao);
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-  gl.enableVertexAttribArray(NOZZLE_LOCATION);
-  gl.vertexAttribPointer(NOZZLE_LOCATION, NOZZLE_FLOATS, gl.FLOAT, false, 0, 0);
-  gl.vertexAttribDivisor(NOZZLE_LOCATION, 1);
+  const { place, plumeScale } = NOZZLE_FLOATS;
+  const bytes = Float32Array.BYTES_PER_ELEMENT;
+  for (const [location, floats, after] of [[NOZZLE_LOCATION, place, 0], [PLUME_SCALE_LOCATION, plumeScale, place]]) {
+    gl.enableVertexAttribArray(location);
+    gl.vertexAttribPointer(location, floats, gl.FLOAT, false, (place + plumeScale) * bytes, after * bytes);
+    gl.vertexAttribDivisor(location, 1);
+  }
   gl.bindVertexArray(null);
   return { vao, buffer };
 }
