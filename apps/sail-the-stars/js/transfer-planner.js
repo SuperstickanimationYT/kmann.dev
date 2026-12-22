@@ -437,6 +437,7 @@ function finished(search, transfer, options) {
     ms: transfer.departMs,
     dvKmS: [axes.prograde, axes.normal, axes.radial].map((axis) => dot(kick, axis)),
     holder: leg.holder,
+    spotKm: node.positionKm,
     heightKm: lengthOf(node.positionKm) - options.wells.get(leg.holder).body.radiusKm,
     stop,
     arriveMs: arrival.ms,

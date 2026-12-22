@@ -35,6 +35,7 @@ let step = REAL_TIME_STEP;
 let stepBeforePause = REAL_TIME_STEP;
 let borrowed = null;
 let stopAtMs = null;
+let stopNews = '';
 
 const rate = () => LADDER[step][0];
 const runMs = () => anchorSimMs + (Date.now() - anchorRealMs) * rate();
@@ -62,17 +63,20 @@ export function hitTimeLimit() {
   return true;
 }
 
-export function runUntil(simMs, mostRealSeconds) {
+export function runUntil(simMs, mostRealSeconds, news) {
   const wantedRate = (simMs - ownMs()) / 1000 / mostRealSeconds;
   const slowestInTime = LADDER.findIndex(([value]) => value >= Math.max(1, wantedRate));
   setStep(slowestInTime < 0 ? FASTEST_FORWARD_STEP : Math.min(FASTEST_FORWARD_STEP, slowestInTime));
   stopAtMs = simMs;
+  stopNews = news;
 }
 
-export function reachedStop() {
-  if (stopAtMs === null || runMs() < stopAtMs) return false;
+export const runningToStop = () => stopAtMs !== null;
+
+export function newsOfReachedStop() {
+  if (stopAtMs === null || runMs() < stopAtMs) return null;
   playFrom(stopAtMs);
-  return true;
+  return stopNews;
 }
 
 export function capRate(fastest) {
@@ -96,6 +100,7 @@ export const slowerForward = () => setForwardStep(forwardStep() - 1);
 export const fasterForward = () => setForwardStep(forwardStep() + 1);
 export const keepForward = () => setForwardStep(rate() < 0 ? REAL_TIME_STEP - PAUSED_STEP : forwardStep());
 export const describeForwardStep = (steps) => describeStep(PAUSED_STEP + steps);
+export const runsAt = (value) => rate() === value;
 export const paused = () => rate() === 0;
 export const realTime = () => rate() === 1;
 
