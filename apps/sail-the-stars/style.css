@@ -1052,6 +1052,11 @@ body.fh-building .studio-stage {
   background: rgba(12, 37, 64, 0.85);
 }
 
+.fh-editor-history {
+  right: 8px;
+  left: auto;
+}
+
 .fh-editor-tools .fh-editor-symmetry {
   width: 44px;
   height: 44px;
