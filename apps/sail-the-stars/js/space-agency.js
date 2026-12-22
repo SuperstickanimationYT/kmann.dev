@@ -23,13 +23,15 @@ import { SYSTEM_REACH_PC } from './planetary-systems.js';
 import { drawRocketPath, rocketPathColour } from './orbits.js';
 import { centreOffsetKm, collide } from './rigid-bodies.js';
 import { rigidRocket } from './rocket-pieces.js';
+import { rocketInSquares } from './rocket-in-squares.js';
 import { nextDayMs } from './next-day.js';
 import { capRate, capRateWithin, runUntil, simNow } from './sim-clock.js';
 import { EYE_HEIGHT_METRES } from './terrain.js';
 import { touchScreen } from './touch-controls.js';
 import { add, cross, dot, normalize, orthonormal, rotateBasis, scale, subtract } from './vectors.js';
 
-const ROCKET_DESIGN_STORAGE_KEY = 'sail-the-stars-rocket-design';
+const ROCKET_DESIGN_STORAGE_KEY = 'sail-the-stars-rocket-in-squares';
+const DESIGN_BEFORE_SQUARES_STORAGE_KEY = 'sail-the-stars-rocket-design';
 const GROUND_SPIN_SAMPLE_MS = 1000;
 const RUN_TO_DAY_REAL_SECONDS = 8;
 const LOW_START_SHARE_OF_RADIUS = 1.1;
@@ -118,7 +120,8 @@ export function createSpaceAgency(host) {
 
   function recallDesign() {
     try {
-      return designFrom(JSON.parse(localStorage.getItem(ROCKET_DESIGN_STORAGE_KEY))) ?? DEFAULT_DESIGN;
+      const stored = (key) => JSON.parse(localStorage.getItem(key));
+      return designFrom(stored(ROCKET_DESIGN_STORAGE_KEY)) ?? designFrom(rocketInSquares(stored(DESIGN_BEFORE_SQUARES_STORAGE_KEY))) ?? DEFAULT_DESIGN;
     } catch {
       return DEFAULT_DESIGN;
     }
