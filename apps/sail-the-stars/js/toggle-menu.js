@@ -10,14 +10,23 @@ function toggleButton({ key, name, icon, about }, shown, toggle) {
   return button;
 }
 
+let closeOpenPanel = null;
+
+export function closeOtherPanels(closeThis) {
+  closeOpenPanel?.();
+  closeOpenPanel = closeThis;
+}
+
 export function openPanelWith(openButton, panel) {
+  const close = () => setOpen(false);
   function setOpen(open) {
+    if (open) closeOtherPanels(close);
     panel.hidden = !open;
     openButton.setAttribute('aria-expanded', String(open));
   }
   openButton.addEventListener('click', () => setOpen(panel.hidden));
   panel.querySelector('[data-panel-close]').addEventListener('click', () => {
-    setOpen(false);
+    close();
     openButton.focus();
   });
   return setOpen;

@@ -55,6 +55,7 @@ import { bodyShown, createVisibilityMenu, recallVisibility } from './visibility.
 import { AGENCY_RULES, rulesNamed } from './agency-rules.js';
 import { cheatsInForce, createCheatsMenu, recallCheats } from './cheats.js';
 import { createCareer } from './career.js';
+import { closeOtherPanels } from './toggle-menu.js';
 
 const EYE_FIELD_HEIGHT = 50 * DEGREES;
 const WIDEST_FIELD_HEIGHT = 90 * DEGREES;
@@ -2359,7 +2360,10 @@ function pickFromRecipe({ name, star, unnamed }) {
   return destination && pickFor(destination);
 }
 
+const closeRecent = () => setRecentOpen(false);
+
 function setRecentOpen(open) {
+  if (open) closeOtherPanels(closeRecent);
   recentPanel.hidden = !open;
   recentButton.setAttribute('aria-expanded', String(open));
 }
@@ -2380,7 +2384,7 @@ function toggleRecent() {
 }
 
 function selectRecent({ title, recipe }) {
-  setRecentOpen(false);
+  closeRecent();
   let pick = null;
   try {
     pick = pickFromRecipe(recipe);
