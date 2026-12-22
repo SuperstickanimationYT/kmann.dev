@@ -5,11 +5,12 @@ const PLUME_METRES = 18;
 const JET_METRES = 4;
 export const EXHAUST_REACH_METRES = PLUME_METRES * 1.2;
 
-const PLUME_PARTICLES = 1400;
+const PARTICLES_PER_NOZZLE = 200;
+const PLUME_PARTICLES = { fewest: 1400, most: 12000 };
 const JET_PARTICLES_PER_POD = 90;
 const PODS = 4;
-const PARTICLES = PLUME_PARTICLES + PODS * JET_PARTICLES_PER_POD;
-const MOST_NOZZLES = 16;
+const NOZZLE_LOCATION = 0;
+const NOZZLE_FLOATS = 4;
 const POD_FIRST_ANGLE = Math.PI / 4;
 const CROSSINGS_PER_SECOND = { plume: 7, jet: 9 };
 const SPREAD_RADIANS = { plume: 0.34, jet: 0.25 };
@@ -17,6 +18,7 @@ const SECONDS_WRAP = 1000;
 
 const EXHAUST_VERTEX = `#version 300 es
 precision highp float;
+layout(location = ${NOZZLE_LOCATION}) in vec4 aNozzle;
 uniform mat3 uToCamera;
 uniform vec3 uOffset;
 uniform vec2 uTanHalf;
@@ -26,8 +28,8 @@ uniform float uSeconds;
 uniform float uPlume;
 uniform vec4 uJet;
 uniform vec4 uGround;
-uniform vec4 uNozzles[${MOST_NOZZLES}];
-uniform int uNozzleCount;
+uniform bool uDrawsPlumes;
+uniform int uParticlesPerNozzle;
 uniform vec2 uPods;
 out vec3 vColour;
 out float vSeenZ;
@@ -60,10 +62,9 @@ vec3 spreadOverGround(vec3 place, vec3 axisStart, vec3 axis) {
 
 void main() {
   int id = gl_VertexID;
-  bool plume = id < ${PLUME_PARTICLES};
-  int index = plume ? id : (id - ${PLUME_PARTICLES}) % ${JET_PARTICLES_PER_POD};
-  int pod = plume ? -1 : (id - ${PLUME_PARTICLES}) / ${JET_PARTICLES_PER_POD};
-  float seed = float(id) * 1.618;
+  bool plume = uDrawsPlumes;
+  int pod = plume ? -1 : id / ${JET_PARTICLES_PER_POD};
+  float seed = float(plume ? gl_InstanceID * uParticlesPerNozzle + id : id) * 1.618;
   float rate = (plume ? ${CROSSINGS_PER_SECOND.plume.toFixed(1)} : ${CROSSINGS_PER_SECOND.jet.toFixed(1)}) * (0.8 + 0.4 * hash(seed + 0.3));
   float run = uSeconds * rate + hash(seed);
   float age = fract(run);
@@ -75,11 +76,10 @@ void main() {
   float reach;
   float spread;
   if (plume) {
-    strength = uNozzleCount > 0 ? uPlume : 0.0;
+    strength = uPlume;
     axis = vec3(0.0, 0.0, -1.0);
     float ring = 2.0 * PI * hash(seed + cycle * 4.3);
-    vec4 exit = uNozzles[index % max(uNozzleCount, 1)];
-    axisStart = exit.xyz + vec3(cos(ring), sin(ring), 0.0) * exit.w * sqrt(hash(seed + cycle * 5.9));
+    axisStart = aNozzle.xyz + vec3(cos(ring), sin(ring), 0.0) * aNozzle.w * sqrt(hash(seed + cycle * 5.9));
     reach = ${PLUME_METRES.toFixed(1)} * sqrt(uPlume);
     spread = ${SPREAD_RADIANS.plume.toFixed(2)};
   } else {
@@ -138,15 +138,49 @@ export function exhaustOf({ pushInModel, groundUpInModel, groundMetres, nozzles,
     plume,
     jet: jet ? [...sideways.map((value) => value / jet), jet] : [0, 0, 1, 0],
     ground: groundUpInModel ? [...groundUpInModel, groundMetres] : [0, 0, 1, 1e6],
-    nozzles: Float32Array.from({ length: MOST_NOZZLES * 4 }, (_, k) => nozzles[Math.floor(k / 4)]?.[k % 4] ?? 0),
-    nozzleCount: Math.min(MOST_NOZZLES, nozzles.length),
+    nozzles: new Float32Array(nozzles.flat()),
+    nozzleCount: nozzles.length,
     pods,
     seconds: (performance.now() / 1000) % SECONDS_WRAP,
   };
 }
 
+function particlesPerNozzle(nozzleCount) {
+  const particles = Math.min(PLUME_PARTICLES.most, Math.max(PLUME_PARTICLES.fewest, nozzleCount * PARTICLES_PER_NOZZLE));
+  return Math.ceil(particles / nozzleCount);
+}
+
+function createNozzleBuffer(gl) {
+  const vao = gl.createVertexArray();
+  const buffer = gl.createBuffer();
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.enableVertexAttribArray(NOZZLE_LOCATION);
+  gl.vertexAttribPointer(NOZZLE_LOCATION, NOZZLE_FLOATS, gl.FLOAT, false, 0, 0);
+  gl.vertexAttribDivisor(NOZZLE_LOCATION, 1);
+  gl.bindVertexArray(null);
+  return { vao, buffer };
+}
+
 export function createExhaustView(gl, emptyVao) {
   let program = null;
+  let nozzleBuffer = null;
+
+  function drawPlumes({ nozzles, nozzleCount }) {
+    nozzleBuffer ??= createNozzleBuffer(gl);
+    const particles = particlesPerNozzle(nozzleCount);
+    setUniforms(gl, program, { uDrawsPlumes: { int: 1 }, uParticlesPerNozzle: { int: particles } });
+    gl.bindVertexArray(nozzleBuffer.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, nozzleBuffer.buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, nozzles, gl.STREAM_DRAW);
+    gl.drawArraysInstanced(gl.POINTS, 0, particles, nozzleCount);
+  }
+
+  function drawJets() {
+    setUniforms(gl, program, { uDrawsPlumes: { int: 0 } });
+    gl.bindVertexArray(emptyVao);
+    gl.drawArrays(gl.POINTS, 0, PODS * JET_PARTICLES_PER_POD);
+  }
 
   function draw(exhaust, { toCamera, offset, planes, view, groundOn, depthUnit }) {
     program ??= createProgram(gl, EXHAUST_VERTEX, GLOWING_POINTS_FRAGMENT);
@@ -162,16 +196,14 @@ export function createExhaustView(gl, emptyVao) {
       uJet: exhaust.jet,
       uGround: exhaust.ground,
       uGroundOn: groundOn ? 1 : 0,
-      uNozzleCount: { int: exhaust.nozzleCount },
       uPods: exhaust.pods,
     });
-    gl.uniform4fv(program.uniforms.uNozzles, exhaust.nozzles);
     gl.uniform1i(program.uniforms.uGroundDepth, depthUnit);
     gl.depthMask(false);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);
-    gl.bindVertexArray(emptyVao);
-    gl.drawArrays(gl.POINTS, 0, PARTICLES);
+    if (exhaust.plume && exhaust.nozzleCount) drawPlumes(exhaust);
+    if (exhaust.jet[3]) drawJets();
     gl.disable(gl.BLEND);
     gl.depthMask(true);
   }
