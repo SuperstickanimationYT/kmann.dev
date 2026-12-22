@@ -1,5 +1,5 @@
 import { coastedState, elementsOf } from './kepler.js';
-import { add, subtract } from './vectors.js';
+import { add, scale, subtract } from './vectors.js';
 
 const MOST_SEGMENTS = 6;
 const MOST_STEPS = 4000;
@@ -7,6 +7,12 @@ const SHORTEST_STEP_SECONDS = 1;
 const MARGIN_SHARE_PER_STEP = 0.5;
 const CROSSING_BISECTIONS = 40;
 const LONGEST_FORECAST_SECONDS = 200 * 365.25 * 86400;
+const ANCHORS_PER_ORBIT = 32;
+const ANCHORS_PER_HEAVY_MOON_ORBIT = 16;
+const HEAVY_MOON_SHARE = 0.01;
+const LONGEST_ANCHOR_SPACING_MS = 3.65e10;
+const MOST_ANCHORS = 4000;
+const SPEED_SAMPLE_MS = 10000;
 
 export const coast = (state, gm, seconds) => {
   if (!seconds) return state;
@@ -21,10 +27,41 @@ export function rangeOf(state, gm) {
   return { lowest: Number.isFinite(lowest) ? lowest : 0, highest: e < 1 && a > 0 ? a * (1 + e) : Infinity, periodSeconds: e < 1 && a > 0 ? 2 * Math.PI * Math.sqrt(a ** 3 / gm) : Infinity };
 }
 
-export function createMotions(wells, relativeNow, fromMs) {
+const mixedState = (a, b, share) => ({
+  positionKm: add(scale(a.positionKm, 1 - share), scale(b.positionKm, share)),
+  velocityKmS: add(scale(a.velocityKmS, 1 - share), scale(b.velocityKmS, share)),
+});
+
+export function createMotions(wells, placesAt) {
+  const anchors = new Map();
+  const spacings = new Map();
+  const measured = (name, ms) => {
+    const { parent } = wells.get(name);
+    const [before, after] = [ms - SPEED_SAMPLE_MS, ms + SPEED_SAMPLE_MS].map((when) => placesAt(when, [name, parent])).map((places) => subtract(places.get(name), places.get(parent)));
+    return { positionKm: scale(add(before, after), 0.5), velocityKmS: scale(subtract(after, before), 1000 / (2 * SPEED_SAMPLE_MS)) };
+  };
+  const periodMs = (name, ms) => rangeOf(measured(name, ms), wells.get(wells.get(name).parent).gm).periodSeconds * 1000;
+  const spacingOf = (name, ms) => {
+    if (!spacings.has(name)) {
+      const heavyMoons = [...wells.values()].filter(({ parent, gm }) => parent === name && gm > HEAVY_MOON_SHARE * wells.get(name).gm);
+      spacings.set(name, Math.min(LONGEST_ANCHOR_SPACING_MS, periodMs(name, ms) / ANCHORS_PER_ORBIT, ...heavyMoons.map(({ body }) => periodMs(body.name, ms) / ANCHORS_PER_HEAVY_MOON_ORBIT)));
+    }
+    return spacings.get(name);
+  };
+  const anchorAt = (name, index, spacingMs) => {
+    const key = `${name} ${index}`;
+    if (!anchors.has(key)) {
+      if (anchors.size >= MOST_ANCHORS) anchors.clear();
+      anchors.set(key, measured(name, index * spacingMs));
+    }
+    return anchors.get(key);
+  };
   const stateAt = (name, ms) => {
-    const well = wells.get(name);
-    return coast(relativeNow.get(name), wells.get(well.parent).gm, (ms - fromMs) / 1000);
+    const spacingMs = spacingOf(name, ms);
+    const index = Math.floor(ms / spacingMs);
+    const { gm } = wells.get(wells.get(name).parent);
+    const from = (anchor) => coast(anchorAt(name, anchor, spacingMs), gm, (ms - anchor * spacingMs) / 1000);
+    return mixedState(from(index), from(index + 1), ms / spacingMs - index);
   };
   const lineage = (name) => (name ? [name, ...lineage(wells.get(name).parent)] : []);
   const upTo = (name, ancestor, ms) => {
@@ -49,8 +86,8 @@ function watchedChildren(wells, holderName, range, motions, ms) {
   return [...wells.values()]
     .filter(({ parent }) => parent === holderName)
     .filter((child) => {
-      const apart = Math.hypot(...motions.stateAt(child.body.name, ms).positionKm);
-      return range.highest > apart - child.reachKm && range.lowest < apart + child.reachKm;
+      const orbit = rangeOf(motions.stateAt(child.body.name, ms), wells.get(holderName).gm);
+      return range.highest > orbit.lowest - child.reachKm && range.lowest < orbit.highest + child.reachKm;
     });
 }
 
@@ -105,7 +142,7 @@ function firstEvent(start, holder, children, { range, motions, fromMs, untilMs, 
   return { end: seconds < limit ? 'unfinished' : bound ? 'orbit' : 'horizon', seconds, state };
 }
 
-export function forecastPath(state, { wells, motions, fromMs, atLeastMs = fromMs, groundKm, airKm = () => 0, edgeKm }) {
+export function forecastPath(state, { wells, motions, fromMs, atLeastMs = fromMs, groundKm, airKm = () => 0, edgeKm, onlyTo = null }) {
   const met = new Map();
   const segments = [];
   let current = { holder: state.holder, positionKm: state.positionKm, velocityKmS: state.velocityKmS };
@@ -130,6 +167,10 @@ export function forecastPath(state, { wells, motions, fromMs, atLeastMs = fromMs
       current = { holder: holder.parent, positionKm: add(event.state.positionKm, motion.positionKm), velocityKmS: add(event.state.velocityKmS, motion.velocityKmS) };
     } else break;
     ms = toMs;
+    if (current.holder === onlyTo) {
+      segments.push({ holder: onlyTo, fromMs: ms, toMs: ms, start: current, finish: current, end: 'reached', gm: wells.get(onlyTo).gm });
+      break;
+    }
   }
   return segments;
 }

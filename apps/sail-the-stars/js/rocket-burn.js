@@ -33,6 +33,13 @@ export function stateOnPath(segments, ms) {
   return { index, holder, state: coast(start, gm, (ms - fromMs) / 1000) };
 }
 
+export function secondsToSpot({ positionKm, velocityKmS }, spotKm) {
+  const momentum = cross(positionKm, velocityKmS);
+  const size = Math.hypot(...momentum);
+  const angle = Math.atan2(dot(cross(positionKm, spotKm), momentum) / size, dot(positionKm, spotKm));
+  return (angle * dot(positionKm, positionKm)) / size;
+}
+
 export function cutAtBurn(segments, { index, state }, ms) {
   const segment = segments[index];
   const wholeTurn = (ms - segment.fromMs) / 1000 >= rangeOf(segment.start, segment.gm).periodSeconds;

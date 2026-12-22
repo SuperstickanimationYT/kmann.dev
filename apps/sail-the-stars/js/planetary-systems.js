@@ -1,7 +1,7 @@
 import { KNOWN_BLACK_HOLES } from './black-holes.js';
 import { blackHoleSystem, EXOPLANET_HOSTS, hasMadeUpCivilization, madeUpSystem, PULSAR_HOSTS } from './exoplanets.js';
 import { DEGREES, frameToEquatorial, SUN_POSITION } from './milky-way.js';
-import { orbitPaths, placeBodies, planetFromSunKm } from './solar-system.js';
+import { orbitPaths, placeBodies, placesFromSunKm, planetFromSunKm } from './solar-system.js';
 import { hashCell, KIND, MILKY_WAY_TAG, simulatedStarName } from './stars.js';
 import { subtract } from './vectors.js';
 import { withWormholes } from './wormholes.js';
@@ -13,7 +13,7 @@ const POSITION_STEPS_PER_PC = 4096;
 const NEAREST_SEARCH_PC = 8;
 const FARTHEST_SEARCH_PC = 128;
 
-export const SOLAR_SYSTEM = withWormholes({ name: 'Sun', position: SUN_POSITION, light: [1, 1, 1], place: placeBodies, planetFromStarKm: planetFromSunKm, paths: orbitPaths });
+export const SOLAR_SYSTEM = withWormholes({ name: 'Sun', position: SUN_POSITION, light: [1, 1, 1], place: placeBodies, placesKm: placesFromSunKm, planetFromStarKm: planetFromSunKm, paths: orbitPaths });
 
 const epochPosition = (star) => star.present ?? star.position;
 const seedOf = (star) => hashCell(...epochPosition(star).map((value) => Math.round(value * POSITION_STEPS_PER_PC)), 60013);

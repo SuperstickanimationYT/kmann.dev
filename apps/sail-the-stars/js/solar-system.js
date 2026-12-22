@@ -473,7 +473,10 @@ function satelliteElements(orbit, days) {
 export const satelliteMeanAnomaly = (name, ms) => satelliteElements(SATELLITE_ORBITS[name], (ms - J2000_MS) / MS_PER_DAY).meanAnomaly;
 
 const satelliteToFrame = ({ reference, across, pole }) => ([x, y, z]) => equatorialToFrame(add(add(scale(reference, x), scale(across, y)), scale(pole, z)));
-const parentOf = (name) => BODIES.find((body) => body.name === name).parent;
+const SATELLITE_FRAMES = new Map(Object.entries(SATELLITE_ORBITS).map(([name, orbit]) => [name, satelliteToFrame(satellitePlane(orbit))]));
+const satelliteOffsetKm = (name, days) => SATELLITE_FRAMES.get(name)(orbitPoint(satelliteElements(SATELLITE_ORBITS[name], days)));
+const PARENTS = new Map(BODIES.map(({ name, parent }) => [name, parent]));
+const parentOf = (name) => PARENTS.get(name);
 
 function tracedBackFromNow(elements, toFrame) {
   const { e, meanAnomaly } = elements;
@@ -489,7 +492,7 @@ export function orbitPaths(ms) {
   return [
     ...Object.keys(PLANET_ORBITS).map((name) => ({ name, parent: 'Sun', pointsKm: tracedBackFromNow(planetElements(name, centuries), (point) => scale(eclipticToFrame(point), KM_PER_AU)) })),
     { name: 'Moon', parent: 'Earth', pointsKm: Array.from({ length: ORBIT_PATH_POINTS }, (_, step) => moonOffsetKm(days - (SIDEREAL_MONTH_DAYS * step) / ORBIT_PATH_POINTS)) },
-    ...Object.entries(SATELLITE_ORBITS).map(([name, orbit]) => ({ name, parent: parentOf(name), pointsKm: tracedBackFromNow(satelliteElements(orbit, days), satelliteToFrame(satellitePlane(orbit))) })),
+    ...Object.entries(SATELLITE_ORBITS).map(([name, orbit]) => ({ name, parent: parentOf(name), pointsKm: tracedBackFromNow(satelliteElements(orbit, days), SATELLITE_FRAMES.get(name)) })),
   ];
 }
 
@@ -589,26 +592,39 @@ function eclipsersOf(body, bodies) {
 
 export const planetFromSunKm = (name, ms) => scale(eclipticToFrame(planetOffsetAu(name, (ms - J2000_MS) / MS_PER_DAY / DAYS_PER_CENTURY)), KM_PER_AU);
 
-export function placeBodies(ms) {
+const PLANET_NAMES = Object.keys(PLANET_ORBITS);
+const SATELLITE_NAMES = Object.keys(SATELLITE_ORBITS);
+const placedWith = (names) => ({ planets: PLANET_NAMES.filter((name) => names.includes(name)), satellites: SATELLITE_NAMES.filter((name) => names.includes(name) || names.includes(parentOf(name))) });
+
+function bodyOffsets(ms, { planets, satellites } = { planets: PLANET_NAMES, satellites: SATELLITE_NAMES }) {
   const days = (ms - J2000_MS) / MS_PER_DAY;
   const fromSun = new Map([['Sun', [0, 0, 0]]]);
-  for (const name of Object.keys(PLANET_ORBITS)) fromSun.set(name, planetFromSunKm(name, ms));
-  const moonOffset = moonOffsetKm(days);
-  const earth = subtract(fromSun.get('Earth'), scale(moonOffset, EARTH_SHARE_OF_MOON_OFFSET));
-  fromSun.set('Earth', earth);
-  fromSun.set('Moon', add(earth, moonOffset));
+  for (const name of planets) fromSun.set(name, planetFromSunKm(name, ms));
+  if (planets.includes('Earth')) {
+    const moonOffset = moonOffsetKm(days);
+    const earth = subtract(fromSun.get('Earth'), scale(moonOffset, EARTH_SHARE_OF_MOON_OFFSET));
+    fromSun.set('Earth', earth);
+    fromSun.set('Moon', add(earth, moonOffset));
+  }
   const sharedCentres = new Map(fromSun);
   const satelliteOffsets = new Map();
-  const synchronousFacing = new Map();
-  for (const [name, orbit] of Object.entries(SATELLITE_ORBITS)) {
-    const offsetAt = (when) => satelliteToFrame(satellitePlane(orbit))(orbitPoint(satelliteElements(orbit, when)));
-    const offset = offsetAt(days);
+  for (const name of satellites) {
+    const orbit = SATELLITE_ORBITS[name];
+    const offset = satelliteOffsetKm(name, days);
     satelliteOffsets.set(name, offset);
-    synchronousFacing.set(name, facingParent(offset, offsetAt(days + SYNCHRONOUS_LOOKAHEAD_DAYS)));
     const parent = parentOf(name);
     fromSun.set(parent, subtract(fromSun.get(parent), scale(offset, orbit.parentShare)));
   }
   for (const [name, offset] of satelliteOffsets) fromSun.set(name, add((SATELLITE_ORBITS[name].aroundSharedCentre ? sharedCentres : fromSun).get(parentOf(name)), offset));
+  return { fromSun, satelliteOffsets };
+}
+
+export const placesFromSunKm = (ms, names) => bodyOffsets(ms, placedWith(names)).fromSun;
+
+export function placeBodies(ms) {
+  const days = (ms - J2000_MS) / MS_PER_DAY;
+  const { fromSun, satelliteOffsets } = bodyOffsets(ms);
+  const synchronousFacing = new Map([...satelliteOffsets].map(([name, offset]) => [name, facingParent(offset, satelliteOffsetKm(name, days + SYNCHRONOUS_LOOKAHEAD_DAYS))]));
   const facing = BODIES.map((listed) => terraformed(listed, ms)).map((body) => ({
     ...body,
     ...(body.name === 'Earth' && { cityLights: cityLightsOn(ms) }),

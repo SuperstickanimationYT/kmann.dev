@@ -2,7 +2,7 @@ import { DEGREES } from './milky-way.js';
 import { drawEdgeArrow } from './practice.js';
 import { segmentPath } from './rocket-path.js';
 import { coast, createMotions, forecastPath, rangeOf } from './rocket-forecast.js';
-import { burnKmS, closestApproach, cutAtBurn, secondsToApsis, stateOnPath } from './rocket-burn.js';
+import { burnKmS, closestApproach, cutAtBurn, secondsToApsis, secondsToSpot, stateOnPath } from './rocket-burn.js';
 import { cameraBasis, cameraPole, swungAround } from './rocket-camera.js';
 import { modelNamed } from './spacecraft-models.js';
 import { CANOPY_STEPS, canopyModel, canopyTopZ, FEET_BELOW_ORIGIN_M, modelOfParts, nozzlesOf, podsOf } from './rocket-model.js';
@@ -17,7 +17,7 @@ import { batteryWattHours, carriesPower, freshPower, powered, spareShare, stepPo
 import { horizonOf } from './navball.js';
 import { createRocketEditor } from './rocket-editor.js';
 import { coldHeat, cooled, heated, SHIELD_TESTED_W_PER_M2, SKIN_MELTS_K } from './reentry-heating.js';
-import { circularOrbit, FASTEST_BURN_RATE, flown, gravityWells, orbitalPlanePole, pullKmS2, relativeMotions, wellAround } from './rocket.js';
+import { circularOrbit, FASTEST_BURN_RATE, flown, gravityWells, orbitalPlanePole, placesOf, pullKmS2, wellAround } from './rocket.js';
 import { KM_PER_AU, KM_PER_PC, sunShareVisible } from './solar-system.js';
 import { SYSTEM_REACH_PC } from './planetary-systems.js';
 import { drawRocketPath, rocketPathColour } from './orbits.js';
@@ -25,7 +25,8 @@ import { centreOffsetKm, collide } from './rigid-bodies.js';
 import { rigidRocket } from './rocket-pieces.js';
 import { rocketInSquares } from './rocket-in-squares.js';
 import { nextDayMs } from './next-day.js';
-import { capRate, capRateWithin, runUntil, simNow } from './sim-clock.js';
+import { planTransfer } from './transfer-planner.js';
+import { capRate, capRateWithin, runningToStop, runsAt, runUntil, simNow } from './sim-clock.js';
 import { EYE_HEIGHT_METRES } from './terrain.js';
 import { touchScreen } from './touch-controls.js';
 import { add, cross, dot, normalize, orthonormal, rotateBasis, scale, subtract } from './vectors.js';
@@ -34,6 +35,8 @@ const ROCKET_DESIGN_STORAGE_KEY = 'sail-the-stars-rocket-in-squares';
 const DESIGN_BEFORE_SQUARES_STORAGE_KEY = 'sail-the-stars-rocket-design';
 const GROUND_SPIN_SAMPLE_MS = 1000;
 const RUN_TO_DAY_REAL_SECONDS = 8;
+const TIMEWARP_TO_BURN_REAL_SECONDS = 8;
+const BURN_LEAD_SECONDS = { autopilot: 20, byHand: 120 };
 const LOW_START_SHARE_OF_RADIUS = 1.1;
 const ROCKET_AU_FROM_KM = 1e7;
 const THROTTLE_RANGE = [0.1, 1];
@@ -63,7 +66,7 @@ const ROCKET_VIEW_NEWS = {
   orbit: 'Orbit view: the whole path, from above the orbit. Zoom stays fixed as the path changes; the wheel or a pinch changes it.',
 };
 const FORECAST_EVERY_MS = { burning: 200, coasting: 2000 };
-const MOTIONS_LAST_SIM_MS = 86400000;
+const TRANSFER_WORK_MS_PER_FRAME = 10;
 const MOST_PATH_LEGS = 6;
 const BURN_AXES = ['prograde', 'normal', 'radial'];
 const BURN_DV_STEP_KMS = 0.001;
@@ -98,6 +101,7 @@ const BURN_KEYS = new Map([
 ]);
 const HEADING_RGB = '235, 215, 90';
 const HEADING_MARKER_PX = 8;
+const SPOT_REFINEMENTS = 3;
 const SURFACE_SPEED_BELOW_RADII = 0.05;
 const HEATING_SHOWN_W_PER_M2 = 1e4;
 const W_PER_M2_PER_W_PER_CM2 = 1e4;
@@ -114,6 +118,9 @@ export function createSpaceAgency(host) {
   const burnPanel = $('[data-burn]');
   const burnPointButton = $('[data-burn-point]');
   const burnAutopilotButton = $('[data-burn-autopilot]');
+  const transferButton = $('[data-pick-transfer]');
+  const burnTimewarpButton = $('[data-burn-timewarp]');
+  const transferNewsLine = $('[data-pick-transfer-news]');
   let rocketDesign = recallDesign();
   const editor = createRocketEditor(editorPanel);
   const flightHud = createFlightHud($('[data-flight]'), { fireNextStage, toggleEngines, toggleSas, setThrottle: setThrottleNear, stepThrottle: (steps) => rocket && stepThrottle(steps), openTimePanel: () => timeButton.click(), runToDay, formatDate: host.formatSimDate });
@@ -353,7 +360,7 @@ export function createSpaceAgency(host) {
       showStatus('The sun never comes up here.');
       return;
     }
-    runUntil(dayMs, RUN_TO_DAY_REAL_SECONDS);
+    runUntil(dayMs, RUN_TO_DAY_REAL_SECONDS, 'The sun is up. Time runs at normal speed again.');
     showStatus(`Running time to daylight, ${formatWait(dayMs - rocket.ms)} away.`);
   }
 
@@ -414,6 +421,7 @@ export function createSpaceAgency(host) {
     const fresh = !rocket.state || rocket.camera !== host.game.camera || rocket.system !== host.system || !wells.has(rocket.state.holder);
     if (fresh) {
       if (rocket.plan) endPlan();
+      rocket.transferSearch = null;
       const firstStart = !rocket.state;
       if (firstStart) rebuildRocket(rocketDesign);
       else arriveByWarp();
@@ -455,6 +463,8 @@ export function createSpaceAgency(host) {
     const well = wells.get(rocket.state.holder);
     const offsetKm = rocket.state.landedKm ? fromBodyLocal(well.body, rocket.state.landedKm) : rocket.state.positionKm;
     rocket.path = rocket.state.landedKm ? null : rocketForecast(wells, ms);
+    rocket.target = rocketTarget(wells);
+    if (rocket.transferSearch) workOnTransfer();
     if (rocket.plan) followPlan(wells, ms);
     rocket.place = { body: well.body, offsetKm };
     career.observe({ holder: well.body.name, altitudeKm: Math.hypot(...offsetKm) - well.body.radiusKm, orbiting: !rocket.state.landedKm && orbitClears(well) });
@@ -785,6 +795,19 @@ export function createSpaceAgency(host) {
     return [...segments, ...forecastFromAir({ holder: last.holder, positionKm: last.finish.positionKm, velocityKmS: last.finish.velocityKmS }, last.toMs, last.met, options)];
   }
 
+  function forecastOptions(wells) {
+    if (rocket.motions?.system !== host.system || rocket.motions.count !== wells.size) {
+      const { system } = host;
+      rocket.motions = { system, count: wells.size, motions: createMotions(wells, system.placesKm ?? ((ms) => placesOf(system.place(ms)))) };
+    }
+    return { wells: feltWells(wells), motions: rocket.motions.motions, groundKm: (body) => body.radiusKm, airKm: airTopKm, edgeKm: systemEdgeKm() };
+  }
+
+  function keepBurnOnItsSpot(plan, forecast) {
+    if (!plan.transfer || plan.started || forecast[0].end !== 'orbit') return;
+    for (let k = 0; k < SPOT_REFINEMENTS; k++) plan.ms += secondsToSpot(stateOnPath(forecast, plan.ms).state, plan.transfer.spotKm) * 1000;
+  }
+
   function rocketForecast(wells, ms) {
     const now = performance.now();
     const kept = rocket.path;
@@ -794,9 +817,8 @@ export function createSpaceAgency(host) {
     const everyMs = rocket.push.some(Boolean) || inAir ? FORECAST_EVERY_MS.burning : FORECAST_EVERY_MS.coasting;
     const same = kept && kept.holder === rocket.state.holder && kept.system === host.system && kept.planVersion === plan?.version && kept.target === target;
     if (same && ms >= kept.fromMs && ms < kept.staleMs && now - kept.madeAt < everyMs) return kept;
-    if (rocket.motions?.system !== host.system || Math.abs(ms - rocket.motions.ms) > MOTIONS_LAST_SIM_MS) rocket.motions = { system: host.system, ms, motions: createMotions(wells, relativeMotions(host.system.place, ms, wells), ms) };
-    const { motions } = rocket.motions;
-    const options = { wells: feltWells(wells), motions, groundKm: (body) => body.radiusKm, airKm: airTopKm, edgeKm: systemEdgeKm() };
+    const options = forecastOptions(wells);
+    const { motions } = options;
     const ahead = !inAir && Boolean(plan) && plan.ms > ms;
     const forecast = forecastPath(rocket.state, { ...options, fromMs: ms, atLeastMs: ahead ? plan.ms : ms });
     let segments = forecast;
@@ -804,6 +826,7 @@ export function createSpaceAgency(host) {
     let burn = null;
     if (ahead) {
       plan.ms = Math.min(plan.ms, latestBurnMs(forecast));
+      keepBurnOnItsSpot(plan, forecast);
       const node = stateOnPath(forecast, plan.ms);
       if (!plan.started) {
         plan.holder = node.holder;
@@ -821,6 +844,7 @@ export function createSpaceAgency(host) {
   }
 
   let burnKeyStreak = 0;
+  let burnPlansMade = 0;
 
   function burnSeconds(plan) {
     const { thrustN, flowKgS } = thrustOf(rocket.vehicle, rocket.seaLevels);
@@ -830,6 +854,8 @@ export function createSpaceAgency(host) {
   }
 
   const burnWindowSeconds = (plan) => burnSeconds(plan) + BURN_WINDOW_PAD_SECONDS;
+
+  const emptyPlan = (ms, holder) => ({ ms, dvKmS: [0, 0, 0], version: ++burnPlansMade, holder, kickKmS: [0, 0, 0], targetKmS: null, started: false, autopilot: false, transfer: null });
 
   function planBurn() {
     const first = rocket.path?.segments[0];
@@ -841,12 +867,80 @@ export function createSpaceAgency(host) {
     const quarter = rangeOf(rocket.state, first.gm).periodSeconds / 4;
     const pathSeconds = first.end === 'orbit' ? Infinity : (first.toMs - rocket.ms) / 2000;
     const seconds = Math.min(lowest ?? (Number.isFinite(quarter) ? quarter : FIRST_BURN_SECONDS), pathSeconds);
-    rocket.plan = { ms: rocket.ms + Math.max(1, seconds) * 1000, dvKmS: [0, 0, 0], version: 0, holder: first.holder, kickKmS: [0, 0, 0], targetKmS: null, started: false, autopilot: false };
+    rocket.plan = emptyPlan(rocket.ms + Math.max(1, seconds) * 1000, first.holder);
     return true;
   }
 
+  const sayOfTransfer = (target, text) => (rocket.transferNews = { target, text });
+
+  function startTransfer() {
+    if (!rocketAboard() || !rocket.target) return;
+    const { state, target, ms } = rocket;
+    const holder = bodyNamed(state.holder);
+    if (cheats.noGravity) {
+      sayOfTransfer(target, 'No gravity, no transfer: with that cheat on, just point at it and burn.');
+      return;
+    }
+    if (!rocket.path || insideAir(rocketAir(holder), state.positionKm)) {
+      sayOfTransfer(target, 'Reach orbit first: a transfer starts there.');
+      return;
+    }
+    const options = forecastOptions(gravityWells(host.solarBodies).wells);
+    const segments = forecastPath(state, { ...options, fromMs: ms });
+    rocket.transferSearch = { target, steps: planTransfer({ segments, target, fromMs: ms, ...options }) };
+    rocket.transferNews = null;
+  }
+
+  function workOnTransfer() {
+    const { target, steps } = rocket.transferSearch;
+    const stopAt = performance.now() + TRANSFER_WORK_MS_PER_FRAME;
+    let step = steps.next();
+    while (!step.done && performance.now() < stopAt) step = steps.next();
+    if (!step.done) return;
+    rocket.transferSearch = null;
+    if (rocket.state.landedKm) return;
+    if (step.value.plan) takeTransfer(target, step.value.plan);
+    else sayOfTransfer(target, transferProblem(step.value));
+  }
+
+  function transferProblem({ problem, holder, stop, arriveMs, passKm }) {
+    const name = nameOfWell(bodyNamed(stop ?? holder));
+    if (problem === 'no orbit') return `Your path runs into ${name}. Get into orbit first: a transfer starts there.`;
+    if (problem === 'too late') return `Your path leaves ${name} too soon to fit a burn in. Try again after that.`;
+    if (problem === 'already going') return `Your path already goes to ${name}: you get there in ${formatWait(arriveMs - rocket.ms)} and pass ${formatRocketDistance(passKm - bodyNamed(stop).radiusKm)} up.`;
+    return `Found no single burn that takes you from here to ${name}.`;
+  }
+
+  function takeTransfer(target, { ms, dvKmS, holder, ...transfer }) {
+    if (ms <= rocket.ms) {
+      sayOfTransfer(target, 'Time ran past the burn while it was being worked out. Slow time down and try again.');
+      return;
+    }
+    stopTimewarpToBurn();
+    setBurnPointing(false);
+    rocket.plan = { ...emptyPlan(ms, holder), dvKmS, transfer: { target, holder, ...transfer } };
+    openBurnPanel();
+  }
+
+  const burnLeadMs = (plan) => plan.ms - (burnSeconds(plan) / 2 + BURN_LEAD_SECONDS[plan.autopilot ? 'autopilot' : 'byHand']) * 1000;
+
+  function timewarpToBurn() {
+    rocket.timewarpWaitsForTurn = false;
+    const untilMs = burnLeadMs(rocket.plan);
+    if (untilMs <= rocket.ms) return;
+    runUntil(untilMs, TIMEWARP_TO_BURN_REAL_SECONDS, rocket.plan.autopilot ? 'Almost time to burn. The autopilot takes it from here.' : 'Almost time to burn. Time runs at normal speed again.');
+    showStatus(`Running time to the burn, ${formatWait(rocket.plan.ms - rocket.ms)} away.`);
+  }
+
+  function stopTimewarpToBurn() {
+    rocket.timewarpWaitsForTurn = false;
+    if (runningToStop()) capRate(1);
+  }
+
   function replanBurn() {
-    rocket.plan.version += 1;
+    stopTimewarpToBurn();
+    rocket.plan.transfer = null;
+    rocket.plan.version = ++burnPlansMade;
     rocket.plan.started = false;
   }
 
@@ -890,11 +984,12 @@ export function createSpaceAgency(host) {
     const left = plan.started && state.holder === plan.holder ? subtract(plan.targetKmS, coast(state, wells.get(plan.holder).gm, (plan.ms - ms) / 1000).velocityKmS) : plan.kickKmS;
     const leftKmS = Math.hypot(...left);
     rocket.burnLeftKmS = left;
-    if (plan.started && (leftKmS < BURN_DONE_KMS || dot(left, plan.kickKmS) <= 0)) endPlan(leftKmS < BURN_CLOSE_ENOUGH_KMS ? 'Burn done.' : `Burn done, ${formatRocketSpeed(leftKmS)} off the plan.`);
+    if (plan.started && (leftKmS < BURN_DONE_KMS || dot(left, plan.kickKmS) <= 0)) endPlan(`${leftKmS < BURN_CLOSE_ENOUGH_KMS ? 'Burn done.' : `Burn done, ${formatRocketSpeed(leftKmS)} off the plan.`}${plan.transfer ? ' Tap Transfer again on the way to correct your aim.' : ''}`);
     else if (!plan.started && (ms - plan.ms) / 1000 > burnWindowSeconds(plan)) endPlan('Missed the planned burn.');
   }
 
   function endPlan(news) {
+    stopTimewarpToBurn();
     rocket.plan = null;
     rocket.burnLeftKmS = null;
     setBurnPointing(false);
@@ -924,7 +1019,9 @@ export function createSpaceAgency(host) {
     const left = rocket.burnLeftKmS;
     const leftKmS = left ? Math.hypot(...left) : 0;
     if (leftKmS && (plan.autopilot || rocket.pointing)) {
-      const angleLeft = steerToward(scale(left, 1 / leftKmS));
+      const direction = scale(left, 1 / leftKmS);
+      const angleOff = angleBetween(host.game.ship.forward, direction);
+      const angleLeft = runningToStop() && angleOff < AUTOPILOT_ALIGNED_RADIANS ? angleOff : steerToward(direction);
       if (plan.autopilot) flyBurn(leftKmS, angleLeft);
     }
     if (!plan.started && rocket.push.some(Boolean) && Math.hypot(...plan.kickKmS) && Math.abs(rocket.ms - plan.ms) / 1000 < burnWindowSeconds(plan)) plan.started = true;
@@ -934,7 +1031,7 @@ export function createSpaceAgency(host) {
     const { plan } = rocket;
     const startSeconds = (plan.ms - rocket.ms) / 1000 - burnSeconds(plan) / 2;
     if (startSeconds > 0) {
-      if (capRateWithin(startSeconds, AUTOPILOT_LEAD_REAL_SECONDS, FASTEST_BURN_RATE)) showStatus('Autopilot slowed time for the burn.');
+      if (!runningToStop() && capRateWithin(startSeconds, AUTOPILOT_LEAD_REAL_SECONDS, FASTEST_BURN_RATE)) showStatus('Autopilot slowed time for the burn.');
       return;
     }
     if (angleLeft > AUTOPILOT_ALIGNED_RADIANS) return;
@@ -960,6 +1057,11 @@ export function createSpaceAgency(host) {
       return;
     }
     if (!rocket.plan && !planBurn()) return;
+    openBurnPanel();
+  }
+
+  function openBurnPanel() {
+    setTray(false);
     timePanel.hidden = true;
     timeButton.setAttribute('aria-pressed', 'false');
     showBurnPanel(true);
@@ -980,6 +1082,18 @@ export function createSpaceAgency(host) {
     return `Closest to ${name}: ${formatRocketDistance(heightKm)} up, in ${wait}, passing at ${formatRocketSpeed(approach.speedKmS)}.`;
   }
 
+  function transferNews({ transfer, ms, kickKmS }) {
+    if (!transfer) return '';
+    const { target, stop, holder, heightKm, arriveMs, passKm } = transfer;
+    const [there, stopName] = [target, stop].map((name) => nameOfWell(bodyNamed(name)));
+    const heading = target === stop ? `Transfer to ${there}` : `First ${stopName}, then plan again from there to reach ${there}`;
+    const arrival = `You arrive ${host.formatSimDate(arriveMs)}, ${formatWait(arriveMs - ms)} after the burn, and pass ${formatRocketDistance(passKm - bodyNamed(stop).radiusKm)} up.`;
+    const leftKmS = deltaVLeftKmS();
+    const neededKmS = Math.hypot(...kickKmS);
+    const short = !cheats.unlimitedFuel && neededKmS > leftKmS ? ` This rocket has only ${formatRocketSpeed(leftKmS)} left.` : '';
+    return `${heading}. Burn at ${host.formatSimDate(ms)}, ${formatRocketDistance(heightKm)} above ${nameOfWell(bodyNamed(holder))}. ${arrival}${short}`;
+  }
+
   function refreshBurnPanel() {
     const { plan } = rocket;
     if (!plan) return;
@@ -989,8 +1103,10 @@ export function createSpaceAgency(host) {
     const plannedKmS = Math.hypot(...plan.kickKmS);
     const total = plan.started ? `Left to burn: ${formatRocketSpeed(Math.hypot(...(rocket.burnLeftKmS ?? plan.kickKmS)))}` : plannedKmS ? `Total ${formatRocketSpeed(plannedKmS)}: ${formatWait(burnSeconds(plan) * 1000)} of engine.` : 'Add speed with + and − to shape the path after the burn.';
     writeText(burnPanel.querySelector('[data-burn-total]'), total);
+    writeText(burnPanel.querySelector('[data-burn-transfer]'), transferNews(plan));
     writeText(burnPanel.querySelector('[data-burn-closest]'), approachNews(rocket.path));
     burnAutopilotButton.setAttribute('aria-pressed', String(plan.autopilot));
+    burnTimewarpButton.disabled = plan.started || runningToStop() || rocket.timewarpWaitsForTurn || burnLeadMs(plan) <= rocket.ms;
   }
 
   function drawBurnMarker(context, width, height) {
@@ -1178,11 +1294,12 @@ export function createSpaceAgency(host) {
 
   const describeBurnAfter = (summary) => (summary?.deltaVMS ? `${formatRocketSpeed(summary.deltaVMS / 1000)}` : '');
 
+  const deltaVLeftKmS = (summaries = stageSummaries(rocket.vehicle)) => summaries.reduce((sum, { deltaVMS }) => sum + deltaVMS, 0) / 1000;
+
   function flightNow() {
     const { body, offsetKm } = rocket.place;
     const heading = rocket.state.landedKm ? null : headingOverGround();
     const summaries = stageSummaries(rocket.vehicle);
-    const deltaVMS = summaries.reduce((sum, { deltaVMS }) => sum + deltaVMS, 0);
     return {
       simMs: simNow(),
       waitsForDay: waitsForDay(),
@@ -1190,7 +1307,7 @@ export function createSpaceAgency(host) {
       horizon: horizonOf(normalize(offsetKm), body.north ?? [0, 0, 1]),
       markers: headingMarkers(heading),
       ...flightReadings(body, offsetKm, heading),
-      deltaV: cheats.unlimitedFuel ? 'unlimited' : formatRocketSpeed(deltaVMS / 1000),
+      deltaV: cheats.unlimitedFuel ? 'unlimited' : formatRocketSpeed(deltaVLeftKmS(summaries)),
       power: powerReading(),
       rcs: rcsReading(),
       notice: [heatNotice(), burnNotice()].filter(Boolean).join(' · '),
@@ -1270,7 +1387,13 @@ export function createSpaceAgency(host) {
     const wanted = authority ? wantedTorque(push, axes, authority, turnSeconds, airNm) : null;
     warnIfStuck(pushed || Boolean(rocket.attitude.steerToward), authority);
     const turning = Boolean(wanted?.some(Boolean));
+    const timewarping = runningToStop();
+    if (rocket.timewarpWaitsForTurn && !turning) {
+      if (rocket.plan && runsAt(FASTEST_BURN_RATE)) timewarpToBurn();
+      else rocket.timewarpWaitsForTurn = false;
+    }
     if (turning && capRate(FASTEST_BURN_RATE)) {
+      rocket.timewarpWaitsForTurn = timewarping && Boolean(rocket.plan);
       showStatus(`Time slowed to ${FASTEST_BURN_RATE}× while the rocket turns.`);
       return false;
     }
@@ -1450,11 +1573,20 @@ export function createSpaceAgency(host) {
     if (rocketOutside() && rocket.view === 'chase') drawHeadingMarkers(context, width, height);
   }
 
+  function showTransferButton() {
+    const body = rocketAboard() && rocket.target && rocket.target !== rocket.state?.holder ? bodyNamed(rocket.target) : null;
+    transferButton.hidden = !body;
+    if (body) writeText(transferButton, rocket.transferSearch ? 'Working out the burn…' : `Transfer to ${nameOfWell(body)}`);
+    writeText(transferNewsLine, body && rocket.transferNews?.target === rocket.target ? rocket.transferNews.text : '');
+    transferButton.disabled = Boolean(rocket?.transferSearch);
+  }
+
   function showButtons() {
     rocketViewButton.hidden = !rocketAboard();
     timeButton.hidden = !host.game.mode.solarSystem || (flying() && !touchScreen.matches);
     buildButton.hidden = !rocketAboard();
     burnButton.hidden = !rocketAboard();
+    showTransferButton();
     if (burnButton.hidden && !burnPanel.hidden) showBurnPanel(false);
   }
 
@@ -1463,8 +1595,10 @@ export function createSpaceAgency(host) {
   editorPanel.querySelector('[data-editor-back]').addEventListener('click', closeEditor);
   editorPanel.querySelector('[data-editor-launch]').addEventListener('click', launchFromEditor);
   burnButton.addEventListener('click', toggleBurnPanel);
+  transferButton.addEventListener('click', startTransfer);
   $('[data-burn-close]').addEventListener('click', () => showBurnPanel(false));
   $('[data-burn-delete]').addEventListener('click', () => rocket?.plan && endPlan('Burn plan deleted.'));
+  burnTimewarpButton.addEventListener('click', () => rocket?.plan && timewarpToBurn());
   burnPointButton.addEventListener('click', () => rocket?.plan && setBurnPointing(!rocket.pointing));
   burnAutopilotButton.addEventListener('click', () => {
     if (!rocket?.plan) return;
