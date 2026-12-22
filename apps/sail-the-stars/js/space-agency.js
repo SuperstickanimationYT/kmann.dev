@@ -18,13 +18,14 @@ import { horizonOf } from './navball.js';
 import { createRocketEditor } from './rocket-editor.js';
 import { coldHeat, cooled, heated, SHIELD_TESTED_W_PER_M2, SKIN_MELTS_K } from './reentry-heating.js';
 import { circularOrbit, FASTEST_BURN_RATE, flown, gravityWells, orbitalPlanePole, placesOf, pullKmS2, wellAround } from './rocket.js';
-import { KM_PER_AU, KM_PER_PC, sunShareVisible } from './solar-system.js';
+import { KM_PER_AU, KM_PER_PC, longestRadiusKm, sunShareVisible } from './solar-system.js';
 import { SYSTEM_REACH_PC } from './planetary-systems.js';
 import { drawRocketPath, rocketPathColour } from './orbits.js';
 import { centreOffsetKm, collide } from './rigid-bodies.js';
 import { rigidRocket } from './rocket-pieces.js';
 import { rocketInSquares } from './rocket-in-squares.js';
 import { nextDayMs } from './next-day.js';
+import { createOrbitView } from './orbit-view.js';
 import { planTransfer } from './transfer-planner.js';
 import { capRate, capRateWithin, runningToStop, runsAt, runUntil, simNow } from './sim-clock.js';
 import { EYE_HEIGHT_METRES } from './terrain.js';
@@ -49,6 +50,7 @@ const LAUNCH_PAD = { world: 'Earth', name: 'Launch Complex 39A at Kennedy Space 
 const OUTSIDE_VIEW_PATH_SHARE = 3;
 const OUTSIDE_VIEW_NEAREST_RADII = 1;
 const OUTSIDE_VIEW_SYSTEM_SHARE = 0.3;
+const CLOSEST_VIEW_RADII = 1.3;
 const OUTSIDE_VIEW_TILT_RADIANS = (20 * Math.PI) / 180;
 const ROCKET_NAME = 'Your rocket';
 const DROPPED_NAME = 'Dropped stage';
@@ -63,7 +65,7 @@ const NEXT_ROCKET_VIEW = { chase: 'orbit', orbit: 'chase' };
 const ROCKET_VIEW_NEWS = {
   chase: 'Chase view: drag to swing the camera, the wheel zooms. Space switches the engines on or off, Enter fires the next stage, G builds a rocket. More lists every key.',
   chaseByTouch: 'Chase view: drag to swing the camera, pinch to zoom. The stick steers the rocket; the bar on the right is the throttle.',
-  orbit: 'Orbit view: the whole path, from above the orbit. Zoom stays fixed as the path changes; the wheel or a pinch changes it.',
+  orbit: 'Orbit view: the whole path, from above the orbit. Select a planet or moon to centre on it, and close its card to go back to the rocket.',
 };
 const FORECAST_EVERY_MS = { burning: 200, coasting: 2000 };
 const TRANSFER_WORK_MS_PER_FRAME = 10;
@@ -156,6 +158,8 @@ export function createSpaceAgency(host) {
   const withoutDrag = (craft) => (cheats.noDrag ? { ...craft, endAreaM2: 0, sideAreaM2: 0, canopyDragAreaM2: 0 } : craft);
 
   let rocket = null;
+  const orbitView = createOrbitView();
+  let centredFor = null;
 
   const rocketAboard = () => Boolean(rocket) && host.game.mode.solarSystem && !host.controlsTaken();
   const rocketOutside = () => rocketAboard() && rocket.view !== 'inside';
@@ -700,11 +704,40 @@ export function createSpaceAgency(host) {
     return add(scale(normalize(across), Math.cos(CHASE_VIEW_RISE_RADIANS)), scale(rocket.outward, Math.sin(CHASE_VIEW_RISE_RADIANS)));
   }
 
+  const placeFrom = (shipFromSunKm) => (name) => (name ? bodyNamed(name)?.fromSunKm ?? shipFromSunKm : shipFromSunKm);
+
+  function orbitZoomRangeKm(name) {
+    const body = name && bodyNamed(name);
+    return [body ? CLOSEST_VIEW_RADII * longestRadiusKm(body) : chaseViewKm(), OUTSIDE_VIEW_SYSTEM_SHARE * systemEdgeKm()];
+  }
+
+  const selectedWorld = () => {
+    const subject = host.selection?.destination?.subject;
+    const name = subject?.body?.name ?? (subject?.star?.sun ? 'Sun' : subject?.star?.host);
+    return name && bodyNamed(name)?.name;
+  };
+
+  function centreOnNewSelection(placeOf) {
+    if (host.selection === centredFor) return;
+    centredFor = host.selection;
+    const world = selectedWorld();
+    if (world || !host.selection) orbitView.centreOn(world, performance.now(), placeOf, orbitZoomRangeKm);
+  }
+
+  function openOrbitView() {
+    centredFor = host.selection;
+    const world = selectedWorld();
+    orbitView.open(world === rocket.state.holder ? world : null, pathFramingKm());
+  }
+
   function rocketEyeFromSunKm(shipFromSunKm) {
-    const chasing = rocket.view === 'chase';
-    const aimedAt = chasing ? add(shipFromSunKm, scale(host.game.ship.forward, rocketMiddleKm())) : shipFromSunKm;
-    const distanceKm = Math.min((chasing ? chaseViewKm() : rocket.orbitViewKm) * rocket.zoom, OUTSIDE_VIEW_SYSTEM_SHARE * systemEdgeKm());
-    return add(aimedAt, scale(rocket.away, distanceKm));
+    if (rocket.view === 'orbit') {
+      const placeOf = placeFrom(shipFromSunKm);
+      centreOnNewSelection(placeOf);
+      return orbitView.eyeKm(rocket.away, performance.now(), placeOf);
+    }
+    const aimedAt = add(shipFromSunKm, scale(host.game.ship.forward, rocketMiddleKm()));
+    return add(aimedAt, scale(rocket.away, chaseViewKm() * rocket.zoom));
   }
 
   function rocketCameraPole() {
@@ -715,6 +748,10 @@ export function createSpaceAgency(host) {
   }
 
   function zoomRocketCamera(factor) {
+    if (rocket.view === 'orbit') {
+      orbitView.zoom(factor, orbitZoomRangeKm);
+      return;
+    }
     rocket.zoom = Math.min(CAMERA_ZOOM_RANGE[1], Math.max(CAMERA_ZOOM_RANGE[0], rocket.zoom * factor));
   }
 
@@ -738,7 +775,7 @@ export function createSpaceAgency(host) {
   function showRocketView(view) {
     rocket.away = view === 'chase' ? awayBehindRocket() : awayAboveOrbit() ?? rocket.away;
     rocket.zoom = 1;
-    rocket.orbitViewKm = pathFramingKm();
+    if (view === 'orbit') openOrbitView();
     rocket.view = view;
     rocketViewButton.setAttribute('aria-pressed', String(view === 'orbit'));
     aimView();
