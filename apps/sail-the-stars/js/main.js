@@ -2288,26 +2288,24 @@ function planetStandingInFor(body, pixelsPerKm) {
 const SMALLEST_PICKABLE_CRAFT_PX = 2;
 const listedCraft = ({ name }) => destinations().find((place) => place.craft?.name === name).craft;
 
-const pixelsPerTan = () => stage.clientHeight / 2 / eyeTanHalf()[1];
-
-function bodiesAt([x, y], reachPx) {
-  return (bodiesInView() ?? []).flatMap(({ body, offsetKm }) => {
-    const spot = spotOnStage(scale(offsetKm, 1 / KM_PER_PC));
-    if (!spot) return [];
-    const pixelsPerKm = pixelsPerTan() / Math.hypot(...offsetKm);
-    const miss = Math.max(0, Math.hypot(spot.x - x, spot.y - y) - body.radiusKm * pixelsPerKm);
-    return miss <= reachPx ? [{ body: body.kind === 'star' ? body : planetStandingInFor(body, pixelsPerKm), miss }] : [];
-  });
-}
-
 function pickableAt([x, y], reachPx) {
   const star = nearestStarAt([x, y], reachPx);
   const picks = [];
   if (star) picks.push({ ...clickedStarPick(star), miss: star.miss });
-  for (const { body, miss } of bodiesAt([x, y], reachPx)) picks.push(Object.assign(body.kind === 'star' ? starBodyPick(body) : bodyPick(body), { miss }));
+  const pixelsPerTan = stage.clientHeight / 2 / eyeTanHalf()[1];
+  for (const { body, offsetKm } of bodiesInView() ?? []) {
+    const offset = scale(offsetKm, 1 / KM_PER_PC);
+    const spot = spotOnStage(offset);
+    if (!spot) continue;
+    const distanceKm = Math.hypot(...offsetKm);
+    const pixelsPerKm = pixelsPerTan / distanceKm;
+    const discPx = body.radiusKm * pixelsPerKm;
+    const miss = Math.max(0, Math.hypot(spot.x - x, spot.y - y) - discPx);
+    if (miss <= reachPx) picks.push(Object.assign(body.kind === 'star' ? starBodyPick(body) : bodyPick(planetStandingInFor(body, pixelsPerKm)), { miss }));
+  }
   for (const { body, offsetKm } of craftInView()) {
     const spot = spotOnStage(scale(offsetKm, 1 / KM_PER_PC));
-    const discPx = (body.radiusKm * pixelsPerTan()) / Math.hypot(...offsetKm);
+    const discPx = (body.radiusKm * pixelsPerTan) / Math.hypot(...offsetKm);
     if (!spot || (discPx < SMALLEST_PICKABLE_CRAFT_PX && !craftMarked(body, offsetKm))) continue;
     const miss = Math.max(0, Math.hypot(spot.x - x, spot.y - y) - discPx);
     if (miss <= reachPx) picks.push({ ...craftPick(listedCraft(body)), miss });
@@ -2485,8 +2483,8 @@ function finish(found) {
 }
 
 const fingers = createTwoFingerGesture({
-  zoomBy(factor, { x, y }) {
-    if (agency.outside()) agency.zoomCamera(1 / factor, stagePoint(x, y), PICK_RADIUS_PX.touch);
+  zoomBy(factor) {
+    if (agency.outside()) agency.zoomCamera(1 / factor);
     else zoomBy(factor);
   },
   rollBy(angle) {
@@ -2540,7 +2538,7 @@ view.addEventListener(
     if (event.ctrlKey) {
       const pixels = Math.max(-MOST_WHEEL_PIXELS_PER_EVENT, Math.min(MOST_WHEEL_PIXELS_PER_EVENT, event.deltaY));
       zoomBy(Math.exp(-pixels * ZOOM_PER_WHEEL_PIXEL));
-    } else if (agency.outside()) agency.zoomCamera(event.deltaY < 0 ? 0.8 : 1.25, stagePoint(event.clientX, event.clientY), PICK_RADIUS_PX.mouse);
+    } else if (agency.outside()) agency.zoomCamera(event.deltaY < 0 ? 0.8 : 1.25);
     else changeSpeed(event.deltaY < 0 ? 1.25 : 0.8);
   },
   { passive: false },
@@ -2725,7 +2723,6 @@ const agency = createSpaceAgency({
     return selection;
   },
   controlsTaken,
-  bodiesAt,
   aboveDock,
   aimView,
   bodyNamed,

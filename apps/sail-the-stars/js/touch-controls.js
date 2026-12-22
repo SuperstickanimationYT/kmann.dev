@@ -96,7 +96,7 @@ export function createTwoFingerGesture({ zoomBy, rollBy }) {
 
   function currentGrip() {
     const [first, second] = [...fingers.values()];
-    return { middle: { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 }, spread: Math.max(1, Math.hypot(second.x - first.x, second.y - first.y)), angle: Math.atan2(second.y - first.y, second.x - first.x) };
+    return { spread: Math.max(1, Math.hypot(second.x - first.x, second.y - first.y)), angle: Math.atan2(second.y - first.y, second.x - first.x) };
   }
 
   const regrip = () => (grip = fingers.size === 2 ? { ...currentGrip(), twist: 0 } : null);
@@ -112,7 +112,7 @@ export function createTwoFingerGesture({ zoomBy, rollBy }) {
       fingers.set(pointerId, { x: clientX, y: clientY });
       if (!grip) return;
       const now = currentGrip();
-      zoomBy(now.spread / grip.spread, now.middle);
+      zoomBy(now.spread / grip.spread);
       const turned = Math.atan2(Math.sin(now.angle - grip.angle), Math.cos(now.angle - grip.angle));
       const twisting = Math.abs(grip.twist) > TWIST_BEGINS_AT;
       if (twisting) rollBy(turned);

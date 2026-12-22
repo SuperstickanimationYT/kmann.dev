@@ -1,7 +1,6 @@
 import { add, scale, subtract } from './vectors.js';
 
 const GLIDE_MS = 500;
-const SAME_GESTURE_WITHIN_MS = 600;
 
 const smoothly = (share) => share * share * (3 - 2 * share);
 const within = ([least, most], value) => Math.min(most, Math.max(least, value));
@@ -10,8 +9,6 @@ export function createOrbitView() {
   let distanceKm = 1;
   let focus = null;
   let glide = null;
-  let zoomedAt = -Infinity;
-  let aimedInGesture = false;
 
   function glideLeft(now) {
     if (!glide) return 0;
@@ -21,23 +18,18 @@ export function createOrbitView() {
   }
 
   return {
-    focus: () => focus,
-    frame(km) {
+    open(centredOn, km) {
       distanceKm = km;
-      focus = null;
+      focus = centredOn;
       glide = null;
     },
-    zoom(factor, now, focusUnderPointer, placeOf, rangeOf) {
-      if (now - zoomedAt > SAME_GESTURE_WITHIN_MS) aimedInGesture = false;
-      zoomedAt = now;
-      if (factor < 1 && !aimedInGesture) {
-        aimedInGesture = true;
-        const next = focusUnderPointer();
-        if (next !== undefined && next !== focus) {
-          glide = { startedAt: now, fromKm: subtract(placeOf(focus), placeOf(next)), distanceKm };
-          focus = next;
-        }
-      }
+    centreOn(next, now, placeOf, rangeOf) {
+      if (next === focus) return;
+      glide = { startedAt: now, fromKm: subtract(placeOf(focus), placeOf(next)), distanceKm };
+      focus = next;
+      distanceKm = within(rangeOf(focus), distanceKm);
+    },
+    zoom(factor, rangeOf) {
       distanceKm = within(rangeOf(focus), distanceKm * factor);
     },
     eyeKm(away, now, placeOf) {
