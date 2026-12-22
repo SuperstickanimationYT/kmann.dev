@@ -21,13 +21,15 @@ import { circularOrbit, FASTEST_BURN_RATE, flown, gravityWells, orbitalPlanePole
 import { KM_PER_AU, KM_PER_PC, sunShareVisible } from './solar-system.js';
 import { SYSTEM_REACH_PC } from './planetary-systems.js';
 import { drawRocketPath, rocketPathColour } from './orbits.js';
-import { capRate, capRateWithin, simNow } from './sim-clock.js';
+import { nextDayMs } from './next-day.js';
+import { capRate, capRateWithin, runUntil, simNow } from './sim-clock.js';
 import { EYE_HEIGHT_METRES } from './terrain.js';
 import { touchScreen } from './touch-controls.js';
 import { add, cross, dot, normalize, orthonormal, rotateBasis, scale, subtract } from './vectors.js';
 
 const ROCKET_DESIGN_STORAGE_KEY = 'sail-the-stars-rocket-design';
 const GROUND_SPIN_SAMPLE_MS = 1000;
+const RUN_TO_DAY_REAL_SECONDS = 8;
 const LOW_START_SHARE_OF_RADIUS = 1.1;
 const ROCKET_AU_FROM_KM = 1e7;
 const THROTTLE_RANGE = [0.1, 1];
@@ -109,7 +111,7 @@ export function createSpaceAgency(host) {
   const burnAutopilotButton = $('[data-burn-autopilot]');
   let rocketDesign = recallDesign();
   const editor = createRocketEditor(editorPanel);
-  const flightHud = createFlightHud($('[data-flight]'), { fireNextStage, toggleEngines, toggleSas, setThrottle: setThrottleNear, stepThrottle: (steps) => rocket && stepThrottle(steps), openTimePanel: () => timeButton.click(), formatDate: host.formatSimDate });
+  const flightHud = createFlightHud($('[data-flight]'), { fireNextStage, toggleEngines, toggleSas, setThrottle: setThrottleNear, stepThrottle: (steps) => rocket && stepThrottle(steps), openTimePanel: () => timeButton.click(), runToDay, formatDate: host.formatSimDate });
 
   function recallDesign() {
     try {
@@ -324,6 +326,27 @@ export function createSpaceAgency(host) {
       known.set(body.name, dot(groundVelocityKmS(body, scale(body.meridian, body.radiusKm), simNow()), east) / body.radiusKm);
     }
     return known.get(body.name);
+  }
+
+  const sunHeight = (body) => dot(normalize(fromBodyLocal(body, rocket.state.landedKm)), body.sunward);
+
+  function noonSunHeight(body) {
+    const [sinLatitude, sinSunLatitude] = [normalize(fromBodyLocal(body, rocket.state.landedKm)), body.sunward].map((direction) => dot(direction, body.north));
+    return sinLatitude * sinSunLatitude + Math.sqrt(Math.max(0, (1 - sinLatitude ** 2) * (1 - sinSunLatitude ** 2)));
+  }
+
+  const waitsForDay = () => Boolean(rocket.state.landedKm) && !cheats.daylight && rocket.place.body.kind !== 'star' && sunHeight(rocket.place.body) <= 0;
+
+  function runToDay() {
+    const { body } = rocket.place;
+    const bodyAt = (ms) => host.system.place(ms).find(({ name }) => name === body.name);
+    const dayMs = nextDayMs({ sunHeightAt: (ms) => sunHeight(bodyAt(ms)), noonSunHeightAt: (ms) => noonSunHeight(bodyAt(ms)), turnMs: (2000 * Math.PI) / Math.abs(spinRadiansPerSecond(body)), fromMs: rocket.ms });
+    if (dayMs === null) {
+      showStatus('The sun never comes up here.');
+      return;
+    }
+    runUntil(dayMs, RUN_TO_DAY_REAL_SECONDS);
+    showStatus(`Running time to daylight, ${formatWait(dayMs - rocket.ms)} away.`);
   }
 
   const rocketAir = (body) => airAround(body, spinRadiansPerSecond);
@@ -1115,6 +1138,7 @@ export function createSpaceAgency(host) {
     const deltaVMS = summaries.reduce((sum, { deltaVMS }) => sum + deltaVMS, 0);
     return {
       simMs: simNow(),
+      waitsForDay: waitsForDay(),
       attitude: host.game.ship,
       horizon: horizonOf(normalize(offsetKm), body.north ?? [0, 0, 1]),
       markers: headingMarkers(heading),

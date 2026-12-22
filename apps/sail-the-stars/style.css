@@ -1948,13 +1948,17 @@ body.fh-flying .fh-hud {
   accent-color: var(--link);
 }
 
+.fh-flight .fh-time-warp-day {
+  padding: 3px 10px;
+}
+
 .fh-time-warp-body output {
   min-width: 11ch;
   color: var(--text-strong);
 }
 
 .fh-flight .fh-time-warp-date {
-  flex-basis: 100%;
+  flex: 1 0 60%;
   padding: 0 2px;
   border-color: transparent;
   background: none;
@@ -2280,11 +2284,19 @@ body.fh-flying .fh-hud {
   }
 
   .fh-time-warp-body input {
+    grid-area: 1 / 2;
     width: 150px;
     height: 28px;
   }
 
+  .fh-flight .fh-time-warp-day {
+    grid-area: 1 / 1;
+    min-height: 32px;
+    margin-right: 10px;
+  }
+
   .fh-time-warp-body output {
+    grid-area: 2 / 2;
     min-width: 0;
     font-size: 11px;
     color: var(--text-dim);
@@ -2442,7 +2454,7 @@ body.fh-flying .fh-hud {
 
   .fh-time-warp-body,
   .fh-time-warp-body:not([hidden]) {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: 1fr auto auto;
     align-items: center;
     justify-items: stretch;
     column-gap: 10px;
@@ -2450,7 +2462,17 @@ body.fh-flying .fh-hud {
   }
 
   .fh-time-warp-body input {
+    grid-area: 1 / 1;
     width: 100%;
+  }
+
+  .fh-time-warp-body output {
+    grid-area: 1 / 2;
+  }
+
+  .fh-flight .fh-time-warp-day {
+    grid-area: 1 / 3;
+    margin-right: 0;
   }
 
   .fh-flight .fh-cockpit {

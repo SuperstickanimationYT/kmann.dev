@@ -34,14 +34,17 @@ let anchorSimMs = anchorRealMs;
 let step = REAL_TIME_STEP;
 let stepBeforePause = REAL_TIME_STEP;
 let borrowed = null;
+let stopAtMs = null;
 
 const rate = () => LADDER[step][0];
-const ownMs = () => anchorSimMs + (Date.now() - anchorRealMs) * rate();
+const runMs = () => anchorSimMs + (Date.now() - anchorRealMs) * rate();
+const ownMs = () => (stopAtMs === null ? runMs() : Math.min(stopAtMs, runMs()));
 const unclamped = () => (borrowed ? borrowed.simMs + (Date.now() - borrowed.realMs) * borrowed.rate : ownMs());
 
 function reanchor(simMs) {
   anchorSimMs = Math.min(LATEST_MS, Math.max(EARLIEST_MS, simMs));
   anchorRealMs = Date.now();
+  stopAtMs = null;
 }
 
 function setStep(next) {
@@ -56,6 +59,19 @@ export function hitTimeLimit() {
   const now = unclamped();
   if (rate() === 0 || (now > EARLIEST_MS && now < LATEST_MS)) return false;
   setStep(PAUSED_STEP);
+  return true;
+}
+
+export function runUntil(simMs, mostRealSeconds) {
+  const wantedRate = (simMs - ownMs()) / 1000 / mostRealSeconds;
+  const slowestInTime = LADDER.findIndex(([value]) => value >= Math.max(1, wantedRate));
+  setStep(slowestInTime < 0 ? FASTEST_FORWARD_STEP : Math.min(FASTEST_FORWARD_STEP, slowestInTime));
+  stopAtMs = simMs;
+}
+
+export function reachedStop() {
+  if (stopAtMs === null || runMs() < stopAtMs) return false;
+  playFrom(stopAtMs);
   return true;
 }
 
@@ -88,7 +104,7 @@ export function togglePause() {
     setStep(stepBeforePause === PAUSED_STEP ? REAL_TIME_STEP : stepBeforePause);
     return;
   }
-  stepBeforePause = step;
+  stepBeforePause = stopAtMs === null ? step : REAL_TIME_STEP;
   setStep(PAUSED_STEP);
 }
 

@@ -39,7 +39,7 @@ import { drawCraftMarks, drawCraftPath, drawOrbits } from './orbits.js';
 import { cruiseOf, cruisePoint, flightDates, isOut, loadSpacecraft, placeSpacecraft } from './spacecraft.js';
 import { createPathTracer } from './craft-path-line.js';
 import { offsetInStretch } from './spacecraft-paths.js';
-import { backToNow, borrowClock, describeRate, EARLIEST_MS, faster, fasterForward, hitTimeLimit, jumpTo, keepForward, LATEST_MS, ownSimNow, paused, playFrom, realTime, returnClock, simNow, simYearsSinceJ2000, slower, slowerForward, togglePause } from './sim-clock.js';
+import { backToNow, borrowClock, describeRate, EARLIEST_MS, faster, fasterForward, hitTimeLimit, jumpTo, keepForward, LATEST_MS, ownSimNow, paused, playFrom, reachedStop, realTime, returnClock, simNow, simYearsSinceJ2000, slower, slowerForward, togglePause } from './sim-clock.js';
 import { EYE_HEIGHT_METRES, groundFrame, groundHeightMetres, mappedHeightKm } from './terrain.js';
 import { createGroundPatches } from './ground-patches.js';
 import { createSpeedDial, createThumbStick, createTwoFingerGesture, touchScreen } from './touch-controls.js';
@@ -594,6 +594,7 @@ function spokenYear(ms) {
 
 function showSimTime(now) {
   if (hitTimeLimit()) showStatus(`Time only runs from ${spokenYear(EARLIEST_MS)} to ${spokenYear(LATEST_MS)}, so it stopped there.`);
+  if (reachedStop()) showStatus('The sun is up. Time runs at normal speed again.');
   if (now - simTimeShownAt < SIM_TIME_REFRESH_MS) return;
   simTimeShownAt = now;
   const shown = formatSimDate(simNow());
