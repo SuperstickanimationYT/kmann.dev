@@ -1621,7 +1621,6 @@ export function createSpaceAgency(host) {
   function showButtons() {
     rocketViewButton.hidden = !rocketAboard();
     timeButton.hidden = !host.game.mode.solarSystem || (flying() && !touchScreen.matches);
-    buildButton.hidden = !rocketAboard();
     burnButton.hidden = !rocketAboard();
     showTransferButton();
     if (burnButton.hidden && !burnPanel.hidden) showBurnPanel(false);
