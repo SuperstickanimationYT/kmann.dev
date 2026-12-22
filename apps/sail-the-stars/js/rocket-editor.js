@@ -1,12 +1,14 @@
 import { paintPart, partBox } from './part-art.js';
-import { activatedByStaging, assemble, centresRightOfAxis, copiesInRing, DEFAULT_DESIGN, PARTS, rectAt, rectOf, rectsOf, resizable, rounded, settled, specOf, SQUARE_M, STANDARD_GRAVITY, stageSummaries, SYMMETRIES, tankLengthNear, touching } from './rocket-stages.js';
+import { activatedByStaging, assemble, centresRightOfAxis, copiesInRing, DEFAULT_DESIGN, engineAt, isEngine, PARTS, rectAt, rectOf, rectsOf, resizable, rounded, settled, specOf, SQUARE_M, STANDARD_GRAVITY, stageSummaries, SYMMETRIES, tankLengthNear, touching } from './rocket-stages.js';
 
 export const PART_NAMES = {
   capsule: 'Capsule',
   parachute: 'Parachute',
   heatShield: 'Heat shield',
   tank: 'Fuel tank',
-  engine: 'Engine',
+  engine: 'Engine (Merlin)',
+  vacuumEngine: 'Vacuum engine (Merlin Vacuum)',
+  heavyEngine: 'Heavy engine (F-1)',
   separator: 'Separator',
   sideSeparator: 'Side separator',
   legs: 'Landing legs',
@@ -21,7 +23,7 @@ const PART_GROUPS = [
   { name: 'Command', types: ['capsule', 'reactionWheel'] },
   { name: 'Recovery', types: ['parachute', 'heatShield', 'legs'] },
   { name: 'Fuel tanks', types: ['tank'] },
-  { name: 'Engines', types: ['engine'] },
+  { name: 'Engines', types: ['engine', 'vacuumEngine', 'heavyEngine'] },
   { name: 'Separators', types: ['separator', 'sideSeparator'] },
   { name: 'Power', types: ['solarPanel', 'battery', 'rtg'] },
   { name: 'Communications', types: ['antenna'] },
@@ -162,6 +164,14 @@ function axisIcon(aroundBooster) {
 
 const formatSquares = (metres) => `${Math.round(metres / SQUARE_M)} ${Math.round(metres / SQUARE_M) === 1 ? 'square' : 'squares'} (${metres.toFixed(1)} m)`;
 const formatKmS = (metresPerSecond) => `${(metresPerSecond / 1000).toFixed(2)} km/s`;
+function engineNote(type) {
+  const strengthIn = (pressureShare) => {
+    const { thrustN, ispS } = engineAt(type, pressureShare);
+    return `${(thrustN / 1e6).toFixed(2)}\u00a0MN, ${Math.round(ispS)}\u00a0s`;
+  };
+  return `sea level ${strengthIn(1)}; vacuum ${strengthIn(0)}`;
+}
+
 function powerNote({ widthM, heightM, wattsPerM2AtEarth, wattHours, wattsAtFueling, drawW, rcsKg, wheel }) {
   if (rcsKg) return `${formatTonnes(rcsKg)} RCS propellant`;
   if (wheel) return `${wheel.torqueNm} N·m, up to ${wheel.peakW * 3} W`;
@@ -652,7 +662,7 @@ export function createRocketEditor(panel) {
     button.type = 'button';
     const { kg, fuelKg = 0 } = PARTS[type];
     const label = document.createElement('span');
-    label.append(PART_NAMES[type], Object.assign(document.createElement('small'), { textContent: [fuelKg ? `${formatTonnes(kg)} + ${formatTonnes(fuelKg)} fuel` : formatTonnes(kg), powerNote(PARTS[type])].filter(Boolean).join(', ') }));
+    label.append(PART_NAMES[type], Object.assign(document.createElement('small'), { textContent: [fuelKg ? `${formatTonnes(kg)} + ${formatTonnes(fuelKg)} fuel` : formatTonnes(kg), isEngine(type) ? engineNote(type) : powerNote(PARTS[type])].filter(Boolean).join(', ') }));
     button.append(paletteIcon(type), label);
     button.addEventListener('pointerdown', (event) => startDrag(event, { type, ring: ringWanted(), from: null, grabY: PARTS[type].heightM / 2 }));
     button.addEventListener('keydown', (event) => (event.key === 'Enter' || event.key === ' ') && (event.preventDefault(), stackOnTop(type)));

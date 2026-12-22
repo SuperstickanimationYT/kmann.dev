@@ -10,7 +10,7 @@ import { dropAway, originKm, SOLID_WITHIN_KM, stepDropped } from './dropped-stag
 import { exhaustOf } from './rocket-exhaust.js';
 import { glowOf } from './reentry-glow.js';
 import { airAround, airTorque, airVelocityKmS, densityAt, dynamicPressurePa, fallThroughAir, insideAir, seaLevelsOfPressure } from './air-drag.js';
-import { assemble, attachedEntries, boilOff, burn, carriesRcs, DEFAULT_DESIGN, designFrom, DRACO, DRACOS_THRUST_N, fireStage, firingEngines, lowestOf, massKg, PARTS, rcsLeftKg, refuel, shapeOf, STANDARD_GRAVITY, stagesAhead, stagesLeft, stageSummaries, thrustOf, useRcs } from './rocket-stages.js';
+import { assemble, attachedEntries, boilOff, burn, carriesRcs, DEFAULT_DESIGN, designFrom, DRACO, DRACOS_THRUST_N, engineAt, fireStage, firingEngines, isEngine, lowestOf, massKg, PARTS, rcsLeftKg, refuel, shapeOf, STANDARD_GRAVITY, stagesAhead, stagesLeft, stageSummaries, thrustOf, useRcs } from './rocket-stages.js';
 import { aimingTorque, authorityOf, brakingTorque, canTurn, countering, inertiaOf, share, steeredTorque, turnsWithWheels, wheelPeakW } from './rocket-attitude.js';
 import { createFlightHud } from './flight-hud.js';
 import { batteryWattHours, carriesPower, freshPower, powered, spareShare, stepPower } from './rocket-power.js';
@@ -263,7 +263,7 @@ export function createSpaceAgency(host) {
     rocket.pods = podsOf(rocket.vehicle.entries[rocket.vehicle.root], rocket.bottomM);
     ({ lengthM: rocket.lengthM, coreRadiusM: rocket.coreRadiusM } = shapeOf(rocket.vehicle));
     rocket.parachutes = parts.filter(({ type }) => type === 'parachute');
-    rocket.hasEngines = parts.some(({ type }) => type === 'engine');
+    rocket.hasEngines = parts.some(({ type }) => isEngine(type));
     rocket.hasLegs = parts.some(({ type }) => type === 'legs');
     rocket.hasTelescope = parts.some(({ type }) => type === 'telescope');
   }
@@ -1473,10 +1473,9 @@ export function createSpaceAgency(host) {
 
   function turningAuthority() {
     const { vehicle } = rocket;
-    const engines = rocket.firing ? firingEngines(vehicle) : [];
-    const { thrustN, engines: count } = thrustOf(vehicle, rocket.seaLevels);
+    const engines = rocket.firing ? firingEngines(vehicle).map((engine) => ({ ...engine, thrustN: engineAt(engine.type, rocket.seaLevels).thrustN * rocket.firing })) : [];
     const wheelShare = turnsWithWheels(vehicle) ? spareShare(rocket.power, vehicle, wheelPeakW(vehicle)) : 0;
-    return authorityOf(vehicle, { engines, thrustPerEngineN: count ? (thrustN / count) * rocket.firing : 0, wheelShare, wheelStrength: agencyRules().wheelStrength, rcsLeft: rcsLeftKg(vehicle) > 0 });
+    return authorityOf(vehicle, { engines, wheelShare, wheelStrength: agencyRules().wheelStrength, rcsLeft: rcsLeftKg(vehicle) > 0 });
   }
 
   function wantedTorque(push, axes, authority, seconds, airNm) {

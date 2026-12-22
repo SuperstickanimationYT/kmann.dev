@@ -28,11 +28,11 @@ export function inertiaOf(vehicle) {
   return { centreM, momentsKgM2: [acrossKgM2, acrossKgM2, aroundKgM2] };
 }
 
-function gimbalTorques(engines, thrustPerEngineN, centreM) {
+function gimbalTorques(engines, centreM) {
   const torques = [0, 0, 0];
   for (const engine of engines) {
-    const sidewaysN = thrustPerEngineN * Math.sin(MADE_UP_GIMBAL_RADIANS) * engine.copies;
-    const lever = Math.abs(centreM - (engine.y + PARTS.engine.heightM));
+    const sidewaysN = engine.thrustN * Math.sin(MADE_UP_GIMBAL_RADIANS) * engine.copies;
+    const lever = Math.abs(centreM - (engine.y + specOf(engine).heightM));
     torques[0] += sidewaysN * lever;
     torques[1] += sidewaysN * lever;
     torques[ROLL] += sidewaysN * Math.sqrt(meanSquareFromAxisM2(engine));
@@ -57,13 +57,13 @@ const wheelCount = (vehicle) => attachedEntries(vehicle).filter(({ type }) => ty
 
 export const turnsWithWheels = (vehicle) => wheelCount(vehicle) > 0;
 
-export function authorityOf(vehicle, { engines, thrustPerEngineN, wheelShare, wheelStrength, rcsLeft }) {
+export function authorityOf(vehicle, { engines, wheelShare, wheelStrength, rcsLeft }) {
   const { centreM, momentsKgM2 } = inertiaOf(vehicle);
   const dracos = rcsLeft ? dracoTorques(vehicle, centreM) : NO_DRACOS;
   const { torqueNm, momentumNms } = PARTS.reactionWheel.wheel;
   return {
     momentsKgM2,
-    gimbal: engines.length ? gimbalTorques(engines, thrustPerEngineN, centreM) : NO_TORQUE,
+    gimbal: engines.length ? gimbalTorques(engines, centreM) : NO_TORQUE,
     wheel: AXES.map(() => wheelCount(vehicle) * torqueNm * wheelStrength * wheelShare),
     wheelHoldsNms: wheelCount(vehicle) * momentumNms * wheelStrength,
     wheelStrength,
