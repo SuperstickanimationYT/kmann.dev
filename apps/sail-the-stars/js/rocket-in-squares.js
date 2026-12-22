@@ -25,6 +25,8 @@ const inSquares = (metres) => Math.round(metres / SQUARE_M);
 const tankTallM = ({ lengthM }) => lengthM ?? SIZES_BEFORE_SQUARES.tank[1];
 const halfSquares = (squares) => Math.round(squares * 2) / 2;
 
+const wholeSquaresFrom = (start, height) => start + Math.round(height - start);
+
 function tankSquares(tank, parts) {
   let belowM = 0;
   let lowest = tank;
@@ -45,7 +47,7 @@ function measured(part, _, parts) {
     part,
     old: { left: part.x - widthM / 2, right: part.x + widthM / 2, bottom: part.y, top: part.y + tallM, wide: widthM },
     wide: inSquares(wideNowM),
-    tall: part.type === 'tank' ? tankSquares(part, parts) : inSquares(tallNowM),
+    tall: part.type === 'tank' ? tankSquares(part, parts) : halfSquares(tallNowM / SQUARE_M),
     x: null,
     y: null,
   };
@@ -89,7 +91,7 @@ function placeBeside(from, to, how, core) {
   }
   const reach = (from.wide + to.wide) / 2;
   to.x = Math.max(narrowestRing(to), from.x + (how === 'outside' ? reach : -reach));
-  const level = Math.round(heightOnCore(core, to.old.bottom));
+  const level = wholeSquaresFrom(from.y, heightOnCore(core, to.old.bottom));
   to.y = Math.min(from.y + from.tall - 1, Math.max(from.y - to.tall + 1, level));
 }
 
@@ -116,7 +118,7 @@ export function rocketInSquares(design) {
   spreadFrom([...core], all, core, () => true);
   for (const loose of all.filter(({ x }) => x === null)) {
     loose.x = Math.max(narrowestRing(loose), halfSquares(loose.part.x / SQUARE_M));
-    loose.y = Math.round(heightOnCore(core, loose.old.bottom));
+    loose.y = wholeSquaresFrom(core.at(-1).y, heightOnCore(core, loose.old.bottom));
   }
   const lowest = Math.min(...all.map(({ y }) => y));
   const parts = all.map(({ part, x, y, tall }) => {

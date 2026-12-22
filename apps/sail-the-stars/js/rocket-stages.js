@@ -29,7 +29,7 @@ const APOLLO_SHIELD = { sphereRadiusM: 4.694, diameterM: 3.912 };
 export const SYMMETRIES = [2, 3, 4, 6, 8];
 
 const CAPSULE = { ...squares(4, 4), kg: 6000, rcsKg: DRAGON_2.propellantKg };
-const HEAT_SHIELD = { ...squares(4, 1), kg: 1000 };
+const HEAT_SHIELD = { ...squares(4, 0.5), kg: 1000 };
 const PARACHUTE_KG = 600;
 const CAPSULE_STACK_KG = CAPSULE.kg + CAPSULE.rcsKg + HEAT_SHIELD.kg + PARACHUTE_KG;
 const dragAreaToFallAt = (kg, mPerS) => (2 * kg * STANDARD_GRAVITY) / (MEASURED_AIR.Earth.kgPerM3 * mPerS ** 2);
