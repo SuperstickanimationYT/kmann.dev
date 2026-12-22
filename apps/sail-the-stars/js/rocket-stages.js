@@ -346,6 +346,14 @@ export function fireStage(vehicle) {
   return { fired: false, opensParachute: false, dropped: [] };
 }
 
+const ranDry = (members) => members.some(({ type }) => isEngine(type)) && members.some((entry) => fullFuelKg(entry) > 0) && members.every(({ fuelKg }) => !fuelKg);
+
+export function nextStageDropsSpentEngines(vehicle) {
+  const dropped = new Set(fireStage({ ...vehicle, attached: new Set(vehicle.attached) }).dropped);
+  const droppedAmong = (found) => found.some((members) => members.some((entry) => dropped.has(entry)));
+  return droppedAmong(sections(vehicle).filter(ranDry)) && !droppedAmong(firingSections(vehicle).map(({ members }) => members));
+}
+
 export function stageSummaries(vehicle) {
   const copy = { ...vehicle, entries: vehicle.entries.map((entry) => ({ ...entry })), attached: new Set(vehicle.attached) };
   const stages = [];
@@ -353,7 +361,7 @@ export function stageSummaries(vehicle) {
   begin(null);
   for (let guard = 0; guard < 100; guard++) {
     const firing = firingSections(copy);
-    if (!firing.length) {
+    if (!firing.length || nextStageDropsSpentEngines(copy)) {
       const group = copy.nextStage;
       const { fired, dropped } = fireStage(copy);
       if (!fired) break;
