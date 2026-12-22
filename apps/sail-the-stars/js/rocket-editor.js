@@ -62,6 +62,7 @@ const COPY_LABEL_GAP_PX = 4;
 const COPY_LABEL_HEIGHT_PX = 14;
 const HANDLE = { widthPx: 24, heightPx: 8, reachPx: 16 };
 const DOUBLE_TAP_MS = 400;
+const MOST_UNDO_STEPS = 200;
 
 const overlapping = (p, q) => Math.min(p.right, q.right) - Math.max(p.left, q.left) > TOUCHING_M && Math.min(p.top, q.top) - Math.max(p.bottom, q.bottom) > TOUCHING_M;
 
@@ -185,6 +186,13 @@ const formatTonnes = (kg) => (kg < 100 ? `${Number(kg.toFixed(1))} kg` : `${(kg 
 const describeBurn = (stage, thrustN) => (stage.deltaVMS ? `${formatKmS(stage.deltaVMS)}, ${Math.round(stage.burnSeconds)} s, thrust ${(thrustN / (stage.startKg * STANDARD_GRAVITY)).toFixed(2)} × weight` : 'no engine fires');
 const partLabel = ({ type, copies }) => `${PART_NAMES[type]}${copies > 1 ? ` ×${copies}` : ''}`;
 
+const contentsOf = (part) => JSON.stringify([part.type, part.x, part.y, part.copies, part.around?.x, part.around?.copies, specOf(part).heightM]);
+
+function sameBuild(a, b) {
+  const listed = ({ design, staging }) => JSON.stringify([design.parts, ...staging].map((parts) => parts.map(contentsOf).sort()));
+  return listed(a) === listed(b);
+}
+
 export function createRocketEditor(panel) {
   const grid = panel.querySelector('[data-editor-grid]');
   const partsList = panel.querySelector('[data-editor-parts]');
@@ -197,8 +205,12 @@ export function createRocketEditor(panel) {
   const total = panel.querySelector('[data-editor-total]');
   const warnings = panel.querySelector('[data-editor-warnings]');
   const removeButton = panel.querySelector('[data-editor-remove]');
-  let design = { parts: [] };
+  const undoButton = panel.querySelector('[data-editor-undo]');
+  const redoButton = panel.querySelector('[data-editor-redo]');
+  let design = null;
   let staging = [];
+  const undone = [];
+  const done = [];
   const symmetry = { rocket: SYMMETRIES[0], booster: MADE_UP_FIRST_BOOSTER_RING };
   let aroundBooster = false;
   const ringWanted = () => ({ copies: aroundBooster ? symmetry.booster : symmetry.rocket, aroundBooster });
@@ -449,9 +461,42 @@ export function createRocketEditor(panel) {
     else staging.push(parachutes);
   }
 
+  const midGesture = () => Boolean(drag || resize || pinch);
+
+  function showHistory() {
+    undoButton.disabled = !done.length;
+    redoButton.disabled = !undone.length;
+  }
+
+  function change(apply) {
+    const before = { design, staging };
+    apply();
+    if (sameBuild(before, { design, staging })) return false;
+    done.push(before);
+    if (done.length > MOST_UNDO_STEPS) done.shift();
+    undone.length = 0;
+    showHistory();
+    return true;
+  }
+
+  function stepThrough(from, to, news) {
+    if (!from.length || midGesture()) return;
+    to.push({ design, staging });
+    ({ design, staging } = from.pop());
+    selected = selected.filter((part) => design.parts.includes(part));
+    note.textContent = news;
+    showHistory();
+    update();
+  }
+
+  const undo = () => stepThrough(done, undone, 'Undone.');
+  const redo = () => stepThrough(undone, done, 'Redone.');
+
   function restage(next) {
-    staging = next;
-    tidyStaging();
+    change(() => {
+      staging = next;
+      tidyStaging();
+    });
     update();
   }
 
@@ -538,9 +583,11 @@ export function createRocketEditor(panel) {
   }
 
   function commit(next, replaced = new Map()) {
-    design = next;
-    staging = staging.map((group) => group.map((part) => replaced.get(part) ?? part));
-    tidyStaging();
+    change(() => {
+      design = next;
+      staging = staging.map((group) => group.map((part) => replaced.get(part) ?? part));
+      tidyStaging();
+    });
     update();
   }
 
@@ -553,6 +600,7 @@ export function createRocketEditor(panel) {
       return;
     }
     selected = [placed];
+    note.textContent = '';
     commit({ parts: [...design.parts, placed] });
   }
 
@@ -884,13 +932,27 @@ export function createRocketEditor(panel) {
   }
 
   removeButton.addEventListener('click', removeSelected);
-  panel.querySelector('[data-editor-default]').addEventListener('click', () => replace(DEFAULT_DESIGN));
-  panel.querySelector('[data-editor-clear]').addEventListener('click', () => replace({ parts: [] }));
+  panel.querySelector('[data-editor-default]').addEventListener('click', () => replace(DEFAULT_DESIGN, 'Default rocket loaded. Undo brings yours back.'));
+  panel.querySelector('[data-editor-clear]').addEventListener('click', () => replace({ parts: [] }, 'Rocket cleared. Undo brings it back.'));
+  undoButton.addEventListener('click', undo);
+  redoButton.addEventListener('click', redo);
   panel.querySelector('[data-editor-auto-stage]').addEventListener('click', () => {
     note.textContent = 'Stages set automatically: separators deepest first, then the parachutes.';
     restage(autoStaging());
   });
-  panel.addEventListener('keydown', (event) => (event.key === 'Delete' || event.key === 'Backspace') && removeSelected());
+
+  function pressEditorKey(event) {
+    if (panel.hidden || midGesture()) return;
+    const key = event.key.toLowerCase();
+    if (key === 'delete' || key === 'backspace') removeSelected();
+    if (!event.ctrlKey && !event.metaKey) return;
+    if (key !== 'z' && key !== 'y') return;
+    event.preventDefault();
+    if (key === 'y' || event.shiftKey) redo();
+    else undo();
+  }
+
+  window.addEventListener('keydown', pressEditorKey);
   grid.addEventListener('contextmenu', (event) => event.preventDefault());
   new ResizeObserver(draw).observe(grid);
 
@@ -900,11 +962,10 @@ export function createRocketEditor(panel) {
     tidyStaging();
   }
 
-  function replace(next) {
+  function replace(next, news) {
     selected = [];
     framing = null;
-    note.textContent = '';
-    useDesign(next);
+    note.textContent = change(() => useDesign(next)) ? news : '';
     update();
   }
 
@@ -923,7 +984,8 @@ export function createRocketEditor(panel) {
     open(current) {
       panel.hidden = false;
       document.body.classList.add('fh-building');
-      useDesign(current);
+      if (design) change(() => useDesign(current));
+      else useDesign(current);
       selected = [];
       framing = null;
       note.textContent = '';
