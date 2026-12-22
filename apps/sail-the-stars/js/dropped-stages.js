@@ -1,31 +1,57 @@
 import { flown } from './rocket.js';
-import { assemble, shapeOf } from './rocket-stages.js';
-import { add, normalize, rotateBasis, scale } from './vectors.js';
+import { modelOfParts } from './rocket-model.js';
+import { connectedPieces, dragShapeOf, rigidOf } from './rocket-pieces.js';
+import { centreOffsetKm, lowestReachM } from './rigid-bodies.js';
+import { add, cross, dot, normalize, rotateBasis, scale } from './vectors.js';
 
-export const MOST_DROPPED = 6;
-export const FARTHEST_DROPPED_KM = 300;
-const PUSHED_BACK_KM_S = 0.0015;
+export const SOLID_WITHIN_KM = 5;
+const PUSHED_AWAY_KM_S = 0.0015;
 const TUMBLE_RADIANS_PER_SECOND = [0.02, 0.1];
+const TUMBLE_SHARE_OF_PUSH = 0.5;
+const BESIDE_AXIS_M = 0.1;
+const NO_PUSH = [0, 0, 0];
 
-function wholeShape(entries) {
-  const vehicle = assemble({ parts: entries });
-  vehicle.attached = new Set(vehicle.entries.map(({ id }) => id));
-  return shapeOf(vehicle);
+function awayFromRocket([x, y, z], rocketCentreZ, basis) {
+  if (Math.hypot(x, y) > BESIDE_AXIS_M) return normalize(add(scale(basis.up, x), scale(basis.right, y)));
+  return scale(basis.forward, z < rocketCentreZ ? -1 : 1);
 }
 
-export function dropAway(entries, { state, basis, model }) {
-  const spin = Math.random() * 2 * Math.PI;
-  const axis = normalize(add(scale(basis.up, Math.cos(spin)), scale(basis.right, Math.sin(spin))));
+function tumbleOf(away, basis, reachM) {
+  const angle = Math.random() * 2 * Math.PI;
+  const across = Math.abs(dot(away, basis.forward)) > 0.5 ? basis.right : basis.forward;
+  const axis = add(scale(across, Math.cos(angle)), scale(cross(away, across), Math.sin(angle)));
   const [slowest, fastest] = TUMBLE_RADIANS_PER_SECOND;
-  const pushedBack = state.velocityKmS ? { ...state, velocityKmS: add(state.velocityKmS, scale(basis.forward, -PUSHED_BACK_KM_S)) } : state;
-  return { model, state: pushedBack, basis: { ...basis }, shape: wholeShape(entries), tumble: { axis, rate: slowest + Math.random() * (fastest - slowest) }, fromSunKm: null };
+  return scale(axis, Math.min(slowest + Math.random() * (fastest - slowest), (TUMBLE_SHARE_OF_PUSH * PUSHED_AWAY_KM_S * 1000) / reachM));
 }
 
-export function stepDropped(stage, { settle, ...flight }) {
-  if (stage.state.landedKm) return stage;
-  const seconds = (flight.toMs - flight.fromMs) / 1000;
-  const basis = rotateBasis(stage.basis, stage.tumble.axis, stage.tumble.rate * seconds);
-  const moved = flown(stage.state, { ...flight, pushKmS2: [0, 0, 0], drag: { airOf: flight.airOf, craft: { noseward: basis.forward, ...stage.shape } } });
-  return { ...stage, basis, state: moved.landed ? settle(moved.state) : moved.state };
+export function dropAway(entries, { state, basis, bottomM, rocketCentreZ }) {
+  return connectedPieces(entries).map((parts) => {
+    const { kg, momentsKgM2, ownAxis, solid } = rigidOf(parts, bottomM);
+    const away = awayFromRocket(solid.centreM, rocketCentreZ, basis);
+    return {
+      model: modelOfParts(parts, bottomM),
+      state: { ...state, positionKm: add(state.positionKm, centreOffsetKm(solid, basis)), velocityKmS: add(state.velocityKmS, scale(away, PUSHED_AWAY_KM_S)) },
+      basis: { ...basis },
+      spin: tumbleOf(away, basis, solid.reachM),
+      shape: dragShapeOf(parts, ownAxis),
+      kg,
+      momentsKgM2,
+      solid,
+    };
+  });
 }
 
+function turned({ basis, spin }, seconds) {
+  const rate = Math.hypot(...spin);
+  return rate ? rotateBasis(basis, scale(spin, 1 / rate), rate * seconds) : basis;
+}
+
+export function stepDropped(stage, { near, airOf, solidGroundKm, ...flight }) {
+  const basis = turned(stage, (flight.toMs - flight.fromMs) / 1000);
+  const touchKm = (body, positionKm) => solidGroundKm(body, positionKm) + lowestReachM(stage.solid, basis, normalize(positionKm)) / 1000;
+  const rules = near ? { groundKm: touchKm, drag: { airOf, craft: { noseward: basis.forward, ...stage.shape } } } : { groundKm: ({ radiusKm }) => radiusKm, groundWatchShare: 1 };
+  const moved = flown(stage.state, { ...flight, ...rules, pushKmS2: NO_PUSH });
+  return moved.landed ? null : { ...stage, basis, state: moved.state };
+}
+
+export const originKm = ({ state, solid, basis }) => add(state.positionKm, scale(centreOffsetKm(solid, basis), -1));

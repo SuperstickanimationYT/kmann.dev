@@ -19,7 +19,9 @@ export const CANOPY_STEPS = 4;
 
 const anglesOf = (copies) => Array.from({ length: copies }, (_, k) => (2 * Math.PI * k) / copies);
 
-const centresOf = ({ x, copies }) => anglesOf(copies).map((angle) => [x * Math.cos(angle), x * Math.sin(angle)]);
+export const copyAngles = ({ copies, angle = 0 }) => anglesOf(copies).map((turn) => turn + angle);
+
+const centresOf = ({ x, ...part }) => copyAngles(part).map((angle) => [x * Math.cos(angle), x * Math.sin(angle)]);
 
 const SHAPES = {
   capsule(b, at, { widthM, heightM }) {
@@ -96,7 +98,7 @@ const RTG_FIN = { count: 8, thicknessM: 0.02, coreShare: 0.4 };
 
 function solarPanelsAt(b, part, bottomZ) {
   const { widthM, heightM } = PARTS.solarPanel;
-  for (const angle of anglesOf(part.copies)) {
+  for (const angle of copyAngles(part)) {
     const outward = [Math.cos(angle), Math.sin(angle), 0];
     const centre = [part.x * outward[0], part.x * outward[1], bottomZ + heightM / 2];
     b.panel(centre, [widthM, heightM], { across: outward, normal: [-Math.sin(angle), Math.cos(angle), 0] });
@@ -105,7 +107,7 @@ function solarPanelsAt(b, part, bottomZ) {
 
 function legsAt(b, part, bottomZ) {
   const { widthM, heightM } = PARTS.legs;
-  for (const angle of anglesOf(part.copies)) {
+  for (const angle of copyAngles(part)) {
     const out = (radius, lift) => [radius * Math.cos(angle), radius * Math.sin(angle), bottomZ + lift];
     const foot = out(part.x + widthM / 2, LEG.footRadiusM * 0.2);
     b.tube(out(part.x - widthM / 2, heightM), foot, LEG.strutRadiusM, grey, { sides: 6 });
@@ -117,7 +119,7 @@ function legsAt(b, part, bottomZ) {
 const zOf = (y, bottomM) => y - bottomM - FEET_BELOW_ORIGIN_M;
 
 export function modelOfParts(parts, bottomM) {
-  const name = `rocket ${bottomM} ${JSON.stringify(parts.map(({ type, x, y, copies, lengthM }) => [type, x, y, copies, lengthM]))}`;
+  const name = `rocket ${bottomM} ${JSON.stringify(parts.map(({ type, x, y, copies, lengthM, angle }) => [type, x, y, copies, lengthM, angle]))}`;
   addModel(name, (b) => {
     for (const part of parts) {
       if (part.type === 'legs') legsAt(b, part, zOf(part.y, bottomM));

@@ -6,7 +6,7 @@ import { burnKmS, closestApproach, cutAtBurn, secondsToApsis, stateOnPath } from
 import { cameraBasis, cameraPole, swungAround } from './rocket-camera.js';
 import { modelNamed } from './spacecraft-models.js';
 import { CANOPY_STEPS, canopyModel, canopyTopZ, FEET_BELOW_ORIGIN_M, modelOfParts, nozzlesOf, podsOf } from './rocket-model.js';
-import { dropAway, FARTHEST_DROPPED_KM, MOST_DROPPED, stepDropped } from './dropped-stages.js';
+import { dropAway, originKm, SOLID_WITHIN_KM, stepDropped } from './dropped-stages.js';
 import { exhaustOf } from './rocket-exhaust.js';
 import { glowOf } from './reentry-glow.js';
 import { airAround, airTorque, airVelocityKmS, densityAt, dynamicPressurePa, fallThroughAir, insideAir, seaLevelsOfPressure } from './air-drag.js';
@@ -21,6 +21,8 @@ import { circularOrbit, FASTEST_BURN_RATE, flown, gravityWells, orbitalPlanePole
 import { KM_PER_AU, KM_PER_PC, sunShareVisible } from './solar-system.js';
 import { SYSTEM_REACH_PC } from './planetary-systems.js';
 import { drawRocketPath, rocketPathColour } from './orbits.js';
+import { centreOffsetKm, collide } from './rigid-bodies.js';
+import { rigidRocket } from './rocket-pieces.js';
 import { nextDayMs } from './next-day.js';
 import { capRate, capRateWithin, runUntil, simNow } from './sim-clock.js';
 import { EYE_HEIGHT_METRES } from './terrain.js';
@@ -37,6 +39,7 @@ const THROTTLE_STEP = 0.1;
 const CANOPY_OPENING_SECONDS = 8;
 const TRAIL_SLOWEST_KM_S = 0.002;
 const SAFE_LANDING_KM_S = { legs: 0.008, parachute: 0.01, bare: 0.003 };
+const BUMP_WORTH_SAYING_M_S = 0.5;
 const LAUNCH_PAD = { world: 'Earth', name: 'Launch Complex 39A at Kennedy Space Center, Florida', latitude: 28.6083 * DEGREES, longitude: -80.6041 * DEGREES };
 const OUTSIDE_VIEW_PATH_SHARE = 3;
 const OUTSIDE_VIEW_NEAREST_RADII = 1;
@@ -299,8 +302,10 @@ export function createSpaceAgency(host) {
     rocket.warnedDry = false;
     if (dropped.length) {
       refreshRocketLook();
-      rocket.dropped = [...rocket.dropped, dropAway(dropped, { state: rocket.state, basis: host.game.ship, model: modelOfParts(dropped, bottomM) })].slice(-MOST_DROPPED);
-      if (rocket.state.positionKm) rocket.state = { ...rocket.state, positionKm: add(rocket.state.positionKm, scale(host.game.ship.forward, (rocket.bottomM - bottomM) / 1000)) };
+      if (rocket.state.positionKm) {
+        rocket.dropped.push(...dropAway(dropped, { state: rocket.state, basis: host.game.ship, bottomM, rocketCentreZ: rigidRocket(rocket.vehicle, bottomM).solid.centreM[2] }));
+        rocket.state = { ...rocket.state, positionKm: add(rocket.state.positionKm, scale(host.game.ship.forward, (rocket.bottomM - bottomM) / 1000)) };
+      }
     }
     const lostLastEngine = rocket.enginesOn && !rocket.hasEngines;
     if (lostLastEngine) rocket.enginesOn = false;
@@ -402,13 +407,14 @@ export function createSpaceAgency(host) {
     const ms = host.solarBodiesPlacedMs;
     const { star, wells } = gravityWells(host.solarBodies);
     const felt = feltWells(wells);
+    const stateBefore = rocket.state;
     const fresh = !rocket.state || rocket.camera !== host.game.camera || rocket.system !== host.system || !wells.has(rocket.state.holder);
     if (fresh) {
       if (rocket.plan) endPlan();
       const firstStart = !rocket.state;
       if (firstStart) rebuildRocket(rocketDesign);
       else arriveByWarp();
-      rocket.dropped = [];
+      if (rocket.system !== host.system) rocket.dropped = [];
       const well = wellAround(wells, star, framedFromSunKm);
       const onPad = firstStart && padStart(wells, well, ms);
       rocket.state = onPad || rocketStart(well, subtract(framedFromSunKm, well.body.fromSunKm), ms, wells);
@@ -431,7 +437,11 @@ export function createSpaceAgency(host) {
       warnOfHeat();
       if (flight.landed) touchDown(wells.get(flight.state.holder), flight.ms);
     }
-    if (!fresh) stepDroppedStages(felt, bodiesBefore, ms);
+    if (rocket.dropped.length) {
+      const stagesBefore = rocket.dropped;
+      stepDroppedStages(felt, fresh ? host.system.place(rocket.ms) : bodiesBefore, ms);
+      if (!fresh) bumpStages(stateBefore, stagesBefore, (ms - rocket.ms) / 1000);
+    }
     if (!fresh) watchParachute(wells.get(rocket.state.holder).body);
     rocket.stepSeconds = fresh ? 0 : (ms - rocket.ms) / 1000;
     if (rocket.firing && rocket.stepSeconds > 0 && !cheats.unlimitedFuel) burn(rocket.vehicle, rocket.stepSeconds, rocket.firing);
@@ -539,15 +549,49 @@ export function createSpaceAgency(host) {
   }
 
   function stepDroppedStages(wells, bodiesBefore, ms) {
-    const settle = (state) => {
-      const { body } = wells.get(state.holder);
-      return { holder: state.holder, landedKm: toBodyLocal(body, scale(state.positionKm, lowestDistanceKm(body, state.positionKm) / Math.hypot(...state.positionKm))) };
-    };
-    const flight = { wells, before: bodiesBefore ?? host.solarBodies, now: host.solarBodies, fromMs: rocket.ms, toMs: ms, placeAt: host.system.place, groundKm: lowestDistanceKm, airOf: cheats.noDrag ? () => null : rocketAir, settle };
-    const rocketKm = offsetOf(rocket.state);
-    rocket.dropped = rocket.dropped
-      .map((stage) => stepDropped(stage, flight))
-      .filter(({ state }) => state.holder === rocket.state.holder && Math.hypot(...subtract(offsetOf(state), rocketKm)) < FARTHEST_DROPPED_KM);
+    const solidGroundKm = (body, offsetKm) => lowestDistanceKm(body, offsetKm) - EYE_HEIGHT_METRES / 1000;
+    const flight = { wells, before: bodiesBefore ?? host.solarBodies, now: host.solarBodies, fromMs: rocket.ms, toMs: ms, placeAt: host.system.place, solidGroundKm, airOf: cheats.noDrag ? () => null : rocketAir };
+    rocket.dropped = rocket.dropped.map((stage) => stepDropped(stage, { ...flight, near: nearRocket(stage) })).filter(Boolean);
+  }
+
+  const nearRocket = ({ state }) => state.holder === rocket.state.holder && Math.hypot(...subtract(state.positionKm, offsetOf(rocket.state))) < SOLID_WITHIN_KM;
+
+  function rocketAsBody(stateBefore) {
+    const { state, spin } = rocket;
+    const { ship } = host.game;
+    const body = bodyNamed(state.holder);
+    const { kg, momentsKgM2, solid } = rigidRocket(rocket.vehicle, rocket.bottomM);
+    const centreKm = centreOffsetKm(solid, ship);
+    const nowKm = add(offsetOf(state), centreKm);
+    const velocityKmS = state.velocityKmS ?? cross(scale(body.north, spinRadiansPerSecond(body)), nowKm);
+    return { solid, basis: ship, kg, momentsKgM2, spin, fixed: Boolean(state.landedKm), beforeKm: add(offsetOf(stateBefore), centreKm), nowKm, velocityKmS };
+  }
+
+  function bumpStages(stateBefore, stagesBefore, seconds) {
+    const { holder } = rocket.state;
+    const before = new Map(stagesBefore.map(({ solid, state }) => [solid, state]));
+    const near = rocket.dropped.filter((stage) => nearRocket(stage) && before.get(stage.solid).holder === holder);
+    if (!near.length || stateBefore.holder !== holder) return;
+    const solids = [rocketAsBody(stateBefore), ...near.map((stage) => ({ ...stage, beforeKm: before.get(stage.solid).positionKm, nowKm: stage.state.positionKm, velocityKmS: stage.state.velocityKmS }))];
+    const [{ nowKm: aroundKm, velocityKmS: withKmS }] = solids;
+    const metres = (vectorKm, fromKm) => scale(subtract(vectorKm, fromKm), 1000);
+    const bumped = collide(solids.map((solid) => ({ ...solid, startM: metres(solid.beforeKm, aroundKm), endM: metres(solid.nowKm, aroundKm), velocityMS: metres(solid.velocityKmS, withKmS) })), seconds);
+    if (!bumped) return;
+    const [rocketMoved, ...stagesMoved] = bumped.moved;
+    const carried = (state, { shiftM, kickMS }) => ({ ...state, positionKm: add(state.positionKm, scale(shiftM, 0.001)), velocityKmS: add(state.velocityKmS, scale(kickMS, 0.001)) });
+    if (rocket.state.positionKm) {
+      rocket.state = carried(rocket.state, rocketMoved);
+      rocket.spin = add(rocket.spin, rocketMoved.spinKick);
+    }
+    const moves = new Map(near.map((stage, k) => [stage, stagesMoved[k]]));
+    rocket.dropped = rocket.dropped.map((stage) => (moves.has(stage) ? { ...stage, state: carried(stage.state, moves.get(stage)), spin: add(stage.spin, moves.get(stage).spinKick) } : stage));
+    tellOfBump(Math.max(0, ...bumped.hits.filter(({ between }) => between.includes(0)).map(({ closingMS }) => closingMS)));
+  }
+
+  function tellOfBump(speedMS) {
+    if (speedMS < BUMP_WORTH_SAYING_M_S) return;
+    const survived = cheats.indestructible || speedMS / 1000 <= SAFE_LANDING_KM_S.bare;
+    showStatus(`${survived ? 'Bumped' : 'Hit'} a dropped stage at ${formatRocketSpeed(speedMS / 1000)}.${survived ? '' : ' A real ship would not survive that.'}`, 6);
   }
 
   const systemEdgeKm = () => SYSTEM_REACH_PC * KM_PER_PC;
@@ -574,7 +618,7 @@ export function createSpaceAgency(host) {
     body.exhaust = rocketExhaust(body);
     body.glow = rocketGlow(body);
     const dropped = rocket.dropped.map((stage, k) => {
-      const fromSunKm = add(bodyNamed(stage.state.holder).fromSunKm, offsetOf(stage.state));
+      const fromSunKm = add(bodyNamed(stage.state.holder).fromSunKm, originKm(stage));
       return { body: craftBody(`${DROPPED_NAME} ${k + 1}`, stage.model, fromSunKm, stage.state, stage.basis), offsetKm: subtract(fromSunKm, eyeFromSunKm) };
     });
     return [{ body, offsetKm: rocket.shipFromEyeKm }, ...canopyInView(here, craftBody), ...dropped];
@@ -1254,8 +1298,14 @@ export function createSpaceAgency(host) {
       ship = rotateBasis(ship, scale(rocket.spin, 1 / rate), rate * stepSeconds);
       turned = true;
     }
-    if (turned) host.game.ship = orthonormal(ship.forward, ship.up);
+    if (turned) turnAboutCentre(orthonormal(ship.forward, ship.up));
     return turned;
+  }
+
+  function turnAboutCentre(ship) {
+    const centreKm = (inertiaOf(rocket.vehicle).centreM - rocket.bottomM - FEET_BELOW_ORIGIN_M) / 1000;
+    rocket.state = { ...rocket.state, positionKm: add(rocket.state.positionKm, scale(subtract(host.game.ship.forward, ship.forward), centreKm)) };
+    host.game.ship = ship;
   }
 
   function turningAuthority() {

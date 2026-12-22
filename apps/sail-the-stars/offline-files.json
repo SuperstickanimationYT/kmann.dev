@@ -1,5 +1,5 @@
 {
-  "bytes": 11386165,
+  "bytes": 11405123,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -159,6 +159,7 @@
     "js/reentry-glow.js",
     "js/reentry-heating.js",
     "js/renderer.js",
+    "js/rigid-bodies.js",
     "js/ring-profile.js",
     "js/river-ribbons.js",
     "js/rivers.js",
@@ -170,6 +171,7 @@
     "js/rocket-forecast.js",
     "js/rocket-model.js",
     "js/rocket-path.js",
+    "js/rocket-pieces.js",
     "js/rocket-power.js",
     "js/rocket-stages.js",
     "js/rocket.js",
