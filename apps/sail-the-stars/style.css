@@ -430,8 +430,13 @@
 }
 
 .fh-time strong,
-.fh-burn strong {
+.fh-burn strong,
+.fh-burn .fh-burn-transfer {
   color: var(--text-strong);
+}
+
+.fh-burn-transfer:empty {
+  display: none;
 }
 
 .fh-burn-steps {

@@ -127,11 +127,13 @@
     <p data-pick-kind></p>
     <dl data-pick-facts></dl>
     <p class="fh-pick-note" data-pick-note></p>
-    <div class="fh-actions fh-pick-warp"><button type="button" class="fh-primary" data-pick-warp data-needs-warp-cheat>Warp here</button><button type="button" data-pick-mission-start hidden></button></div>
+    <p class="fh-pick-note" data-pick-transfer-news></p>
+    <div class="fh-actions fh-pick-warp"><button type="button" class="fh-primary" data-pick-warp data-needs-warp-cheat>Warp here</button><button type="button" class="fh-primary" data-pick-transfer hidden></button><button type="button" data-pick-mission-start hidden></button></div>
   </aside>
   <aside class="fh-burn" data-burn hidden aria-label="Planned burn">
     <button type="button" class="fh-pick-close" data-burn-close aria-label="Close the burn plan">&times;</button>
     <h2>Planned burn</h2>
+    <p class="fh-burn-transfer" data-burn-transfer></p>
     <div class="fh-burn-steps">
       <span>Burn in</span><button type="button" data-burn-nudge="time" data-sign="-1" aria-label="Earlier" title="Earlier ([)">&minus;</button><strong data-burn-value="time"></strong><button type="button" data-burn-nudge="time" data-sign="1" aria-label="Later" title="Later (])">+</button>
       <span>Prograde</span><button type="button" data-burn-nudge="prograde" data-sign="-1" aria-label="Less prograde" title="Retrograde (1)">&minus;</button><strong data-burn-value="prograde"></strong><button type="button" data-burn-nudge="prograde" data-sign="1" aria-label="More prograde" title="Prograde (2)">+</button>

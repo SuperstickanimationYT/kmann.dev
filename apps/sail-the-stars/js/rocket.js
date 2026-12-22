@@ -130,18 +130,6 @@ function relativeMotion(placeAt, ms, child, parent) {
   return { positionKm: scale(add(before, after), 0.5), velocityKmS: scale(subtract(after, before), 1000 / (2 * PLACING_STEP_MS)) };
 }
 
-export function relativeMotions(placeAt, ms, wells) {
-  const [before, after] = [placeAt(ms - PLACING_STEP_MS), placeAt(ms + PLACING_STEP_MS)].map(placesOf);
-  const motions = new Map();
-  for (const [name, { parent }] of wells) {
-    if (!parent) continue;
-    const offsetIn = (places) => subtract(places.get(name), places.get(parent));
-    const [from, to] = [offsetIn(before), offsetIn(after)];
-    motions.set(name, { positionKm: scale(add(from, to), 0.5), velocityKmS: scale(subtract(to, from), 1000 / (2 * PLACING_STEP_MS)) });
-  }
-  return motions;
-}
-
 const ANY_RANGE = { lowest: 0, highest: Infinity };
 
 function orbitRange(state, gm) {
@@ -174,7 +162,7 @@ function coastFor(state, gm, seconds) {
   return { ...state, positionKm: position, velocityKmS: velocity };
 }
 
-const placesOf = (bodies) => new Map(bodies.map(({ name, fromSunKm }) => [name, fromSunKm]));
+export const placesOf = (bodies) => new Map(bodies.map(({ name, fromSunKm }) => [name, fromSunKm]));
 
 function childrenAcross(wells, holderName, before, now) {
   const offsetIn = (places, name) => subtract(places.get(name), places.get(holderName));
