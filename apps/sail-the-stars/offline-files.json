@@ -1,5 +1,5 @@
 {
-  "bytes": 11518824,
+  "bytes": 11529137,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -117,6 +117,7 @@
     "js/giants.js",
     "js/gl.js",
     "js/glide-path.js",
+    "js/granules.js",
     "js/graphics-loss.js",
     "js/grey-image.js",
     "js/ground-patches.js",
