@@ -417,7 +417,7 @@ export function createSpaceAgency(host) {
     const { positionKm, velocityKmS } = rocket.state;
     const offsetKm = scale(positionKm, lowestDistanceKm(well.body, positionKm) / Math.hypot(...positionKm));
     const hitKmS = Math.hypot(...subtract(velocityKmS, groundVelocityKmS(well.body, offsetKm, ms)));
-    rocket.state = { holder: well.body.name, landedKm: toBodyLocal(well.body, offsetKm) };
+    rocket.state = { holder: well.body.name, landedKm: toBodyLocal(well.body, offsetKm), beforeGroundMap: groundMapPending(well.body) };
     const name = spokenName(well.body);
     const safe = safeLanding();
     const survived = cheats.indestructible || hitKmS <= safe.kmS;
