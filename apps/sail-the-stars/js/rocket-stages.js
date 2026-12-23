@@ -131,6 +131,8 @@ function rectsTouch(p, q) {
   return stacked || beside;
 }
 
+export const partContents = (part) => JSON.stringify([part.type, part.x, part.y, part.copies, part.around?.x, part.around?.copies, specOf(part).heightM]);
+
 export const touching = (a, b) => anyPair(a, b, rectsTouch);
 
 const rests = (upper, lower) => anyPair(upper, lower, (p, q) => Math.abs(p.bottom - q.top) < TOUCHING_M && overlap(p.left, p.right, q.left, q.right));

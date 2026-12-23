@@ -196,7 +196,7 @@
       <button type="button" data-rotate-with aria-pressed="false" aria-description="Turn along with its spin" hidden><svg class="fh-icon" aria-hidden="true"><use href="#icon-rotate"/></svg><span class="fh-name">Rotate with</span></button>
       <button type="button" data-visibility-open aria-expanded="false" aria-controls="fh-visibility" aria-description="Show or hide atmospheres, stars, nebulae, galaxies, planets, moons and orbits"><svg class="fh-icon" aria-hidden="true"><use href="#icon-eye"/></svg><span class="fh-name">Visibility</span></button>
       <button type="button" data-solar-filter aria-pressed="false" aria-description="Look through a solar filter: star disks dim enough to show their darker edges, everything else goes black" aria-keyshortcuts="H"><svg class="fh-icon" aria-hidden="true"><use href="#icon-solar-filter"/></svg><span class="fh-name">Solar filter</span></button>
-      <button type="button" data-missions-open data-agency-only data-career-only aria-expanded="false" aria-controls="fh-missions" aria-description="What Career asks of your rockets, and what's done"><svg class="fh-icon" aria-hidden="true"><use href="#icon-missions"/></svg><span class="fh-name">Missions</span></button>
+      <button type="button" data-missions-open data-agency-only data-career-only aria-expanded="false" aria-controls="fh-missions" aria-description="Your money, what Career asks of your rockets, and what's done"><svg class="fh-icon" aria-hidden="true"><use href="#icon-missions"/></svg><span class="fh-name">Missions</span></button>
       <button type="button" data-cheats-open data-agency-only data-sandbox-only aria-expanded="false" aria-controls="fh-cheats" aria-description="Bend the rules for your rocket: gravity, crashes, drag, heat, daylight, fuel"><svg class="fh-icon" aria-hidden="true"><use href="#icon-cheats"/></svg><span class="fh-name">Cheats</span></button>
       <button type="button" data-time-open aria-pressed="false" aria-description="Change the date and how fast time runs" hidden><svg class="fh-icon" aria-hidden="true"><use href="#icon-time"/></svg><span class="fh-name">Time</span></button>
       <button type="button" class="fh-touch-only" data-align aria-description="Point the ship where you look" aria-keyshortcuts="C" hidden><svg class="fh-icon" aria-hidden="true"><use href="#icon-align"/></svg><span class="fh-name">Point ship</span></button>
@@ -214,6 +214,7 @@
     <div class="fh-toggle-panel" id="fh-missions" data-missions data-agency-only data-career-only hidden>
       <button type="button" class="fh-panel-close" data-panel-close aria-label="Close Missions">&times;</button>
       <h2 data-missions-title>Missions</h2>
+      <p class="fh-missions-money" data-missions-money></p>
       <ol class="fh-missions" data-missions-list></ol>
     </div>
     <div class="fh-toggle-panel" id="fh-cheats" data-cheats data-agency-only data-sandbox-only hidden>
@@ -282,6 +283,7 @@
       </div>
       <ol class="fh-editor-stages" data-editor-stages></ol>
       <p data-editor-total></p>
+      <p data-editor-cost hidden></p>
       <p class="fh-editor-hint">&#9650; and &#9660; move a part to an earlier or later stage. A separator drops everything below or beside it; engines fire once their stage has fuel and nothing under the nozzle. The numbers assume each stage goes as soon as the engines it drops run dry.</p>
       <ul class="fh-editor-warnings" data-editor-warnings></ul>
       <div class="fh-editor-actions">
@@ -313,7 +315,7 @@
       <p class="fh-menu-step-title">Space Agency</p>
       <button type="button" data-menu-rules="sandbox"><strong>Sandbox</strong><span>Cheats on hand: switch off gravity, drag, heat and more</span></button>
       <button type="button" data-menu-rules="realistic"><strong>Realistic</strong><span>No cheats, and liquid oxygen boils off in space</span></button>
-      <button type="button" data-menu-rules="career"><strong>Career</strong><span>No cheats, no boil-off, and missions from first spaceflight to Jupiter</span></button>
+      <button type="button" data-menu-rules="career"><strong>Career</strong><span>No cheats, no boil-off, and missions that pay for your rockets, from first spaceflight to Jupiter</span></button>
       <button type="button" class="fh-menu-back" data-menu-back><strong>Back</strong></button>
     </div>
   </nav>

@@ -1,67 +1,98 @@
+import { blueprintOf, formatMoney, launchPriceM, toTenths } from './launch-cost.js';
+import { DEFAULT_DESIGN } from './rocket-stages.js';
 import { openPanelWith } from './toggle-menu.js';
 
 const STORAGE_KEY = 'sail-the-stars-career';
 const KARMAN_LINE_KM = 100;
+const MADE_UP_STARTING_FUND_M = 70;
+const BASIC_ROCKET_PRICE_M = launchPriceM(DEFAULT_DESIGN.parts, false);
+const MOST_BLUEPRINTS_KEPT = 50;
 
 export const MISSIONS = [
-  { key: 'space', name: 'Reach space', about: 'Climb past 100 km above Earth, the Kármán line.' },
-  { key: 'orbitEarth', name: 'Orbit Earth', about: 'Coast on a path whose lowest point stays above the air.' },
-  { key: 'comeHome', name: 'Come home', about: 'Land safely on Earth after reaching space.' },
-  { key: 'photoMoon', name: 'Photograph the Moon', about: 'Take a LORRI picture with the Moon in it.' },
-  { key: 'reachMoon', name: 'Reach the Moon', about: "Fly close enough that the Moon's gravity holds the rocket." },
-  { key: 'orbitMoon', name: 'Orbit the Moon', about: 'Coast on a path whose lowest point clears the ground.' },
-  { key: 'landMoon', name: 'Land on the Moon', about: 'Touch down slowly enough to survive.' },
-  { key: 'moonAndBack', name: 'Moon and back', about: 'Land safely on Earth after landing on the Moon, in one flight.' },
-  { key: 'orbitMars', name: 'Orbit Mars', about: 'Coast around Mars with the lowest point above its air.' },
-  { key: 'landMars', name: 'Land on Mars', about: 'Touch down slowly enough to survive.' },
-  { key: 'reachJupiter', name: 'Reach Jupiter', about: "Fly close enough that Jupiter's gravity holds the rocket." },
+  { key: 'space', rewardM: 10, name: 'Reach space', about: 'Climb past 100 km above Earth, the Kármán line.' },
+  { key: 'orbitEarth', rewardM: 25, name: 'Orbit Earth', about: 'Coast on a path whose lowest point stays above the air.' },
+  { key: 'comeHome', rewardM: 20, name: 'Come home', about: 'Land safely on Earth after reaching space.' },
+  { key: 'photoMoon', rewardM: 20, name: 'Photograph the Moon', about: 'Launch, then take a LORRI picture with the Moon in it.' },
+  { key: 'reachMoon', rewardM: 40, name: 'Reach the Moon', about: "Fly close enough that the Moon's gravity holds the rocket." },
+  { key: 'orbitMoon', rewardM: 50, name: 'Orbit the Moon', about: 'Coast on a path whose lowest point clears the ground.' },
+  { key: 'landMoon', rewardM: 80, name: 'Land on the Moon', about: 'Touch down slowly enough to survive.' },
+  { key: 'moonAndBack', rewardM: 120, name: 'Moon and back', about: 'Land safely on Earth after landing on the Moon, in one flight.' },
+  { key: 'orbitMars', rewardM: 120, name: 'Orbit Mars', about: 'Coast around Mars with the lowest point above its air.' },
+  { key: 'landMars', rewardM: 160, name: 'Land on Mars', about: 'Touch down slowly enough to survive.' },
+  { key: 'reachJupiter', rewardM: 200, name: 'Reach Jupiter', about: "Fly close enough that Jupiter's gravity holds the rocket." },
 ];
 
 const ORBIT_MISSIONS = { Earth: 'orbitEarth', Moon: 'orbitMoon', Mars: 'orbitMars' };
 const LANDING_MISSIONS = { Moon: 'landMoon', Mars: 'landMars' };
 const ARRIVAL_MISSIONS = { Moon: 'reachMoon', Jupiter: 'reachJupiter' };
 
-function recallDone() {
+const rewardOf = (key) => MISSIONS.find((mission) => mission.key === key).rewardM;
+const earnedBy = (keys) => keys.reduce((sum, key) => sum + rewardOf(key), 0);
+
+function recallCareer() {
+  let kept = {};
   try {
-    const kept = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}').missions;
-    return new Set(MISSIONS.map(({ key }) => key).filter((key) => kept?.includes(key)));
-  } catch {
-    return new Set();
-  }
+    kept = JSON.parse(localStorage.getItem(STORAGE_KEY)) ?? {};
+  } catch {}
+  const done = MISSIONS.map(({ key }) => key).filter((key) => kept.missions?.includes(key));
+  const moneyM = Number.isFinite(kept.moneyM) ? kept.moneyM : MADE_UP_STARTING_FUND_M + earnedBy(done);
+  return { done: new Set(done), moneyM, flown: Array.isArray(kept.flown) ? kept.flown : [] };
 }
 
-function keepDone(done) {
+function keepCareer({ done, moneyM, flown }) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ missions: [...done] }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ missions: [...done], moneyM, flown }));
   } catch {}
 }
 
-function missionItem({ key, name, about }, done) {
+function missionItem({ key, name, about, rewardM }, done) {
   const item = document.createElement('li');
   item.classList.toggle('fh-mission-done', done.has(key));
-  item.append(Object.assign(document.createElement('strong'), { textContent: name }), Object.assign(document.createElement('span'), { textContent: about }));
+  item.append(Object.assign(document.createElement('strong'), { textContent: name }), Object.assign(document.createElement('small'), { textContent: formatMoney(rewardM) }), Object.assign(document.createElement('span'), { textContent: about }));
   return item;
 }
 
-export function createCareer({ playing, openButton, panel, list, title, announce }) {
-  const done = recallDone();
-  let flight = { counts: false, marks: new Set() };
+export function createCareer({ playing, openButton, panel, list, title, money, announce }) {
+  const career = recallCareer();
+  const { done } = career;
+  let flight = { fromPad: false, launched: false, marks: new Set() };
+
+  function priceOfLaunch(parts) {
+    const flownBefore = career.flown.includes(blueprintOf(parts));
+    return { priceM: launchPriceM(parts, flownBefore), flownBefore };
+  }
+
+  const nextFlightFundM = () => (career.moneyM < BASIC_ROCKET_PRICE_M ? MADE_UP_STARTING_FUND_M : career.moneyM);
+
+  function setMoney(moneyM) {
+    career.moneyM = toTenths(moneyM);
+    keepCareer(career);
+    showMissions();
+  }
+
+  function refill() {
+    const fundM = nextFlightFundM();
+    if (fundM === career.moneyM) return '';
+    setMoney(fundM);
+    return `You had less than the default rocket's ${formatMoney(BASIC_ROCKET_PRICE_M)}, so your money is back up to ${formatMoney(fundM)}.`;
+  }
 
   function showMissions() {
     title.textContent = `Missions: ${done.size} of ${MISSIONS.length} done`;
+    money.textContent = `Money: ${formatMoney(career.moneyM)}. You pay when the rocket leaves the pad, half if you flew the same blueprint before.`;
     list.replaceChildren(...MISSIONS.map((mission) => missionItem(mission, done)));
   }
 
   const setOpen = openPanelWith(openButton, panel);
 
   function complete(keys) {
-    const fresh = keys.filter((key) => playing() && flight.counts && !done.has(key));
+    const fresh = keys.filter((key) => playing() && flight.launched && !done.has(key));
     if (!fresh.length) return;
     for (const key of fresh) done.add(key);
-    keepDone(done);
-    showMissions();
+    const rewardM = earnedBy(fresh);
+    setMoney(career.moneyM + rewardM);
     const names = fresh.map((key) => MISSIONS.find((mission) => mission.key === key).name).join(', ');
-    announce(`${fresh.length > 1 ? 'Missions' : 'Mission'} done: ${names}. ${done.size} of ${MISSIONS.length}.`);
+    announce(`${fresh.length > 1 ? 'Missions' : 'Mission'} done: ${names}. You earned ${formatMoney(rewardM)}. ${done.size} of ${MISSIONS.length} missions done.`);
   }
 
   showMissions();
@@ -69,7 +100,24 @@ export function createCareer({ playing, openButton, panel, list, title, announce
   return {
     close: () => setOpen(false),
     newFlight(fromPad) {
-      flight = { counts: fromPad, marks: new Set() };
+      flight = { fromPad, launched: false, marks: new Set() };
+      return playing() && fromPad ? refill() : '';
+    },
+    costOf(parts) {
+      if (!playing() || !flight.fromPad || !parts.length) return null;
+      const { priceM, flownBefore } = priceOfLaunch(parts);
+      const fundM = nextFlightFundM();
+      return { price: formatMoney(priceM), flownBefore, fund: formatMoney(fundM), refilled: fundM > career.moneyM, affordable: priceM <= fundM };
+    },
+    payForLaunch(parts) {
+      if (!playing() || !flight.fromPad) return { paid: true, news: '' };
+      const { priceM } = priceOfLaunch(parts);
+      if (priceM > career.moneyM) return { paid: false, news: `This rocket costs ${formatMoney(priceM)} to launch and you have ${formatMoney(career.moneyM)}. Build a cheaper one.` };
+      flight.launched = true;
+      const blueprint = blueprintOf(parts);
+      career.flown = [...career.flown.filter((flown) => flown !== blueprint), blueprint].slice(-MOST_BLUEPRINTS_KEPT);
+      setMoney(career.moneyM - priceM);
+      return { paid: true, news: `Launch paid: ${formatMoney(priceM)}. ${formatMoney(career.moneyM)} left.` };
     },
     observe({ holder, altitudeKm, orbiting }) {
       const inSpace = holder === 'Earth' && altitudeKm >= KARMAN_LINE_KM;
@@ -78,7 +126,7 @@ export function createCareer({ playing, openButton, panel, list, title, announce
     },
     landed({ holder, survived }) {
       if (!survived) {
-        flight.counts = false;
+        flight.launched = false;
         return;
       }
       if (LANDING_MISSIONS[holder]) flight.marks.add(LANDING_MISSIONS[holder]);

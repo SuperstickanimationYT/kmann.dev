@@ -148,9 +148,18 @@
   counter-reset: mission;
 }
 
+.fh-missions-money {
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+
+.fh-missions small {
+  color: var(--text-strong);
+}
+
 .fh-missions li {
   display: grid;
-  grid-template-columns: 22px 1fr;
+  grid-template-columns: 22px 1fr auto;
   column-gap: 6px;
   counter-increment: mission;
 }
@@ -173,11 +182,12 @@
 }
 
 .fh-missions span {
+  grid-column: 2 / -1;
   color: var(--text-dim);
   font-size: 12px;
 }
 
-.fh-missions li.fh-mission-done :is(strong, span) {
+.fh-missions li.fh-mission-done :is(strong, small, span) {
   opacity: 0.6;
 }
 
