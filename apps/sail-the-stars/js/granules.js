@@ -54,6 +54,7 @@ export function granuleUniforms(granules, years, yearsSinceLastFrame) {
   const livesInFrame = Math.abs(yearsSinceLastFrame) / granules.years;
   return {
     uGranulesPerRadius: granules.perRadius,
+    uGranulesAcrossFace: Math.max(1, Math.round((Math.PI / 2) * granules.perRadius)),
     uGranuleKelvinShare: granules.kelvinShare / Math.sqrt(1 + livesInFrame),
     uGranuleTurn: { int: turn - TURN_WRAP * Math.floor(turn / TURN_WRAP) },
     uGranulePhase: lives - turn,
@@ -62,17 +63,21 @@ export function granuleUniforms(granules, years, yearsSinceLastFrame) {
 
 export const GRANULES_GLSL = `
 uniform float uGranulesPerRadius;
+uniform float uGranulesAcrossFace;
 uniform float uGranuleKelvinShare;
 uniform int uGranuleTurn;
 uniform float uGranulePhase;
 
 const vec2 GRANULE_RESOLVED_PIXELS = vec2(${RESOLVED_PIXELS.none.toFixed(1)}, ${RESOLVED_PIXELS.whole.toFixed(1)});
-const float GRANULE_REACH = 0.33;
+const float GRANULE_REACH = 0.45;
 const float GRANULE_LANE_WIDTH = 0.3;
 const float GRANULE_RIM_WIDTH = 0.5;
-const float GRANULE_SHRINK = 0.7;
-const float GRANULE_BRIGHTNESS_MEAN = 0.431;
-const float GRANULE_BRIGHTNESS_SPREAD = 0.296;
+const float GRANULE_SHRINK = 1.1;
+const float GRANULE_BRIGHTNESS_MEAN = 0.492;
+const float GRANULE_BRIGHTNESS_SPREAD = 0.271;
+const float EIGHTH_TURN = 0.7853982;
+const float NARROWEST_CELL = 0.7;
+const int CELLS_SEARCHED_ACROSS = 5;
 
 uint granuleKey(vec3 cell) {
   uvec3 key = uvec3(ivec3(cell));
@@ -81,6 +86,29 @@ uint granuleKey(vec3 cell) {
 
 vec3 granulePlace(uint life) {
   return vec3(life & 1023u, (life >> 10) & 1023u, (life >> 20) & 1023u) / 1023.0;
+}
+
+int faceAxis(vec3 point) {
+  vec3 size = abs(point);
+  return size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+}
+
+vec3 faceFirst(vec3 point, int axis) {
+  return axis == 0 ? point : axis == 1 ? point.yzx : point.zxy;
+}
+
+vec3 faceRestored(vec3 point, int axis) {
+  return axis == 0 ? point : axis == 1 ? point.zxy : point.yzx;
+}
+
+vec2 nearSideFirst(vec2 count) {
+  return ceil(0.5 * count) * (2.0 * mod(count, 2.0) - 1.0);
+}
+
+vec3 granuleCentre(vec3 cell, uint life) {
+  vec3 onFace = step(uGranulesAcrossFace + 0.5, abs(cell));
+  vec3 angle = (cell + 2.0 * GRANULE_REACH * (2.0 * granulePlace(life) - 1.0)) * EIGHTH_TURN / uGranulesAcrossFace;
+  return normalize(mix(tan(angle), sign(cell), onFace));
 }
 
 vec3 granuleWarp(vec3 point) {
@@ -103,24 +131,34 @@ float granuleMottling(vec3 point, float footprint) {
 
 float granuleBrightness(vec3 straight, float footprint) {
   vec3 point = straight + 0.35 * granuleWarp(1.7 * straight) + 0.12 * granuleWarp(4.1 * straight);
-  vec3 home = floor(point);
-  vec3 nearSide = 2.0 * step(0.5, point - home) - 1.0;
+  vec3 toward = normalize(point);
+  int axis = faceAxis(toward);
+  vec3 onFace = faceFirst(toward, axis);
+  float faceSign = onFace.x < 0.0 ? -1.0 : 1.0;
+  vec2 across = atan(onFace.yz / abs(onFace.x)) * uGranulesAcrossFace / EIGHTH_TURN;
+  float lastCell = uGranulesAcrossFace - 1.0;
+  vec2 home = clamp(2.0 * floor(0.5 * (across + uGranulesAcrossFace)) - lastCell, -lastCell, lastCell);
+  vec2 nearSide = 2.0 * step(home, across) - 1.0;
   float nearest = 9.0;
   float second = 9.0;
   float grownHere = 0.0;
   uint lifeHere = 0u;
-  for (int n = 0; n < 27; n++) {
-    vec3 side = vec3(n % 3, (n / 3) % 3, n / 9);
-    vec3 cell = home + nearSide * side * (2.5 - 1.5 * side);
-    vec3 gap = max(abs(point - cell - 0.5) - GRANULE_REACH, vec3(0.0));
+  for (int n = 0; n < CELLS_SEARCHED_ACROSS * CELLS_SEARCHED_ACROSS; n++) {
+    vec2 cellAcross = home + 2.0 * nearSide * nearSideFirst(vec2(n % CELLS_SEARCHED_ACROSS, n / CELLS_SEARCHED_ACROSS));
+    vec2 pastEdge = max(abs(cellAcross) - uGranulesAcrossFace, vec2(0.0));
+    if (min(pastEdge.x, pastEdge.y) > 0.0) continue;
+    vec2 gap = NARROWEST_CELL * max(0.5 * abs(across - cellAcross) - GRANULE_REACH, vec2(0.0));
     float reach = min(second, nearest + GRANULE_RIM_WIDTH);
     if (dot(gap, gap) >= reach * reach) continue;
+    float past = pastEdge.x + pastEdge.y;
+    float outward = faceSign * (past > 0.0 ? uGranulesAcrossFace - past : uGranulesAcrossFace + 1.0);
+    vec3 cell = faceRestored(vec3(outward, cellAcross), axis);
     uint key = granuleKey(cell);
     float age = uGranulePhase + float(key >> 8) / 16777216.0;
     uint life = hashUint(key + uint(uGranuleTurn + int(age)));
     float fromMidlife = 2.0 * fract(age) - 1.0;
     float grown = 1.0 - fromMidlife * fromMidlife * fromMidlife * fromMidlife;
-    float apart = distance(cell + 0.5 + GRANULE_REACH * (2.0 * granulePlace(life) - 1.0), point) + GRANULE_SHRINK * (1.0 - grown);
+    float apart = uGranulesPerRadius * distance(granuleCentre(cell, life), toward) + GRANULE_SHRINK * (1.0 - grown);
     if (apart < nearest) {
       second = nearest;
       nearest = apart;
