@@ -1296,7 +1296,9 @@ let landingBeforeMap = null;
 
 function settleLandingOnMap() {
   if (!landingBeforeMap) return;
+  landingBeforeMap.localKm ??= solarFrame?.localKm;
   const { destination, localKm } = landingBeforeMap;
+  if (!localKm) return;
   if (!solarFrame?.localKm || Math.hypot(...subtract(solarFrame.localKm, localKm)) > SETTLED_CAMERA_KM) {
     landingBeforeMap = null;
     return;
@@ -1307,12 +1309,10 @@ function settleLandingOnMap() {
 
 function arrive(destination) {
   const craft = craftAt(destination);
-  landingBeforeMap = null;
   if (craft) {
     const standoff = standoffAt(destination);
     frameAroundCraft(craft, scale(standoff, KM_PER_PC));
     faceDirection(towardMiddle(destination), upAt(destination) ?? undefined);
-    if (craft.landed && !groundFor(bodyNamed(craft.parent))) landingBeforeMap = { destination, localKm: solarFrame.localKm };
   } else if (destination.beside) {
     const { body } = destination.subject;
     const standoff = destination.beside(game.camera);
@@ -1333,6 +1333,7 @@ function settleAt(destination) {
   if (game.mode.solarSystem) setFollowing(true);
   const craft = craftAt(destination);
   if (craft?.landed) setRotatingWith(craft.parent);
+  landingBeforeMap = craft?.landed && !groundFor(bodyNamed(craft.parent)) ? { destination, localKm: null } : null;
 }
 
 let thrusting = false;
@@ -1544,7 +1545,7 @@ function lowestDistanceKm(holder, offsetKm) {
   if (holder.hole) return CLOSEST_HORIZON_RADII * holder.radiusKm;
   if (holder.pulsar) return CLOSEST_NEUTRON_STAR_RADII * holder.radiusKm;
   const ground = groundFor(holder);
-  if (!ground) return radiusBelowKm(holder, offsetKm) + lowestAltitudeKm(holder);
+  if (!ground) return radiusBelowKm(holder, offsetKm) + (holder.ground ? EYE_HEIGHT_METRES / 1000 : lowestAltitudeKm(holder));
   const frame = groundFrame(toBodyLocal(holder, offsetKm), holder.radiusKm);
   if (frame.altitudeKm > GROUND_CHECK_KM) return holder.radiusKm;
   const { height, waterLevel } = groundHeightMetres(ground, frame.up, frame.anchor, frame.surfaceOffset, COLLISION_FOOTPRINT_METRES, riversUnder(holder, ground, frame.up));
@@ -2892,6 +2893,7 @@ if (!renderer) {
     },
     failed: (name) => showStatus(`${name}'s map failed to load; it shows a placeholder surface.`),
   });
+  mapSlots.approach(['Earth']);
   loadCloudMap(new URL('data/planets/', window.location.href), CLOUD_MAP_SIZE)
     .then(renderer.loadCloudMap)
     .catch(() => showStatus("Earth's cloud map failed to load; Earth shows no clouds."));
