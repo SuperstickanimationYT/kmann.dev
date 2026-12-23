@@ -22,6 +22,11 @@ const DWARFS = [
   { absolute: 16.6, kelvin: 2810, logLuminosity: -3.02, mass: 0.102, gaiaColour: 3.6 },
 ];
 
+const MEASURED_SUPERGIANTS = {
+  Betelgeuse: { kelvin: 3600, radius: 764, mass: 18 },
+  Antares: { kelvin: 3660, radius: 680, mass: 13 },
+};
+
 const EVOLVED_BELOW_ABSOLUTE = 3.6;
 const EVOLVED_REDDER_BY = 0.3;
 const NO_GIANT_ROLL = 1;
@@ -47,13 +52,16 @@ const correctionAt = (kelvin) =>
 export const temperatureFromColour = (colour) => 4600 * (1 / (0.92 * colour + 1.7) + 1 / (0.92 * colour + 0.62));
 
 const radiusOf = (luminosity, kelvin) => Math.sqrt(luminosity) * (SUN_KELVIN / kelvin) ** 2;
+const luminosityOf = ({ radius, kelvin }) => radius ** 2 * (kelvin / SUN_KELVIN) ** 4;
 
 export function dwarfOfMass(mass) {
   const absolute = between(DWARFS, -Math.log10(mass), (row) => -Math.log10(row.mass), (row) => row.absolute);
   return { absolute, colour: colourIndex(absolute, NO_GIANT_ROLL) };
 }
 
-export function stellarProperties({ absolute, colour }) {
+export function stellarProperties({ name, absolute, colour }) {
+  const measured = MEASURED_SUPERGIANTS[name];
+  if (measured) return { evolved: true, luminosity: luminosityOf(measured), gaiaColour: 0, ...measured };
   const colourKelvin = temperatureFromColour(clamp(colour, -0.3, 2));
   const evolved = absolute < EVOLVED_BELOW_ABSOLUTE && colour > colourIndex(absolute, NO_GIANT_ROLL) + EVOLVED_REDDER_BY;
   const kelvin = !evolved && colour > REDDEST_TRUSTED_COLOUR ? byAbsolute(absolute, (row) => row.kelvin) : colourKelvin;

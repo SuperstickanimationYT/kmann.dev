@@ -5,6 +5,7 @@ import { IONIZED_GAS_COLOUR } from './population.js';
 import { STAR_FORMATION_GAS_POWER, STAR_FORMATION_PER_YOUNG_AT_SUN, SUN_POSITION } from './milky-way.js';
 import { GIANT_FACE_OVERSCAN, GIANT_FACE_SIZE } from './giant-shader.js';
 import { SHADOW_MAP_SIZE } from './ground-patches.js';
+import { GIANT_CELLS } from './giant-cells.js';
 import { PLANCK_MICRON_KELVIN, STAR_CHANNEL_MICRONS } from './star-surface.js';
 import { PHOTO_DEPTH_MAGNITUDES } from './stars.js';
 import { SMALLEST_ROCK_PIXELS } from './surface-scatter.js';
@@ -4772,6 +4773,24 @@ void main() {
 
 export const SURFACES_FRAGMENT = surfacesFragment(false);
 export const INVENTED_SURFACES_FRAGMENT = surfacesFragment(true);
+
+export const GIANT_CELLS_FRAGMENT = `#version 300 es
+${EYE_SHARED}
+${HOLE_BENDING}
+${GIANT_CELLS}
+uniform int uCellBody;
+void main() {
+  vec3 unbent = directionBeforeWarp(viewDirection());
+  if (bentAroundHole(unbent)) discard;
+  for (int i = 0; i < uCellBody; i++) {
+    if (uBodyLook[i].w != BODY_MIRROR && !bodyOutOfSight(i, unbent) && bodyHit(i, unbent).cover > 0.0) discard;
+  }
+  BodyHit seen = bodyHit(uCellBody, unbent);
+  if (seen.cover <= 0.0) discard;
+  vec3 normal = normalize(unbent * seen.hit - uBodyPlace[uCellBody].xyz);
+  float mu = max(dot(normal, -unbent), 0.0);
+  outColour = vec4(giantCells(bodyLocal(normal, frameOf(uCellBody)), mu, uPixelAngle * seen.hit / seen.radius), 1.0);
+}`;
 
 export const BODIES_FRAGMENT = `#version 300 es
 ${EYE_SHARED}
