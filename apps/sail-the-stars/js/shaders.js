@@ -6,6 +6,7 @@ import { STAR_FORMATION_GAS_POWER, STAR_FORMATION_PER_YOUNG_AT_SUN, SUN_POSITION
 import { GIANT_FACE_OVERSCAN, GIANT_FACE_SIZE } from './giant-shader.js';
 import { SHADOW_MAP_SIZE } from './ground-patches.js';
 import { giantCellsGlsl } from './giant-cells.js';
+import { SUNSPOTS_GLSL } from './sunspots.js';
 import { PLANCK_MICRON_KELVIN, STAR_CHANNEL_MICRONS } from './star-surface.js';
 import { PHOTO_DEPTH_MAGNITUDES } from './stars.js';
 import { SMALLEST_ROCK_PIXELS } from './surface-scatter.js';
@@ -4798,6 +4799,27 @@ void main() {
   vec4 height = heightAndSlope(point);
   float mu = max(dot(normalize(normalize(point) - LUMP_SHADING * height.yzw), -ray), 0.0);
   outColour = vec4(giantCells(point, height.x, mu, uPixelAngle * seen.at) * seen.cover, seen.cover + STAR_HIT_MARK);
+}`;
+
+export const SUNSPOTS_FRAGMENT = `#version 300 es
+${EYE_SHARED}
+${HOLE_BENDING}
+${SUNSPOTS_GLSL}
+uniform int uSpottedBody;
+void main() {
+  vec3 unbent = directionBeforeWarp(viewDirection());
+  if (bentAroundHole(unbent)) discard;
+  for (int i = 0; i < uSpottedBody; i++) {
+    if (uBodyLook[i].w != BODY_MIRROR && !bodyOutOfSight(i, unbent) && bodyHit(i, unbent).cover > 0.0) discard;
+  }
+  BodyHit seen = bodyHit(uSpottedBody, unbent);
+  if (seen.cover <= 0.0) discard;
+  vec3 point = normalize(unbent * seen.hit - uBodyPlace[uSpottedBody].xyz);
+  float mu = max(dot(point, -unbent), 0.0);
+  float kelvinShare = sunspotKelvinShare(bodyLocal(point, frameOf(uSpottedBody)), uPixelAngle * seen.hit / seen.radius);
+  if (kelvinShare >= 1.0) discard;
+  float quietKelvin = eddingtonKelvin(uBodyMap[uSpottedBody].z, mu);
+  outColour = vec4(starSurface(uSpottedBody, mu) * planckShape(quietKelvin * kelvinShare) / planckShape(quietKelvin), 1.0);
 }`;
 
 export const BODIES_FRAGMENT = `#version 300 es

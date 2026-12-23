@@ -15,7 +15,7 @@ import {
   EYE_FRAGMENT, EYE_STAR_FRAGMENT, EYE_STAR_VERTEX, FULLSCREEN_VERTEX,
   GROUND_DETAIL_PERIOD_CELLS, GROUND_DETAIL_SLOPE_RANGE, GIANT_CELLS_FRAGMENT, GROUND_SKY_FRAGMENT, FILL_STAR_TRAIL, LATTICE_PERIOD, DISK_FADE_RADIUS_PIXELS, MAX_BODIES, MAX_HAZY, MAX_GALAXIES, MAX_NEBULAE, NOISE_SIZE, OTHER_SUNS_PER_BODY,
   PATCH_FRAGMENT, PATCH_VERTEX, RIVER_FRAGMENT, RIVER_VERTEX, SAMPLE_FRAGMENT, SAMPLE_LOG_FLOOR, SAMPLE_LOG_SPAN, ROCK_SHADOW_LAYER, SHADOW_CASCADES, SHADOW_FRAGMENT, SHADOW_VERTEX,
-  SKY_FRAGMENT, SKY_FROM_CUBE_FRAGMENT, SURFACES_FRAGMENT, INVENTED_SURFACES_FRAGMENT, TABLE_HEIGHT, TABLE_ROWS, TABLE_WIDTH,
+  SKY_FRAGMENT, SKY_FROM_CUBE_FRAGMENT, SUNSPOTS_FRAGMENT, SURFACES_FRAGMENT, INVENTED_SURFACES_FRAGMENT, TABLE_HEIGHT, TABLE_ROWS, TABLE_WIDTH,
   FAINTEST_PHOTO_STAR, METER_FRAGMENT, UNRESOLVED_FARTHEST, UNRESOLVED_NEAREST, UNRESOLVED_STEPS,
   SIMULATED_CLOUD_SIZE, DUST_CLOUD_PC, DUST_OCTAVE_SHRINK,
 } from './shaders.js';
@@ -30,6 +30,7 @@ import { MAP_SLOTS } from './map-slots.js';
 import { createMotionBlur } from './motion-blur.js';
 import { createPhotoMeter } from './photo-meter.js';
 import { cellsAt, cellsShownAt, glowWith } from './giant-cells.js';
+import { createSunspotTexture, largeEnoughForSpots } from './sunspots.js';
 import { createGiantPainter } from './giant-painter.js';
 import { createSharpeningPace } from './sharpening-pace.js';
 import { createSkyTiles, SKY_CUBE_FACES } from './sky-tiles.js';
@@ -305,6 +306,7 @@ const LATTICE_UNIT = 18;
 const SURFACES_SEEN_UNIT = 19;
 const INVENTED_SURFACES_SEEN_UNIT = 22;
 const BODIES_SEEN_UNIT = 31;
+const SUNSPOTS_UNIT = 2;
 const INVENTED_COLOUR_UNIT = 23;
 const INVENTED_LAND_UNIT = 24;
 const CITY_LIGHTS_UNIT = 25;
@@ -826,6 +828,35 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     const { turns, phases, lumpDrift } = cellsAt(starYears(), LATTICE_PERIOD);
     gl.uniform2iv(giantCellsProgram.uniforms.uCellTurn, turns);
     setUniforms(gl, giantCellsProgram, { uCellBody: { int: index }, uCellSeed: body.giantCells.seed, uCellKelvin: body.kelvin, uCellLook: body.tint.map((value) => value * glow), uCellPhase: phases, uCellsShown: cellsShown, uLumpDrift: lumpDrift });
+    drawFullscreen();
+  }
+
+  let sunspots = null;
+
+  function sunspotsReady() {
+    sunspots ??= { compiling: startProgram(gl, FULLSCREEN_VERTEX, SUNSPOTS_FRAGMENT), program: null, texture: null };
+    if (!sunspots.program && sunspots.compiling.ready()) {
+      sunspots.program = sunspots.compiling.finish();
+      gl.activeTexture(gl.TEXTURE0 + SUNSPOTS_UNIT);
+      sunspots.texture = createSunspotTexture(gl);
+      gl.activeTexture(gl.TEXTURE0);
+    }
+    return Boolean(sunspots.program);
+  }
+
+  function drawSunspots(bodies, view, useView) {
+    const shown = brightestInDistanceOrder(bodies ?? []);
+    const index = shown.findIndex(({ body }) => body.sunspots);
+    if (index < 0) return;
+    const { body, offsetKm } = shown[index];
+    const distanceKm = Math.hypot(...offsetKm);
+    if (!largeEnoughForSpots(body.radiusKm / distanceKm / view.pixelAngle) || !sunspotsReady()) return;
+    const towardEye = [body.meridian, narrowAxis(body), body.north].map((axis) => -dot(axis, offsetKm) / distanceKm);
+    useView(sunspots.program);
+    gl.activeTexture(gl.TEXTURE0 + SUNSPOTS_UNIT);
+    const groups = sunspots.texture.fill(starYears(), towardEye, distanceKm / body.radiusKm);
+    gl.activeTexture(gl.TEXTURE0);
+    setUniforms(gl, sunspots.program, { uSunspots: { int: SUNSPOTS_UNIT }, uSunspotGroups: { int: groups }, uSpottedBody: { int: index } });
     drawFullscreen();
   }
 
@@ -1726,6 +1757,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, bodiesSeen.surfaces.framebuffer);
     useEyeView(surfacesProgram);
     drawFullscreen();
+    if (solarFilter) drawSunspots(bodies, view, useEyeView);
     const inventedShown = bodies?.some(({ body }) => body.invented);
     const inventedSurfaces = inventedShown ? inventedSurfacesTargetFitting() : bodiesSeen.surfaces;
     if (inventedShown) {
