@@ -1025,6 +1025,29 @@ body.fh-building .studio-stage {
   color: var(--text-dim);
 }
 
+.fh-editor .fh-editor-parts .fh-editor-locked {
+  border-style: dashed;
+  touch-action: auto;
+  cursor: pointer;
+}
+
+.fh-editor-locked canvas {
+  filter: grayscale(1);
+  opacity: 0.5;
+}
+
+.fh-editor-locked small {
+  color: var(--text-strong);
+}
+
+.fh-editor-too-dear {
+  color: var(--text-dim);
+}
+
+.fh-editor-too-dear small {
+  color: inherit;
+}
+
 .fh-editor-stage {
   position: relative;
   grid-area: grid;

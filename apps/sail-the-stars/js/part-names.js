@@ -1,0 +1,18 @@
+export const PART_NAMES = {
+  capsule: 'Capsule',
+  parachute: 'Parachute',
+  heatShield: 'Heat shield',
+  tank: 'Fuel tank',
+  engine: 'Engine (Merlin)',
+  vacuumEngine: 'Vacuum engine (Merlin Vacuum)',
+  heavyEngine: 'Heavy engine (F-1)',
+  separator: 'Separator',
+  sideSeparator: 'Side separator',
+  legs: 'Landing legs',
+  telescope: 'Telescope (LORRI)',
+  solarPanel: 'Solar panel',
+  battery: 'Battery',
+  rtg: 'RTG (New Horizons)',
+  reactionWheel: 'Reaction wheels (3 × HR16)',
+  antenna: 'Antenna (MRO)',
+};

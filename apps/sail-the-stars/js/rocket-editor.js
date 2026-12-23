@@ -1,25 +1,8 @@
 import { paintPart, partBox } from './part-art.js';
 import { formatMoney, MADE_UP_PRICES_M } from './launch-cost.js';
+import { PART_NAMES } from './part-names.js';
 import { activatedByStaging, assemble, centresRightOfAxis, copiesInRing, DEFAULT_DESIGN, engineAt, isEngine, partContents, PARTS, rectAt, rectOf, rectsOf, resizable, rounded, settled, specOf, SQUARE_M, STANDARD_GRAVITY, stageSummaries, SYMMETRIES, tankLengthNear, touching } from './rocket-stages.js';
 
-export const PART_NAMES = {
-  capsule: 'Capsule',
-  parachute: 'Parachute',
-  heatShield: 'Heat shield',
-  tank: 'Fuel tank',
-  engine: 'Engine (Merlin)',
-  vacuumEngine: 'Vacuum engine (Merlin Vacuum)',
-  heavyEngine: 'Heavy engine (F-1)',
-  separator: 'Separator',
-  sideSeparator: 'Side separator',
-  legs: 'Landing legs',
-  telescope: 'Telescope (LORRI)',
-  solarPanel: 'Solar panel',
-  battery: 'Battery',
-  rtg: 'RTG (New Horizons)',
-  reactionWheel: 'Reaction wheels (3 × HR16)',
-  antenna: 'Antenna (MRO)',
-};
 const PART_GROUPS = [
   { name: 'Command', types: ['capsule', 'reactionWheel'] },
   { name: 'Recovery', types: ['parachute', 'heatShield', 'legs'] },
@@ -192,7 +175,7 @@ function sameBuild(a, b) {
   return listed(a) === listed(b);
 }
 
-export function createRocketEditor(panel, { costOf }) {
+export function createRocketEditor(panel, { costOf, lockOn, unlock }) {
   const grid = panel.querySelector('[data-editor-grid]');
   const partsList = panel.querySelector('[data-editor-parts]');
   const groupButton = panel.querySelector('[data-editor-group]');
@@ -586,6 +569,7 @@ export function createRocketEditor(panel, { costOf }) {
     const warn = (text) => warnings.append(Object.assign(document.createElement('li'), { textContent: text }));
     const launch = launchCost(vehicle);
     describeCost(launch);
+    if (launch?.locked) warn(`Locked: ${launch.locked}. Unlock or remove before launch.`);
     if (launch && !launch.affordable) warn('Too expensive to launch.');
     if (loose.size) warn(`${loose.size} ${loose.size === 1 ? 'part touches' : 'parts touch'} nothing that reaches the ${vehicle.entries[vehicle.root].type === 'capsule' ? 'capsule' : 'top part'}, so ${loose.size === 1 ? 'it stays' : 'they stay'} behind.`);
     if (!stages[0].seaLevelThrustN) warn('Nothing fires at launch: an engine needs fuel in its stage and nothing under its nozzle.');
@@ -722,7 +706,32 @@ export function createRocketEditor(panel, { costOf }) {
 
   const pricesShown = () => Boolean(costOf(DEFAULT_DESIGN.parts));
 
+  function pressLocked(type) {
+    const { price, affordable, missing } = lockOn(type);
+    if (!affordable) {
+      note.textContent = `${PART_NAMES[type]} costs ${price} to unlock. Earn ${missing} more from missions first.`;
+      return;
+    }
+    unlock(type);
+    note.textContent = `${PART_NAMES[type]} unlocked for ${price}.`;
+    showGroup(groupShown);
+    partsList.children[groupShown.types.indexOf(type)].focus();
+    update();
+  }
+
+  function lockedPartButton(type, { price, affordable }) {
+    const button = Object.assign(document.createElement('button'), { type: 'button', className: 'fh-editor-locked' });
+    button.classList.toggle('fh-editor-too-dear', !affordable);
+    const label = document.createElement('span');
+    label.append(PART_NAMES[type], Object.assign(document.createElement('small'), { textContent: affordable ? `Unlock for ${price}` : `Locked: ${price}` }));
+    button.append(paletteIcon(type), label);
+    button.addEventListener('click', () => pressLocked(type));
+    return button;
+  }
+
   function partButton(type) {
+    const lock = lockOn(type);
+    if (lock) return lockedPartButton(type, lock);
     const button = document.createElement('button');
     button.type = 'button';
     const { kg, fuelKg = 0 } = PARTS[type];
@@ -1017,6 +1026,10 @@ export function createRocketEditor(panel, { costOf }) {
         return null;
       }
       const launch = launchCost(assemble({ parts: design.parts }));
+      if (launch?.locked) {
+        note.textContent = `Locked: ${launch.locked}. Unlock or remove before launch.`;
+        return null;
+      }
       if (launch && !launch.affordable) {
         note.textContent = `Too expensive: it costs ${launch.price} and you have ${launch.fund}.`;
         return null;
