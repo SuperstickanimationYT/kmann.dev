@@ -1683,7 +1683,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     const motion = motionBlur?.planFor(blurMotion ? motionSeen({ view, cockpit, bodies, ground }) : null);
     const planetValues = planetUniforms(planet, view.camera);
     if (starsChanged) uploadStars(eyeStars, stars);
-    if (!warp) {
+    if (!warp || !shownSky) {
       const place = { camera: view.camera, nebulae, stars };
       fillStarTrail.follow(view.camera);
       growKeptSky(place);

@@ -54,7 +54,11 @@ export function createRiverRibbons(release) {
     return drawn;
   }
 
-  return { visible };
+  function rebuild() {
+    rivers = null;
+  }
+
+  return { visible, rebuild };
 }
 
 let drainer = null;

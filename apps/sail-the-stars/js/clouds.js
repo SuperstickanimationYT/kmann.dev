@@ -29,6 +29,8 @@ function coverBesideTops(cover, tops, [width, height]) {
 
 const requested = new Set();
 
+export const forgetCloudMaps = () => requested.clear();
+
 export function loadCloudMapsOf(bodies, size, onLoaded, onFailed) {
   const wanted = bodies.map(({ invented }) => invented?.cloudMap).filter((layer) => layer !== undefined && !requested.has(layer));
   for (const layer of new Set(wanted)) {

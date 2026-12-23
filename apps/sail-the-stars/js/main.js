@@ -20,10 +20,11 @@ import { describeStar, drawEdgeArrow, drawGuides, formatDistance } from './pract
 import { eased, planGlide } from './glide-path.js';
 import { createRandom, randomSeed } from './random.js';
 import { adaptEyes, glareForRow, loadWarpOptics, rowForSpeed, WARP_SECONDS, warpStage } from './warp.js';
-import { hideLoading, showShadersReady } from './loading-screen.js';
+import { guardGraphics } from './graphics-loss.js';
+import { hideLoading, showGraphicsGone, showGraphicsLost, showShadersReady } from './loading-screen.js';
 import { createRenderer } from './renderer.js';
 import { studioPanelOpen, toggleStudioPanel } from '../../../assets/js/studio.js';
-import { loadCloudMapsOf } from './clouds.js';
+import { forgetCloudMaps, loadCloudMapsOf } from './clouds.js';
 import { CLOUD_MAP_SIZE, SIMULATED_CLOUD_SIZE } from './shaders.js';
 import { fetchBodyMaps, holdingBody, KM_PER_PC, loadCityLights, loadCloudMap, lowestAltitudeKm, placeBodies, radiusBelowKm } from './solar-system.js';
 import { loadMappedDust } from './mapped-dust.js';
@@ -39,7 +40,7 @@ import { drawCraftMarks, drawCraftPath, drawOrbits } from './orbits.js';
 import { cruiseOf, cruisePoint, flightDates, isOut, loadSpacecraft, placeSpacecraft } from './spacecraft.js';
 import { createPathTracer } from './craft-path-line.js';
 import { offsetInStretch } from './spacecraft-paths.js';
-import { backToNow, borrowClock, describeRate, EARLIEST_MS, faster, fasterForward, hitTimeLimit, jumpTo, keepForward, LATEST_MS, newsOfReachedStop, ownSimNow, paused, playFrom, realTime, returnClock, simNow, simYearsSinceJ2000, slower, slowerForward, togglePause } from './sim-clock.js';
+import { backToNow, borrowClock, describeRate, EARLIEST_MS, faster, fasterForward, hitTimeLimit, holdTime, jumpTo, keepForward, LATEST_MS, newsOfReachedStop, ownSimNow, paused, playFrom, realTime, releaseTime, returnClock, simNow, simYearsSinceJ2000, slower, slowerForward, togglePause } from './sim-clock.js';
 import { EYE_HEIGHT_METRES, groundFrame, groundHeightMetres, mappedHeightKm } from './terrain.js';
 import { createGroundPatches } from './ground-patches.js';
 import { createSpeedDial, createThumbStick, createTwoFingerGesture, touchScreen } from './touch-controls.js';
@@ -169,12 +170,28 @@ const menuRules = $('[data-menu-step="rules"]');
 const armMap = buildArmMap();
 const galaxies = placeGalaxies(GALAXIES);
 let renderer = null;
-let rendererProblem = 'This game needs WebGL 2 with float render targets.';
-try {
-  renderer = await createRenderer(view, armMap, galaxies, showShadersReady);
-} catch (error) {
-  rendererProblem = `Your graphics chip could not run the sky shader: ${String(error.message).split('\n')[0]}`;
+let rendererProblem = '';
+let drawing = false;
+let nextFrame = 0;
+const graphics = guardGraphics(view, () => drawing && renewPicture());
+
+async function makeRenderer(furnish = () => {}) {
+  rendererProblem = '';
+  try {
+    const made = await graphics.build(async () => {
+      const fresh = await createRenderer(view, armMap, galaxies, showShadersReady);
+      if (!fresh) return null;
+      renderer = fresh;
+      await furnish();
+      return fresh;
+    });
+    if (!made) rendererProblem = 'This game needs WebGL 2 with float render targets.';
+  } catch (error) {
+    rendererProblem = `Your graphics chip could not run the sky shader: ${String(error.message).split('\n')[0]}`;
+  }
 }
+
+await makeRenderer();
 const visibilityMenu = createVisibilityMenu({ openButton: $('[data-visibility-open]'), panel: $('[data-visibility]'), layers: $('[data-visibility-layers]'), shown: visibility, changed: visibilityChanged });
 const nebulae = placeNebulae(NEBULAE);
 const starGatherer = createStarGatherer({ armMap, nebulae, galaxies });
@@ -1251,13 +1268,7 @@ function warpCaption(stage) {
 }
 
 function advanceWarp(now) {
-  const elapsed = (now - warp.startedAt) / 1000;
-  if (elapsed >= WARP_SECONDS) {
-    showStatus(warp.destination ? `Arrived at ${warp.destination.name}.` : `Dropped out of warp after ${formatLightYears(warp.lightYears)}.`);
-    warp = null;
-    viewChanged();
-    return null;
-  }
+  const elapsed = Math.min(WARP_SECONDS, (now - warp.startedAt) / 1000);
   const stage = warpStage(elapsed);
   if (stage.arrived && !warp.arrived) {
     warp.arrived = true;
@@ -1267,6 +1278,12 @@ function advanceWarp(now) {
     } else land(warp.lightYears);
     refreshEyeStars(now);
     renderer.captureSkyCube({ camera: game.camera, nebulae, stars: eyeStars });
+  }
+  if (elapsed === WARP_SECONDS) {
+    showStatus(warp.destination ? `Arrived at ${warp.destination.name}.` : `Dropped out of warp after ${formatLightYears(warp.lightYears)}.`);
+    warp = null;
+    viewChanged();
+    return null;
   }
   status.textContent = warpCaption(stage);
   status.hidden = false;
@@ -1438,7 +1455,7 @@ function enterSystem(entered) {
   solarBodiesPlacedMs = simNow();
   solarBodies = system.place(solarBodiesPlacedMs);
   solarCraft = system === SOLAR_SYSTEM ? placeSpacecraft(solarBodiesPlacedMs, solarBodies) : [];
-  loadCloudMapsOf(solarBodies, SIMULATED_CLOUD_SIZE, renderer.loadSimulatedClouds, () => showStatus('A cloud map failed to load; some planets show no clouds.'));
+  loadCloudMapsOf(solarBodies, SIMULATED_CLOUD_SIZE, (layer, image) => renderer.loadSimulatedClouds(layer, image), () => showStatus('A cloud map failed to load; some planets show no clouds.'));
 }
 
 const holders = () => [...solarBodies, ...solarCraft.filter(({ landed }) => !landed)];
@@ -1803,8 +1820,81 @@ function eyeView() {
   };
 }
 
+function loadPictures() {
+  const planets = new URL('data/planets/', window.location.href);
+  return Promise.allSettled([
+    loadWarpOptics('data/warp-optics.bin').then((optics) => {
+      warpOptics = optics;
+      renderer.loadWarpTable(optics);
+    }),
+    loadMappedDust(new URL('data/dust/', window.location.href))
+      .then((dust) => renderer.loadMappedDust(dust))
+      .catch(() => showStatus('The 3D dust map failed to load; dust near the Sun is made up.')),
+    loadRingProfile(new URL('data/rings/', window.location.href))
+      .then((profile) => renderer.loadRingProfile(profile))
+      .catch(() => showStatus("Saturn's ring profile failed to load; its rings are hidden.")),
+    loadCloudMap(planets, CLOUD_MAP_SIZE)
+      .then((images) => renderer.loadCloudMap(images))
+      .catch(() => showStatus("Earth's cloud map failed to load; Earth shows no clouds.")),
+    loadCityLights(planets, renderer.widestTexture)
+      .then((image) => renderer.loadCityLights(image))
+      .catch(() => showStatus("Earth's city lights failed to load; its night side stays dark.")),
+  ]);
+}
+
+function refurnish() {
+  renderer.hideLayers(hiddenLayers());
+  renderer.filterSunlight(solarFilterOn());
+  forgetCloudMaps();
+  inventedGround = null;
+  groundPatches.rebuild();
+  return Promise.all([loadPictures(), mapSlots.refill()]);
+}
+
+function putMovesOffBy(ms) {
+  for (const timed of [warp, intro, aim]) if (timed) timed.startedAt += ms;
+  if (glide) glide.steppedAt += ms;
+}
+
+async function renewPicture() {
+  drawing = false;
+  cancelAnimationFrame(nextFrame);
+  holdTime(lastFrameDoneMs);
+  const heldFrom = lastFrame;
+  letGo();
+  pulsarSound.hear([]);
+  const photoLost = Boolean(photo);
+  closePhoto();
+  mapSlots.ignoreFetching();
+  showGraphicsLost();
+  await makeRenderer(refurnish);
+  if (rendererProblem) {
+    showGraphicsGone(rendererProblem);
+    return;
+  }
+  putMovesOffBy(performance.now() - heldFrom);
+  if (warp) renderer.captureSkyCube({ camera: game.camera, nebulae, stars: eyeStars });
+  eyeStarsChanged = true;
+  viewChanged();
+  if (photoLost) showStatus('The browser took the graphics away, and the photo with them.', 6);
+  startDrawing();
+  onceDrawn(releaseTime);
+}
+
+const onceDrawn = (then) => requestAnimationFrame(() => requestAnimationFrame(() => {
+  if (!drawing) return;
+  hideLoading();
+  then?.();
+}));
+
+function startDrawing() {
+  drawing = true;
+  nextFrame = requestAnimationFrame(frame);
+}
+
 const prefersStillness = matchMedia('(prefers-reduced-motion: reduce)');
 let lastFrame = performance.now();
+let lastFrameDoneMs = Date.now();
 function frame(now) {
   const seconds = Math.min(0.1, (now - lastFrame) / 1000);
   lastFrame = now;
@@ -1869,7 +1959,8 @@ function frame(now) {
   if (game.mode.solarSystem) showSimTime(now);
   showCompanionButtons();
   $('[data-energy]').textContent = !game.mode.scored ? 'unlimited' : `${formatWarpTime(game.energy)} (${formatLightYears(Math.max(0, game.energy))})`;
-  requestAnimationFrame(frame);
+  lastFrameDoneMs = Date.now();
+  nextFrame = requestAnimationFrame(frame);
 }
 
 function placeCrosshair() {
@@ -2563,6 +2654,7 @@ function zoomWithKey(event) {
 
 const FLIGHT_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyF', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 window.addEventListener('keydown', (event) => {
+  if (!drawing) return;
   if (event.target.closest?.('select, input, textarea')) return;
   if (agency.editing()) {
     if (event.code === 'Escape') agency.closeEditor();
@@ -2857,7 +2949,7 @@ restartButton.addEventListener('click', () => newGame());
 $('[data-new-game]').addEventListener('click', () => newGame());
 new ResizeObserver(resize).observe(stage);
 
-if (!renderer) {
+if (rendererProblem) {
   hideLoading();
   showStatus(rendererProblem, 3600);
 } else {
@@ -2869,16 +2961,7 @@ if (!renderer) {
     if (!seeded && game.mode.solarSystem) startNearEarth(requestedMode);
   } else openMenu();
   resize();
-  loadWarpOptics('data/warp-optics.bin').then((optics) => {
-    warpOptics = optics;
-    renderer.loadWarpTable(optics);
-  });
-  loadMappedDust(new URL('data/dust/', window.location.href))
-    .then(renderer.loadMappedDust)
-    .catch(() => showStatus('The 3D dust map failed to load; dust near the Sun is made up.'));
-  loadRingProfile(new URL('data/rings/', window.location.href))
-    .then(renderer.loadRingProfile)
-    .catch(() => showStatus("Saturn's ring profile failed to load; its rings are hidden."));
+  loadPictures();
   loadSpacecraft(new URL('data/', window.location.href), groundFor).catch(() => showStatus('Spacecraft paths failed to load; only landers and rovers show.'));
   groundPatches = createGroundPatches(renderer.releasePatch, renderer.releaseDetails, renderer.releaseRibbon);
   mapSlots = createMapSlots({
@@ -2894,16 +2977,10 @@ if (!renderer) {
     failed: (name) => showStatus(`${name}'s map failed to load; it shows a placeholder surface.`),
   });
   mapSlots.approach(['Earth']);
-  loadCloudMap(new URL('data/planets/', window.location.href), CLOUD_MAP_SIZE)
-    .then(renderer.loadCloudMap)
-    .catch(() => showStatus("Earth's cloud map failed to load; Earth shows no clouds."));
-  loadCityLights(new URL('data/planets/', window.location.href), renderer.widestTexture)
-    .then(renderer.loadCityLights)
-    .catch(() => showStatus("Earth's city lights failed to load; its night side stays dark."));
   loadNearbyStars('data/nearby-stars.bin', 'data/nearby-star-names.json').then((stars) => {
     catalogue = stars;
     nearby = [...withExoplanetHosts(stars), ...PULSAR_HOSTS.map(({ catalogueStar }) => catalogueStar), ...KNOWN_BLACK_HOLES.map(({ name }) => systemNamed(name).catalogueStar)];
     knowStarsNearSun(nearby);
-  }).finally(() => requestAnimationFrame(() => requestAnimationFrame(hideLoading)));
-  requestAnimationFrame(frame);
+  }).finally(() => onceDrawn());
+  startDrawing();
 }

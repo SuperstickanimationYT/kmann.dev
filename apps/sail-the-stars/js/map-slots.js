@@ -21,14 +21,19 @@ export function createMapSlots({ count = MAP_SLOTS, fetchMaps, upload, release, 
 
   function claim(index, name) {
     if (slots[index].name) release(slots[index].name);
+    return fill(index, name);
+  }
+
+  function fill(index, name) {
     const slot = { name, seenAt: frame };
     slots[index] = slot;
-    fetchMaps(name)
+    return fetchMaps(name)
       .then((maps) => {
         if (slots[index] === slot) upload(index, name, maps);
       })
       .catch(() => {
-        if (slots[index] === slot) slots[index] = EMPTY;
+        if (slots[index] !== slot) return;
+        slots[index] = EMPTY;
         unavailable.add(name);
         failed(name);
       });
@@ -49,5 +54,13 @@ export function createMapSlots({ count = MAP_SLOTS, fetchMaps, upload, release, 
     }
   }
 
-  return { approach };
+  function ignoreFetching() {
+    slots.forEach((slot, index) => {
+      slots[index] = { ...slot };
+    });
+  }
+
+  const refill = () => Promise.all(slots.map(({ name }, index) => name && fill(index, name)));
+
+  return { approach, ignoreFetching, refill };
 }

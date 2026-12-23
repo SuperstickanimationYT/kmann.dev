@@ -29,7 +29,21 @@ const REAL_TIME_STEP = LADDER.findIndex(([rate]) => rate === 1);
 const PAUSED_STEP = LADDER.findIndex(([rate]) => rate === 0);
 const FASTEST_FORWARD_STEP = LADDER.findIndex(([rate]) => rate === SECONDS_PER_YEAR);
 
-let anchorRealMs = Date.now();
+let heldSinceMs = null;
+let heldForMs = 0;
+const realNow = () => (heldSinceMs ?? Date.now()) - heldForMs;
+
+export function holdTime(sinceRealMs) {
+  const clockLastSetMs = Math.max(anchorRealMs, borrowed?.realMs ?? -Infinity) + heldForMs;
+  heldSinceMs ??= Math.max(sinceRealMs, clockLastSetMs);
+}
+
+export function releaseTime() {
+  heldForMs += Date.now() - (heldSinceMs ?? Date.now());
+  heldSinceMs = null;
+}
+
+let anchorRealMs = realNow();
 let anchorSimMs = anchorRealMs;
 let step = REAL_TIME_STEP;
 let stepBeforePause = REAL_TIME_STEP;
@@ -38,13 +52,13 @@ let stopAtMs = null;
 let stopNews = '';
 
 const rate = () => LADDER[step][0];
-const runMs = () => anchorSimMs + (Date.now() - anchorRealMs) * rate();
+const runMs = () => anchorSimMs + (realNow() - anchorRealMs) * rate();
 const ownMs = () => (stopAtMs === null ? runMs() : Math.min(stopAtMs, runMs()));
-const unclamped = () => (borrowed ? borrowed.simMs + (Date.now() - borrowed.realMs) * borrowed.rate : ownMs());
+const unclamped = () => (borrowed ? borrowed.simMs + (realNow() - borrowed.realMs) * borrowed.rate : ownMs());
 
 function reanchor(simMs) {
   anchorSimMs = Math.min(LATEST_MS, Math.max(EARLIEST_MS, simMs));
-  anchorRealMs = Date.now();
+  anchorRealMs = realNow();
   stopAtMs = null;
 }
 
@@ -116,7 +130,7 @@ export function togglePause() {
 export const ownSimNow = () => Math.min(LATEST_MS, Math.max(EARLIEST_MS, ownMs()));
 
 export function borrowClock(simMs, simPerReal) {
-  borrowed = { simMs, realMs: Date.now(), rate: simPerReal };
+  borrowed = { simMs, realMs: realNow(), rate: simPerReal };
 }
 
 export function returnClock() {

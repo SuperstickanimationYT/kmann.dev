@@ -1386,6 +1386,7 @@ body.fh-building .studio-stage {
 }
 
 .fh-actions button,
+.fh-loading button,
 .fh-ending button {
   flex: 1 1 auto;
   padding: 9px 14px;
@@ -1400,6 +1401,7 @@ body.fh-building .studio-stage {
 }
 
 .fh-actions button:hover:not(:disabled),
+.fh-loading button:hover,
 .fh-ending button:hover {
   background: #133659;
 }
@@ -1409,7 +1411,12 @@ body.fh-building .studio-stage {
   cursor: not-allowed;
 }
 
+.fh-loading button {
+  flex: none;
+}
+
 .fh-actions .fh-primary,
+.fh-loading .fh-primary,
 .fh-ending .fh-primary {
   background: linear-gradient(103deg, var(--accent) 0%, var(--accent-deep) 100%);
 }
