@@ -1,4 +1,4 @@
-import { compileVariantForTarget, createByteTarget, createContext, createFullFloatTarget, createPrograms, createTarget, setUniforms } from './gl.js';
+import { compileVariantForTarget, createByteTarget, createContext, createFullFloatTarget, createPrograms, createTarget, setUniforms, startProgram } from './gl.js';
 import { createInventedGround } from './invented-ground.js';
 import { SIMULATED_CLOUD_MAPS } from './clouds.js';
 import {
@@ -13,7 +13,7 @@ import { planckNanomaggies } from './warp.js';
 import {
   BODIES_FRAGMENT, CAMERA_BODIES_FRAGMENT, CAMERA_STAR_FRAGMENT, CAMERA_STAR_VERTEX, CLOUD_BAKED_OCTAVES, CLOUD_BILLOWS_FRAGMENT, CLOUD_FRAGMENT, CLOUD_MAP_SIZE, CLOUD_NEARBY_FRAGMENT, CLOUD_NEARBY_WIDTH, DEVELOP_FRAGMENT, EARTH_CLOUDS, LAYERS_PER_MAP,
   EYE_FRAGMENT, EYE_STAR_FRAGMENT, EYE_STAR_VERTEX, FULLSCREEN_VERTEX,
-  GROUND_DETAIL_PERIOD_CELLS, GROUND_DETAIL_SLOPE_RANGE, GROUND_SKY_FRAGMENT, FILL_STAR_TRAIL, LATTICE_PERIOD, DISK_FADE_RADIUS_PIXELS, MAX_BODIES, MAX_HAZY, MAX_GALAXIES, MAX_NEBULAE, NOISE_SIZE, OTHER_SUNS_PER_BODY,
+  GROUND_DETAIL_PERIOD_CELLS, GROUND_DETAIL_SLOPE_RANGE, GIANT_CELLS_FRAGMENT, GROUND_SKY_FRAGMENT, FILL_STAR_TRAIL, LATTICE_PERIOD, DISK_FADE_RADIUS_PIXELS, MAX_BODIES, MAX_HAZY, MAX_GALAXIES, MAX_NEBULAE, NOISE_SIZE, OTHER_SUNS_PER_BODY,
   PATCH_FRAGMENT, PATCH_VERTEX, RIVER_FRAGMENT, RIVER_VERTEX, SAMPLE_FRAGMENT, SAMPLE_LOG_FLOOR, SAMPLE_LOG_SPAN, ROCK_SHADOW_LAYER, SHADOW_CASCADES, SHADOW_FRAGMENT, SHADOW_VERTEX,
   SKY_FRAGMENT, SKY_FROM_CUBE_FRAGMENT, SURFACES_FRAGMENT, INVENTED_SURFACES_FRAGMENT, TABLE_HEIGHT, TABLE_ROWS, TABLE_WIDTH,
   FAINTEST_PHOTO_STAR, METER_FRAGMENT, UNRESOLVED_FARTHEST, UNRESOLVED_NEAREST, UNRESOLVED_STEPS,
@@ -29,6 +29,7 @@ import { createPlumeView } from './enceladus-plumes.js';
 import { MAP_SLOTS } from './map-slots.js';
 import { createMotionBlur } from './motion-blur.js';
 import { createPhotoMeter } from './photo-meter.js';
+import { cellsAt, cellsShownAt, glowWith } from './giant-cells.js';
 import { createGiantPainter } from './giant-painter.js';
 import { createSharpeningPace } from './sharpening-pace.js';
 import { createSkyTiles, SKY_CUBE_FACES } from './sky-tiles.js';
@@ -802,6 +803,30 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     }
     const { dim, bright } = (civilization ?? settlement)?.lamps ?? EARTH_LAMPS;
     setUniforms(gl, program, { uLitBody: { int: lit }, uLitBodyKm: radiusKm, uCityLightsOn: cityLights ?? 1, uCitiesInvented: civilization || settlement ? 1 : 0, uCityChannel: settlement ? [1, 0] : [0, 1], uLampDim: dim, uLampBright: bright });
+  }
+
+  let giantCellsProgram = null;
+  let compilingGiantCells = null;
+
+  function giantCellsReady() {
+    compilingGiantCells ??= startProgram(gl, FULLSCREEN_VERTEX, GIANT_CELLS_FRAGMENT);
+    if (!giantCellsProgram && compilingGiantCells.ready()) giantCellsProgram = compilingGiantCells.finish();
+    return Boolean(giantCellsProgram);
+  }
+
+  function drawGiantCells(bodies, view, useEyeView) {
+    const shown = brightestInDistanceOrder(bodies ?? []);
+    const index = shown.findIndex(({ body }) => body.giantCells);
+    if (index < 0) return;
+    const { body, offsetKm } = shown[index];
+    const cellsShown = cellsShownAt(body.radiusKm / Math.hypot(...offsetKm) / view.pixelAngle);
+    if (!giantCellsReady() || !cellsShown) return;
+    const glow = solarFilter ? MADE_UP_FILTERED_DISK_GLOW : glowWith(cellsShown, SUN_DISK_GLOW);
+    useEyeView(giantCellsProgram);
+    const { turns, phases, lumpDrift } = cellsAt(starYears(), LATTICE_PERIOD);
+    gl.uniform2iv(giantCellsProgram.uniforms.uCellTurn, turns);
+    setUniforms(gl, giantCellsProgram, { uCellBody: { int: index }, uCellSeed: body.giantCells.seed, uCellKelvin: body.kelvin, uCellLook: body.tint.map((value) => value * glow), uCellPhase: phases, uCellsShown: cellsShown, uLumpDrift: lumpDrift });
+    drawFullscreen();
   }
 
   let motionBlur = null;
@@ -1713,6 +1738,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     bindSeen(bodiesProgram, 'uSurfacesSeen', SURFACES_SEEN_UNIT, bodiesSeen.surfaces.texture);
     bindSeen(bodiesProgram, 'uInventedSurfacesSeen', INVENTED_SURFACES_SEEN_UNIT, inventedSurfaces.texture);
     drawFullscreen();
+    drawGiantCells(bodies, view, useEyeView);
     gl.bindFramebuffer(gl.FRAMEBUFFER, motion?.needed ? motionBlur.pictureFitting(canvas.width, canvas.height).framebuffer : null);
     useEyeView(eyeProgram);
     bindSeen(eyeProgram, 'uBodiesSeen', BODIES_SEEN_UNIT, bodiesSeen.bodies.texture);

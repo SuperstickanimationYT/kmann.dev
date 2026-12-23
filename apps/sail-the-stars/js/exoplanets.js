@@ -3,6 +3,7 @@ import { isQuiet, steadyLongEnough, suitsLife } from './civilizations.js';
 import { cloudTurn, SIMULATED_CLOUD_MAPS } from './clouds.js';
 import { BRIGHT_SYSTEMS } from './bright-exoplanet-data.js';
 import { EXOPLANET_SYSTEMS } from './exoplanet-data.js';
+import { GIANT_CELLS_FROM_RADIUS, MADE_UP_COLOUR_KELVIN_SHARE, OUTERMOST_LUMP_RADII } from './giant-cells.js';
 import { IAU_NAMES } from './iau-names.js';
 import { DEGREES, directionFromEquatorial, equatorialToFrame, fromHeliocentric, movingWithTime, SUN_POSITION, SUN_VELOCITY } from './milky-way.js';
 import { createRandom } from './random.js';
@@ -51,6 +52,7 @@ const WET_SALT = 0x5be0cd19;
 const COMPANION_SALT = 0x1f83d9ab;
 const MOON_SALT = 0x6a09e667;
 const HOST_SEED_STEP = 7919;
+const CELL_SEEDS = 997;
 const ORIGIN = [0, 0, 0];
 const WET_CHANCE_BY_HOST_KELVIN = [[3900, 0.02], [5300, 0.15], [Infinity, 0.3]];
 const SKYLIGHT = [0.07, 0.07, 0.07];
@@ -281,7 +283,7 @@ export function madeUpSystem(star, drawn) {
   const random = createRandom(drawn.seed);
   const properties = hostProperties(star);
   const { companions, planets } = madeUpMembers(star, drawn, random);
-  const data = { name: star.name, kelvin: properties.kelvin, radius: properties.radius, mass: properties.mass, madeUp: true, planets, companions };
+  const data = { name: star.name, kelvin: properties.kelvin, radius: properties.radius, mass: properties.mass, madeUp: true, planets, companions, giantCells: properties.evolved && properties.radius >= GIANT_CELLS_FROM_RADIUS && { seed: (drawn.seed % CELL_SEEDS) / CELL_SEEDS } };
   return buildSystem(data, { random, toFrame: (vector) => vector, catalogueStar: { ...star, host: star.name } });
 }
 
@@ -380,7 +382,7 @@ function buildSystem(data, { random, toFrame, catalogueStar: listed }) {
   });
   const north = data.hole?.pole ?? (data.pulsar?.spin && spinFromSky(data.pulsar.spin, toFrame, random)) ?? normalize(toFrame(poleOf(planets[0]?.orbit ?? { inclination: madeUpInclination * DEGREES, node })));
   const meridian = normalize(cross(north, [0.3, 0.5, 0.8]));
-  const star = { name: data.name, iauName: data.iau?.star, kind: 'star', radiusKm, kelvin: data.kelvin, tint: light, magnitude: absolute, host: data.name, hole: data.hole, pulsar: data.pulsar, north, meridian, fromSunKm: [0, 0, 0] };
+  const star = { name: data.name, iauName: data.iau?.star, kind: 'star', radiusKm: data.giantCells ? OUTERMOST_LUMP_RADII * radiusKm : radiusKm, kelvin: data.kelvin, tint: data.giantCells ? whiteForSunlight(MADE_UP_COLOUR_KELVIN_SHARE * data.kelvin) : light, magnitude: absolute, host: data.name, hole: data.hole, pulsar: data.pulsar, giantCells: data.giantCells, north, meridian, fromSunKm: [0, 0, 0] };
   const relativeAt = ({ orbit }, ms) => toFrame(orbitPoint({ ...orbit, meanAnomaly: orbit.meanAnomalyAt(ms) }));
   const companionStars = companions.map((member) => ({
     ...member,
