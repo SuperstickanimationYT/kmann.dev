@@ -12,15 +12,31 @@ const LARGE = { perRadius: cellsPerRadius(LARGE_CELL_RADII), years: 4 };
 const SMALL = { perRadius: cellsPerRadius(SMALL_CELL_RADII), years: 0.6 };
 const FASTEST_YEARS_PER_SECOND = 0.4;
 const MADE_UP_NEAR_GLOW = 1.35;
+const MADE_UP_LUMP_YEARS = 5;
+const LUMP_SPAN = 0.24;
 const PLAIN_BELOW_PIXELS = 6;
 const WHOLE_FROM_PIXELS = 40;
 
-export const GIANT_CELLS = `
+export const OUTERMOST_LUMP_RADII = 1 + 0.5 * LUMP_SPAN;
+
+export const giantCellsGlsl = (latticePeriod) => `
 uniform float uCellSeed;
 uniform float uCellKelvin;
 uniform vec3 uCellLook;
 uniform ivec2 uCellTurn;
 uniform vec2 uCellPhase;
+uniform float uCellsShown;
+uniform float uLumpDrift;
+
+const float LUMP_SPAN = ${LUMP_SPAN};
+const float OUTERMOST_LUMP_RADII = ${OUTERMOST_LUMP_RADII};
+const vec2 LUMPS_PER_RADIUS = vec2(1.45, 3.3);
+const vec2 LUMP_SHARES = vec2(0.82, 0.18);
+const int MOST_LUMP_STEPS = 20;
+const float LUMP_STEP_PER_GAP = 0.75;
+const float FUZZY_EDGE_RADII = 0.02;
+const float LUMP_SHADING = 0.45;
+const float LUMP_KELVIN = 0.08;
 
 const float LARGE_PER_RADIUS = ${LARGE.perRadius.toFixed(3)};
 const float SMALL_PER_RADIUS = ${SMALL.perRadius.toFixed(3)};
@@ -36,8 +52,9 @@ const int MOST_BILLOW_OCTAVES = 6;
 const float BILLOW_PERSISTENCE = 0.8;
 const float BILLOW_MEAN = 0.3;
 const vec2 RESOLVED_PIXELS = vec2(1.0, 3.0);
-const float LANE_WIDTH = 0.45;
-const float CENTRE_REACH = 0.4;
+const float LANE_WIDTH = 0.36;
+const float CENTRE_REACH = 0.25;
+const float NEAREST_UNSEARCHED = 1.0 - CENTRE_REACH;
 const float SMALL_SHARE_IN_LANES = 0.35;
 
 uint cellKey(vec3 cell, uint salt) {
@@ -52,12 +69,11 @@ vec3 unitVector(uint key) {
 float risingGas(vec3 point, int turn, float phase, uint salt) {
   vec3 home = floor(point);
   vec3 nearSide = 2.0 * step(0.5, point - home) - 1.0;
-  vec3 sides[3] = vec3[3](vec3(0.0), nearSide, -nearSide);
-  float nearest = 9.0;
-  float second = 9.0;
+  float nearest = NEAREST_UNSEARCHED;
+  float second = NEAREST_UNSEARCHED;
   float strength = 0.0;
-  for (int n = 0; n < 27; n++) {
-    vec3 cell = home + vec3(sides[n % 3].x, sides[(n / 3) % 3].y, sides[n / 9].z);
+  for (int n = 0; n < 8; n++) {
+    vec3 cell = home + nearSide * vec3(n & 1, (n >> 1) & 1, n >> 2);
     vec3 gap = max(abs(point - cell - 0.5) - CENTRE_REACH, vec3(0.0));
     float reach = min(second, nearest + LANE_WIDTH);
     if (dot(gap, gap) > reach * reach) continue;
@@ -102,11 +118,78 @@ float billows(vec3 local, float footprint) {
   return total;
 }
 
-vec3 giantCells(vec3 local, float mu, float footprint) {
+vec3 eased(vec3 share) {
+  return share * share * share * (share * (share * 6.0 - 15.0) + 10.0);
+}
+
+float quickLump(vec3 at) {
+  vec3 cell = floor(at);
+  return textureLod(uLattice, (cell + eased(at - cell) + 0.5) / ${latticePeriod}.0, 0.0).r;
+}
+
+vec4 lumpAndSlope(vec3 at) {
+  ivec3 cell = ivec3(floor(at));
+  vec3 share = at - vec3(cell);
+  vec3 weight = eased(share);
+  vec3 weightSlope = 30.0 * share * share * (share - 1.0) * (share - 1.0);
+  vec4 total = vec4(0.0);
+  for (int k = 0; k < 8; k++) {
+    ivec3 corner = ivec3(k & 1, (k >> 1) & 1, k >> 2);
+    vec3 far = vec3(corner);
+    vec3 w = mix(1.0 - weight, weight, far);
+    vec3 s = weightSlope * (2.0 * far - 1.0);
+    float value = texelFetch(uLattice, (cell + corner) & ${latticePeriod - 1}, 0).r;
+    total += value * vec4(w.x * w.y * w.z, s.x * w.y * w.z, w.x * s.y * w.z, w.x * w.y * s.z);
+  }
+  return total;
+}
+
+vec3 broadLumpAt(vec3 point) {
+  return point * LUMPS_PER_RADIUS.x + uCellSeed * vec3(37.0, 11.0, 23.0) + uLumpDrift * vec3(1.0, 1.0, 0.0);
+}
+
+vec3 narrowLumpAt(vec3 point) {
+  return point * LUMPS_PER_RADIUS.y + uCellSeed * vec3(13.0, 41.0, 29.0) - uLumpDrift * vec3(0.0, 1.0, 1.0);
+}
+
+float quickHeight(vec3 point) {
+  vec2 lumps = vec2(quickLump(broadLumpAt(point)), quickLump(narrowLumpAt(point)));
+  return uCellsShown * LUMP_SPAN * (dot(LUMP_SHARES, lumps) - 0.5);
+}
+
+vec4 heightAndSlope(vec3 point) {
+  vec4 lumps = LUMP_SHARES.x * lumpAndSlope(broadLumpAt(point)) * vec4(1.0, vec3(LUMPS_PER_RADIUS.x)) + LUMP_SHARES.y * lumpAndSlope(narrowLumpAt(point)) * vec4(1.0, vec3(LUMPS_PER_RADIUS.y));
+  return uCellsShown * LUMP_SPAN * (lumps - vec4(0.5, 0.0, 0.0, 0.0));
+}
+
+struct LumpyHit {
+  float at;
+  float cover;
+};
+
+LumpyHit lumpyHit(vec3 eye, vec3 ray, float enter, float leave, float pixelAngle) {
+  float at = enter;
+  float nearest = 9.0;
+  float nearestAt = enter;
+  for (int i = 0; i < MOST_LUMP_STEPS && at < leave; i++) {
+    vec3 point = eye + ray * at;
+    float gap = length(point) - 1.0 - quickHeight(point);
+    if (gap < nearest) {
+      nearest = gap;
+      nearestAt = at;
+    }
+    float smallest = 0.5 * pixelAngle * at + 1e-5;
+    if (gap < smallest) return LumpyHit(at, 1.0);
+    at += max(LUMP_STEP_PER_GAP * gap, smallest);
+  }
+  return LumpyHit(nearestAt, 1.0 - smoothstep(0.0, max(FUZZY_EDGE_RADII, 1.5 * pixelAngle * nearestAt), nearest));
+}
+
+vec3 giantCells(vec3 local, float height, float mu, float footprint) {
   uint salt = uint(uCellSeed * 65535.0);
   vec3 bent = warpedBy(warpedBy(local, 2.3, LARGE_WARP), 6.0, 0.45 * LARGE_WARP);
   float large = risingGas(bent * LARGE_PER_RADIUS, uCellTurn.x, uCellPhase.x, salt);
-  float kelvinShare = LARGE_KELVIN * (large - 0.5);
+  float kelvinShare = LARGE_KELVIN * (large - 0.5) + LUMP_KELVIN * height / LUMP_SPAN;
   float resolved = resolvedShare(SMALL_PER_RADIUS, footprint);
   if (resolved > 0.0) {
     vec3 rough = warpedBy(warpedBy(local, 11.0, 2.0 * SMALL_WARP), 27.0, SMALL_WARP);
@@ -115,7 +198,7 @@ vec3 giantCells(vec3 local, float mu, float footprint) {
   }
   float quiet = eddingtonKelvin(uCellKelvin, mu);
   vec3 contrast = pow(planckShape(quiet * (1.0 + kelvinShare)) / planckShape(quiet), vec3(DISPLAY_CONTRAST));
-  return uCellLook * LINEAR_LIMB_MEAN * limbShare(uCellKelvin, mu) / discMeanOfLimbShare(uCellKelvin) * contrast;
+  return uCellLook * LINEAR_LIMB_MEAN * limbShare(uCellKelvin, mu) / discMeanOfLimbShare(uCellKelvin) * mix(vec3(1.0), contrast, uCellsShown);
 }
 `;
 
@@ -124,7 +207,7 @@ const turnAndPhase = (years) => {
   return [turn, years - turn];
 };
 
-export function createCellClock() {
+export function createCellClock(latticePeriod) {
   let years = null;
   let seenAt = 0;
   return {
@@ -135,12 +218,12 @@ export function createCellClock() {
     },
     uniforms() {
       const layers = [LARGE, SMALL].map((cells) => turnAndPhase(years / cells.years));
-      return { turns: layers.map(([turn]) => turn), phases: layers.map(([, phase]) => phase) };
+      const lumpTurns = years / MADE_UP_LUMP_YEARS;
+      return { turns: layers.map(([turn]) => turn), phases: layers.map(([, phase]) => phase), lumpDrift: lumpTurns - latticePeriod * Math.floor(lumpTurns / latticePeriod) };
     },
   };
 }
 
-export function glowSeenFrom(radiusPixels, plainGlow) {
-  const near = Math.min(1, Math.max(0, (radiusPixels - PLAIN_BELOW_PIXELS) / (WHOLE_FROM_PIXELS - PLAIN_BELOW_PIXELS)));
-  return plainGlow + (MADE_UP_NEAR_GLOW - plainGlow) * near;
-}
+export const cellsShownAt = (radiusPixels) => Math.min(1, Math.max(0, (radiusPixels - PLAIN_BELOW_PIXELS) / (WHOLE_FROM_PIXELS - PLAIN_BELOW_PIXELS)));
+
+export const glowWith = (cellsShown, plainGlow) => plainGlow + (MADE_UP_NEAR_GLOW - plainGlow) * cellsShown;

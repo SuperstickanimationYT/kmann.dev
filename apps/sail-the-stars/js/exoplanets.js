@@ -3,7 +3,7 @@ import { isQuiet, steadyLongEnough, suitsLife } from './civilizations.js';
 import { cloudTurn, SIMULATED_CLOUD_MAPS } from './clouds.js';
 import { BRIGHT_SYSTEMS } from './bright-exoplanet-data.js';
 import { EXOPLANET_SYSTEMS } from './exoplanet-data.js';
-import { GIANT_CELLS_FROM_RADIUS, MADE_UP_COLOUR_KELVIN_SHARE } from './giant-cells.js';
+import { GIANT_CELLS_FROM_RADIUS, MADE_UP_COLOUR_KELVIN_SHARE, OUTERMOST_LUMP_RADII } from './giant-cells.js';
 import { IAU_NAMES } from './iau-names.js';
 import { DEGREES, directionFromEquatorial, equatorialToFrame, fromHeliocentric, movingWithTime, SUN_POSITION, SUN_VELOCITY } from './milky-way.js';
 import { createRandom } from './random.js';
@@ -382,7 +382,7 @@ function buildSystem(data, { random, toFrame, catalogueStar: listed }) {
   });
   const north = data.hole?.pole ?? (data.pulsar?.spin && spinFromSky(data.pulsar.spin, toFrame, random)) ?? normalize(toFrame(poleOf(planets[0]?.orbit ?? { inclination: madeUpInclination * DEGREES, node })));
   const meridian = normalize(cross(north, [0.3, 0.5, 0.8]));
-  const star = { name: data.name, iauName: data.iau?.star, kind: 'star', radiusKm, kelvin: data.kelvin, tint: data.giantCells ? whiteForSunlight(MADE_UP_COLOUR_KELVIN_SHARE * data.kelvin) : light, magnitude: absolute, host: data.name, hole: data.hole, pulsar: data.pulsar, giantCells: data.giantCells, north, meridian, fromSunKm: [0, 0, 0] };
+  const star = { name: data.name, iauName: data.iau?.star, kind: 'star', radiusKm: data.giantCells ? OUTERMOST_LUMP_RADII * radiusKm : radiusKm, kelvin: data.kelvin, tint: data.giantCells ? whiteForSunlight(MADE_UP_COLOUR_KELVIN_SHARE * data.kelvin) : light, magnitude: absolute, host: data.name, hole: data.hole, pulsar: data.pulsar, giantCells: data.giantCells, north, meridian, fromSunKm: [0, 0, 0] };
   const relativeAt = ({ orbit }, ms) => toFrame(orbitPoint({ ...orbit, meanAnomaly: orbit.meanAnomalyAt(ms) }));
   const companionStars = companions.map((member) => ({
     ...member,
