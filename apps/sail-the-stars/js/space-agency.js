@@ -161,10 +161,10 @@ export function createSpaceAgency(host) {
   const orbitView = createOrbitView();
   let centredFor = null;
 
-  const rocketAboard = () => Boolean(rocket) && host.game.mode.solarSystem && !host.controlsTaken();
+  const rocketAboard = () => Boolean(rocket && host.solarFrame) && host.game.mode.solarSystem && !host.controlsTaken();
   const rocketOutside = () => rocketAboard() && rocket.view !== 'inside';
   const flownToHere = () => Boolean(rocket?.state) && rocket.camera === host.game.camera && rocket.system === host.system;
-  const steerable = () => rocketAboard() && Boolean(host.solarFrame) && flownToHere();
+  const steerable = () => rocketAboard() && flownToHere();
 
   function setRocket(on) {
     if (rocket && rocket.view !== 'inside') backInsideRocket();
@@ -1546,7 +1546,7 @@ export function createSpaceAgency(host) {
     showStatus(rocket.sas ? 'SAS on: spin is cancelled when you let go.' : 'SAS off: the rocket keeps spinning until you push the other way.', 4);
   }
 
-  const carriesTelescope = () => Boolean(rocket?.hasTelescope) && rocketAboard() && Boolean(host.solarFrame);
+  const carriesTelescope = () => Boolean(rocket?.hasTelescope) && rocketAboard();
   const telescopePowered = () => Boolean(rocket?.power) && powered(rocket.power);
 
   function pointTelescope(towardOf) {
@@ -1603,7 +1603,7 @@ export function createSpaceAgency(host) {
     if (rocketOutside()) host.game.basis = outsideBasis();
   }
 
-  const flying = () => Boolean(rocketAboard() && host.solarFrame && rocket.place);
+  const flying = () => Boolean(rocketAboard() && rocket.place);
 
   function showInstruments() {
     const shown = flying();

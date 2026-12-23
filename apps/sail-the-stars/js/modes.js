@@ -81,7 +81,7 @@ export const MODES = {
     sunButton: 'Face the Sun',
     sunIcon: 'sun',
     sunHint: 'Turn to look at the Sun',
-    restartButton: 'Random start',
+    restartButton: 'Back to the launch pad',
     topSpeed: EXPLORE_TOP_SPEED,
     slowestSpeed: EXPLORE_SLOWEST_SPEED,
     solarSystem: true,
