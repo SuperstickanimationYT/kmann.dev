@@ -29,6 +29,7 @@ const MEASURED_SUPERGIANTS = {
 
 const EVOLVED_BELOW_ABSOLUTE = 3.6;
 const EVOLVED_REDDER_BY = 0.3;
+const EVOLVED_COOLER_THAN = 0.85;
 const NO_GIANT_ROLL = 1;
 const REDDEST_TRUSTED_COLOUR = 1.35;
 const EVOLVED_MASSES = [[-5, 14], [-3, 6], [-1.5, 3], [0, 1.9], [1.5, 1.5], [3.6, 1.2]];
@@ -54,6 +55,17 @@ export const temperatureFromColour = (colour) => 4600 * (1 / (0.92 * colour + 1.
 const radiusOf = (luminosity, kelvin) => Math.sqrt(luminosity) * (SUN_KELVIN / kelvin) ** 2;
 const luminosityOf = ({ radius, kelvin }) => radius ** 2 * (kelvin / SUN_KELVIN) ** 4;
 
+const massOf = ({ absolute, evolved }) =>
+  evolved
+    ? between(EVOLVED_MASSES, absolute, ([column]) => column, ([, solar]) => solar)
+    : 10 ** byAbsolute(absolute, (row) => Math.log10(row.mass));
+
+export function massFromSizeAndHeat({ radius, kelvin }) {
+  const absolute = SUN_BOLOMETRIC - 2.5 * Math.log10(luminosityOf({ radius, kelvin })) - correctionAt(kelvin);
+  const evolved = absolute < EVOLVED_BELOW_ABSOLUTE && kelvin < EVOLVED_COOLER_THAN * byAbsolute(absolute, (row) => row.kelvin);
+  return massOf({ absolute, evolved });
+}
+
 export function dwarfOfMass(mass) {
   const absolute = between(DWARFS, -Math.log10(mass), (row) => -Math.log10(row.mass), (row) => row.absolute);
   return { absolute, colour: colourIndex(absolute, NO_GIANT_ROLL) };
@@ -66,8 +78,6 @@ export function stellarProperties({ name, absolute, colour }) {
   const evolved = absolute < EVOLVED_BELOW_ABSOLUTE && colour > colourIndex(absolute, NO_GIANT_ROLL) + EVOLVED_REDDER_BY;
   const kelvin = !evolved && colour > REDDEST_TRUSTED_COLOUR ? byAbsolute(absolute, (row) => row.kelvin) : colourKelvin;
   const luminosity = 10 ** (0.4 * (SUN_BOLOMETRIC - absolute - correctionAt(kelvin)));
-  const mass = evolved
-    ? between(EVOLVED_MASSES, absolute, ([column]) => column, ([, solar]) => solar)
-    : 10 ** byAbsolute(absolute, (row) => Math.log10(row.mass));
+  const mass = massOf({ absolute, evolved });
   return { evolved, kelvin, luminosity, mass, radius: radiusOf(luminosity, kelvin), gaiaColour: between(DWARFS, -mass, (row) => -row.mass, (row) => row.gaiaColour) };
 }

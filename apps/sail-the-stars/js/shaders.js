@@ -6,6 +6,7 @@ import { STAR_FORMATION_GAS_POWER, STAR_FORMATION_PER_YOUNG_AT_SUN, SUN_POSITION
 import { GIANT_FACE_OVERSCAN, GIANT_FACE_SIZE } from './giant-shader.js';
 import { SHADOW_MAP_SIZE } from './ground-patches.js';
 import { giantCellsGlsl } from './giant-cells.js';
+import { GRANULES_GLSL } from './granules.js';
 import { SUNSPOTS_GLSL } from './sunspots.js';
 import { PLANCK_MICRON_KELVIN, STAR_CHANNEL_MICRONS } from './star-surface.js';
 import { PHOTO_DEPTH_MAGNITUDES } from './stars.js';
@@ -4801,25 +4802,31 @@ void main() {
   outColour = vec4(giantCells(point, height.x, mu, uPixelAngle * seen.at) * seen.cover, seen.cover + STAR_HIT_MARK);
 }`;
 
-export const SUNSPOTS_FRAGMENT = `#version 300 es
+export const STAR_FACE_FRAGMENT = `#version 300 es
 ${EYE_SHARED}
 ${HOLE_BENDING}
+${GRANULES_GLSL}
 ${SUNSPOTS_GLSL}
-uniform int uSpottedBody;
+const float SPOTS_HIDE_GRANULES_BELOW = 0.93;
+uniform int uStarBody;
 void main() {
   vec3 unbent = directionBeforeWarp(viewDirection());
   if (bentAroundHole(unbent)) discard;
-  for (int i = 0; i < uSpottedBody; i++) {
+  for (int i = 0; i < uStarBody; i++) {
     if (uBodyLook[i].w != BODY_MIRROR && !bodyOutOfSight(i, unbent) && bodyHit(i, unbent).cover > 0.0) discard;
   }
-  BodyHit seen = bodyHit(uSpottedBody, unbent);
+  BodyHit seen = bodyHit(uStarBody, unbent);
   if (seen.cover <= 0.0) discard;
-  vec3 point = normalize(unbent * seen.hit - uBodyPlace[uSpottedBody].xyz);
+  vec3 point = normalize(unbent * seen.hit - uBodyPlace[uStarBody].xyz);
   float mu = max(dot(point, -unbent), 0.0);
-  float kelvinShare = sunspotKelvinShare(bodyLocal(point, frameOf(uSpottedBody)), uPixelAngle * seen.hit / seen.radius);
-  if (kelvinShare >= 1.0) discard;
-  float quietKelvin = eddingtonKelvin(uBodyMap[uSpottedBody].z, mu);
-  outColour = vec4(starSurface(uSpottedBody, mu) * planckShape(quietKelvin * kelvinShare) / planckShape(quietKelvin), 1.0);
+  vec3 local = bodyLocal(point, frameOf(uStarBody));
+  float footprint = uPixelAngle * seen.hit / seen.radius;
+  float spotShare = sunspotKelvinShare(local, footprint);
+  float granulesLeft = smoothstep(SPOTS_HIDE_GRANULES_BELOW, 1.0, spotShare);
+  float kelvinShare = spotShare * (granulesLeft > 0.0 ? mix(1.0, granuleKelvinShare(local, mu, footprint), granulesLeft) : 1.0);
+  if (kelvinShare == 1.0) discard;
+  float quietKelvin = eddingtonKelvin(uBodyMap[uStarBody].z, mu);
+  outColour = vec4(starSurface(uStarBody, mu) * planckShape(quietKelvin * kelvinShare) / planckShape(quietKelvin), 1.0);
 }`;
 
 export const BODIES_FRAGMENT = `#version 300 es
