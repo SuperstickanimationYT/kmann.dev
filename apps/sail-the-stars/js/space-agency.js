@@ -124,7 +124,7 @@ export function createSpaceAgency(host) {
   const burnTimewarpButton = $('[data-burn-timewarp]');
   const transferNewsLine = $('[data-pick-transfer-news]');
   let rocketDesign = recallDesign();
-  const editor = createRocketEditor(editorPanel);
+  const editor = createRocketEditor(editorPanel, { costOf: career.costOf });
   const flightHud = createFlightHud($('[data-flight]'), { fireNextStage, toggleEngines, toggleSas, setThrottle: setThrottleNear, stepThrottle: (steps) => rocket && stepThrottle(steps), openTimePanel: () => timeButton.click(), runToDay, formatDate: host.formatSimDate });
 
   function recallDesign() {
@@ -167,7 +167,7 @@ export function createSpaceAgency(host) {
   function setRocket(on) {
     if (rocket && rocket.view !== 'inside') backInsideRocket();
     editor.leave();
-    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], parachutes: [], hasEngines: false, hasLegs: false, hasTelescope: false, power: null, aim: null, aimLeft: Infinity, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), warnedHeat: false, trail: null, launch: null, liftedOff: false, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, place: null, path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null, spin: [0, 0, 0], sas: rocket?.sas ?? true } : null;
+    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, partsBuilt: [], model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], parachutes: [], hasEngines: false, hasLegs: false, hasTelescope: false, power: null, aim: null, aimLeft: Infinity, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), warnedHeat: false, trail: null, launch: null, liftedOff: false, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, place: null, path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null, spin: [0, 0, 0], sas: rocket?.sas ?? true } : null;
     showBurnPanel(false);
     rocketViewButton.setAttribute('aria-pressed', 'false');
     document.body.classList.toggle('fh-rocket', on);
@@ -234,6 +234,7 @@ export function createSpaceAgency(host) {
 
   function rebuildRocket(design) {
     rocket.vehicle = assemble(design);
+    rocket.partsBuilt = attachedEntries(rocket.vehicle);
     rocket.power = freshPower(rocket.vehicle, simNow());
     rocket.liftedOff = false;
     rocket.chute = { state: 'packed', openedMs: 0 };
@@ -399,6 +400,14 @@ export function createSpaceAgency(host) {
     const offsetKm = fromBodyLocal(well.body, rocket.state.landedKm);
     const up = normalize(offsetKm);
     if (seconds <= 0 || dot(rocket.push, up) <= pullKmS2(well, Math.hypot(...offsetKm))) return;
+    if (!rocket.liftedOff) {
+      const { paid, news } = career.payForLaunch(rocket.partsBuilt);
+      if (news) showStatus(news, 6);
+      if (!paid) {
+        rocket.enginesOn = false;
+        return;
+      }
+    }
     rocket.state = { holder: well.body.name, positionKm: offsetKm, velocityKmS: add(groundVelocityKmS(well.body, offsetKm, ms), scale(rocket.push, seconds)) };
     rocket.liftedOff = true;
     setRotatingWith(null);
@@ -435,7 +444,8 @@ export function createSpaceAgency(host) {
       rocket.state = onPad || rocketStart(well, subtract(framedFromSunKm, well.body.fromSunKm), ms, wells);
       if (firstStart) {
         rocket.fromPad = Boolean(onPad);
-        career.newFlight(rocket.fromPad);
+        const refillNews = career.newFlight(rocket.fromPad);
+        if (refillNews) showStatus(refillNews, 8);
       }
       if (rocket.view === 'orbit') rocket.away = awayAboveOrbit() ?? rocket.away;
       rocket.launch = { state: rocket.state, ship: host.game.ship };
@@ -547,7 +557,7 @@ export function createSpaceAgency(host) {
     if (rocket.plan) endPlan();
     idleEngines();
     rebuildRocket(rocketDesign);
-    career.newFlight(rocket.fromPad);
+    const refillNews = career.newFlight(rocket.fromPad);
     rocket.dropped = [];
     rocket.warnedDry = false;
     rocket.state = rocket.launch.state;
@@ -558,7 +568,7 @@ export function createSpaceAgency(host) {
       faceDirection(fromBodyLocal(bodyNamed(holder), landedKm), bodyNamed(holder).north);
       setRotatingWith(holder);
     }
-    showStatus(news);
+    showStatus([news, refillNews].filter(Boolean).join(' '), refillNews ? 8 : undefined);
   }
 
   function offsetOf(state) {

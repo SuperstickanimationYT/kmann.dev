@@ -2695,6 +2695,7 @@ const career = createCareer({
   panel: $('[data-missions]'),
   list: $('[data-missions-list]'),
   title: $('[data-missions-title]'),
+  money: $('[data-missions-money]'),
   announce: (text) => showStatus(text, 8),
 });
 const agency = createSpaceAgency({

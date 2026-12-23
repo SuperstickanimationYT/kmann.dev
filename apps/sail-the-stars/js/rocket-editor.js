@@ -1,5 +1,6 @@
 import { paintPart, partBox } from './part-art.js';
-import { activatedByStaging, assemble, centresRightOfAxis, copiesInRing, DEFAULT_DESIGN, engineAt, isEngine, PARTS, rectAt, rectOf, rectsOf, resizable, rounded, settled, specOf, SQUARE_M, STANDARD_GRAVITY, stageSummaries, SYMMETRIES, tankLengthNear, touching } from './rocket-stages.js';
+import { formatMoney, MADE_UP_PRICES_M } from './launch-cost.js';
+import { activatedByStaging, assemble, centresRightOfAxis, copiesInRing, DEFAULT_DESIGN, engineAt, isEngine, partContents, PARTS, rectAt, rectOf, rectsOf, resizable, rounded, settled, specOf, SQUARE_M, STANDARD_GRAVITY, stageSummaries, SYMMETRIES, tankLengthNear, touching } from './rocket-stages.js';
 
 export const PART_NAMES = {
   capsule: 'Capsule',
@@ -186,14 +187,12 @@ const formatTonnes = (kg) => (kg < 100 ? `${Number(kg.toFixed(1))} kg` : `${(kg 
 const describeBurn = (stage, thrustN) => (stage.deltaVMS ? `${formatKmS(stage.deltaVMS)}, ${Math.round(stage.burnSeconds)} s, thrust ${(thrustN / (stage.startKg * STANDARD_GRAVITY)).toFixed(2)} × weight` : 'no engine fires');
 const partLabel = ({ type, copies }) => `${PART_NAMES[type]}${copies > 1 ? ` ×${copies}` : ''}`;
 
-const contentsOf = (part) => JSON.stringify([part.type, part.x, part.y, part.copies, part.around?.x, part.around?.copies, specOf(part).heightM]);
-
 function sameBuild(a, b) {
-  const listed = ({ design, staging }) => JSON.stringify([design.parts, ...staging].map((parts) => parts.map(contentsOf).sort()));
+  const listed = ({ design, staging }) => JSON.stringify([design.parts, ...staging].map((parts) => parts.map(partContents).sort()));
   return listed(a) === listed(b);
 }
 
-export function createRocketEditor(panel) {
+export function createRocketEditor(panel, { costOf }) {
   const grid = panel.querySelector('[data-editor-grid]');
   const partsList = panel.querySelector('[data-editor-parts]');
   const groupButton = panel.querySelector('[data-editor-group]');
@@ -203,6 +202,7 @@ export function createRocketEditor(panel) {
   const note = panel.querySelector('[data-editor-note]');
   const stagesList = panel.querySelector('[data-editor-stages]');
   const total = panel.querySelector('[data-editor-total]');
+  const cost = panel.querySelector('[data-editor-cost]');
   const warnings = panel.querySelector('[data-editor-warnings]');
   const removeButton = panel.querySelector('[data-editor-remove]');
   const undoButton = panel.querySelector('[data-editor-undo]');
@@ -225,6 +225,7 @@ export function createRocketEditor(panel) {
   let pinch = null;
   const pointersOnGrid = new Map();
   let loose = new Set();
+  let groupShown = PART_GROUPS[0];
 
   const lone = () => (selected.length === 1 ? selected[0] : null);
   const isSelected = (part) => selected.includes(part);
@@ -554,9 +555,20 @@ export function createRocketEditor(panel) {
     });
   }
 
+  const launchCost = ({ entries, attached }) => costOf(entries.filter(({ id }) => attached.has(id)));
+
+  function describeCost(launch) {
+    cost.hidden = !launch;
+    if (!launch) return;
+    const halved = launch.flownBefore ? ', half price because you flew this blueprint before' : '';
+    const fund = launch.refilled ? `Your money goes back up to ${launch.fund} for it.` : `You have ${launch.fund}.`;
+    cost.textContent = `Launch costs ${launch.price}${halved}. ${fund}`;
+  }
+
   function describe() {
     stagesList.replaceChildren();
     warnings.replaceChildren();
+    cost.hidden = true;
     removeButton.disabled = !selected.length;
     removeButton.textContent = selected.length > 1 ? `Remove ${selected.length} parts` : 'Remove part';
     if (!design.parts.length) {
@@ -572,6 +584,9 @@ export function createRocketEditor(panel) {
     const heights = design.parts.map(rectOf);
     total.textContent = `${formatKmS(deltaVMS)} in vacuum, ${formatTonnes(stages[0].startKg)}, ${Math.round(Math.max(...heights.map(({ top }) => top)) - Math.min(...heights.map(({ bottom }) => bottom)))} m tall.`;
     const warn = (text) => warnings.append(Object.assign(document.createElement('li'), { textContent: text }));
+    const launch = launchCost(vehicle);
+    describeCost(launch);
+    if (launch && !launch.affordable) warn('Too expensive to launch.');
     if (loose.size) warn(`${loose.size} ${loose.size === 1 ? 'part touches' : 'parts touch'} nothing that reaches the ${vehicle.entries[vehicle.root].type === 'capsule' ? 'capsule' : 'top part'}, so ${loose.size === 1 ? 'it stays' : 'they stay'} behind.`);
     if (!stages[0].seaLevelThrustN) warn('Nothing fires at launch: an engine needs fuel in its stage and nothing under its nozzle.');
     else if (stages[0].seaLevelThrustN < stages[0].startKg * STANDARD_GRAVITY) warn('Too heavy to lift off Earth.');
@@ -705,12 +720,15 @@ export function createRocketEditor(panel) {
     drag = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, moved: false, place: null, grabX: 0, grabY: 0, ...fields };
   }
 
+  const pricesShown = () => Boolean(costOf(DEFAULT_DESIGN.parts));
+
   function partButton(type) {
     const button = document.createElement('button');
     button.type = 'button';
     const { kg, fuelKg = 0 } = PARTS[type];
     const label = document.createElement('span');
-    label.append(PART_NAMES[type], Object.assign(document.createElement('small'), { textContent: [fuelKg ? `${formatTonnes(kg)} + ${formatTonnes(fuelKg)} fuel` : formatTonnes(kg), isEngine(type) ? engineNote(type) : powerNote(PARTS[type])].filter(Boolean).join(', ') }));
+    const price = pricesShown() ? formatMoney(MADE_UP_PRICES_M[type]) : '';
+    label.append(PART_NAMES[type], Object.assign(document.createElement('small'), { textContent: [price, fuelKg ? `${formatTonnes(kg)} + ${formatTonnes(fuelKg)} fuel` : formatTonnes(kg), isEngine(type) ? engineNote(type) : powerNote(PARTS[type])].filter(Boolean).join(', ') }));
     button.append(paletteIcon(type), label);
     button.addEventListener('pointerdown', (event) => startDrag(event, { type, ring: ringWanted(), from: null, grabY: PARTS[type].heightM / 2 }));
     button.addEventListener('keydown', (event) => (event.key === 'Enter' || event.key === ' ') && (event.preventDefault(), stackOnTop(type)));
@@ -732,6 +750,7 @@ export function createRocketEditor(panel) {
   });
 
   function showGroup(group) {
+    groupShown = group;
     partsList.replaceChildren(...group.types.map(partButton));
     partsList.setAttribute('aria-label', `${group.name}: drag onto the grid, or click to stack on top`);
     groupButton.replaceChildren(paletteIcon(group.types[0]), Object.assign(document.createElement('span'), { textContent: group.name }));
@@ -768,7 +787,6 @@ export function createRocketEditor(panel) {
   panel.addEventListener('pointerdown', (event) => {
     if (!groupMenu.hidden && !event.target.closest('[data-editor-group], [data-editor-groups]')) openGroupMenu(false);
   });
-  showGroup(PART_GROUPS[0]);
   partsList.addEventListener('pointermove', moveDrag);
   partsList.addEventListener('pointerup', endDrag);
   partsList.addEventListener('pointercancel', endDrag);
@@ -990,11 +1008,17 @@ export function createRocketEditor(panel) {
       framing = null;
       note.textContent = '';
       showSymmetry();
+      showGroup(groupShown);
       update();
     },
     launch() {
       if (!design.parts.length) {
         note.textContent = 'Add at least one part first.';
+        return null;
+      }
+      const launch = launchCost(assemble({ parts: design.parts }));
+      if (launch && !launch.affordable) {
+        note.textContent = `Too expensive: it costs ${launch.price} and you have ${launch.fund}.`;
         return null;
       }
       leave();
