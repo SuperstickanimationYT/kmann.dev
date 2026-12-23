@@ -181,5 +181,11 @@ export function createGroundPatches(release, releaseDetails, releaseRibbon) {
     return { drawn, casters, light, details: details.visible(ground, { withinView, light }), rivers: ribbons.visible(ground, { withinView, pixelAngle }) };
   }
 
-  return { visible };
+  function rebuild() {
+    settings = null;
+    details.rebuild();
+    ribbons.rebuild();
+  }
+
+  return { visible, rebuild };
 }

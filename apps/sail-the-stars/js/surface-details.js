@@ -121,5 +121,9 @@ export function createSurfaceDetails(release) {
     };
   }
 
-  return { visible };
+  function rebuild() {
+    settings = null;
+  }
+
+  return { visible, rebuild };
 }
