@@ -10,7 +10,6 @@ export const MADE_UP_COLOUR_KELVIN_SHARE = 0.84;
 
 const LARGE = { perRadius: cellsPerRadius(LARGE_CELL_RADII), years: 4 };
 const SMALL = { perRadius: cellsPerRadius(SMALL_CELL_RADII), years: 0.6 };
-const FASTEST_YEARS_PER_SECOND = 0.4;
 const MADE_UP_NEAR_GLOW = 1.35;
 const MADE_UP_LUMP_YEARS = 5;
 const LUMP_SPAN = 0.24;
@@ -207,21 +206,10 @@ const turnAndPhase = (years) => {
   return [turn, years - turn];
 };
 
-export function createCellClock(latticePeriod) {
-  let years = null;
-  let seenAt = 0;
-  return {
-    advance(simYears, seconds) {
-      const reach = FASTEST_YEARS_PER_SECOND * seconds;
-      years = years === null ? simYears : years + Math.min(reach, Math.max(-reach, simYears - seenAt));
-      seenAt = simYears;
-    },
-    uniforms() {
-      const layers = [LARGE, SMALL].map((cells) => turnAndPhase(years / cells.years));
-      const lumpTurns = years / MADE_UP_LUMP_YEARS;
-      return { turns: layers.map(([turn]) => turn), phases: layers.map(([, phase]) => phase), lumpDrift: lumpTurns - latticePeriod * Math.floor(lumpTurns / latticePeriod) };
-    },
-  };
+export function cellsAt(years, latticePeriod) {
+  const layers = [LARGE, SMALL].map((cells) => turnAndPhase(years / cells.years));
+  const lumpTurns = years / MADE_UP_LUMP_YEARS;
+  return { turns: layers.map(([turn]) => turn), phases: layers.map(([, phase]) => phase), lumpDrift: lumpTurns - latticePeriod * Math.floor(lumpTurns / latticePeriod) };
 }
 
 export const cellsShownAt = (radiusPixels) => Math.min(1, Math.max(0, (radiusPixels - PLAIN_BELOW_PIXELS) / (WHOLE_FROM_PIXELS - PLAIN_BELOW_PIXELS)));

@@ -29,7 +29,7 @@ import { createPlumeView } from './enceladus-plumes.js';
 import { MAP_SLOTS } from './map-slots.js';
 import { createMotionBlur } from './motion-blur.js';
 import { createPhotoMeter } from './photo-meter.js';
-import { cellsShownAt, createCellClock, glowWith } from './giant-cells.js';
+import { cellsAt, cellsShownAt, glowWith } from './giant-cells.js';
 import { createGiantPainter } from './giant-painter.js';
 import { createSharpeningPace } from './sharpening-pace.js';
 import { createSkyTiles, SKY_CUBE_FACES } from './sky-tiles.js';
@@ -805,7 +805,6 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     setUniforms(gl, program, { uLitBody: { int: lit }, uLitBodyKm: radiusKm, uCityLightsOn: cityLights ?? 1, uCitiesInvented: civilization || settlement ? 1 : 0, uCityChannel: settlement ? [1, 0] : [0, 1], uLampDim: dim, uLampBright: bright });
   }
 
-  const cellClock = createCellClock(LATTICE_PERIOD);
   let giantCellsProgram = null;
   let compilingGiantCells = null;
 
@@ -824,7 +823,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     if (!giantCellsReady() || !cellsShown) return;
     const glow = solarFilter ? MADE_UP_FILTERED_DISK_GLOW : glowWith(cellsShown, SUN_DISK_GLOW);
     useEyeView(giantCellsProgram);
-    const { turns, phases, lumpDrift } = cellClock.uniforms();
+    const { turns, phases, lumpDrift } = cellsAt(starYears(), LATTICE_PERIOD);
     gl.uniform2iv(giantCellsProgram.uniforms.uCellTurn, turns);
     setUniforms(gl, giantCellsProgram, { uCellBody: { int: index }, uCellSeed: body.giantCells.seed, uCellKelvin: body.kelvin, uCellLook: body.tint.map((value) => value * glow), uCellPhase: phases, uCellsShown: cellsShown, uLumpDrift: lumpDrift });
     drawFullscreen();
@@ -1696,7 +1695,6 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     }
 
     giants.advance(bodies ?? [], view.pixelAngle, cloudSeconds);
-    cellClock.advance(starYears(), cloudSeconds);
     riverSeconds = (riverSeconds + cloudSeconds) % RIVER_CYCLE_SECONDS;
     seaSeconds += cloudSeconds;
     auroraSeconds += cloudSeconds;
