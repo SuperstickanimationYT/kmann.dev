@@ -163,6 +163,8 @@ export function createSpaceAgency(host) {
 
   const rocketAboard = () => Boolean(rocket) && host.game.mode.solarSystem && !host.controlsTaken();
   const rocketOutside = () => rocketAboard() && rocket.view !== 'inside';
+  const flownToHere = () => Boolean(rocket?.state) && rocket.camera === host.game.camera && rocket.system === host.system;
+  const steerable = () => rocketAboard() && Boolean(host.solarFrame) && flownToHere();
 
   function setRocket(on) {
     if (rocket && rocket.view !== 'inside') backInsideRocket();
@@ -199,7 +201,7 @@ export function createSpaceAgency(host) {
   }
 
   function aimRocket(move) {
-    if (!rocket.vehicle) return;
+    if (!steerable()) return;
     const main = Math.max(rocket.enginesOn ? 1 : 0, Math.min(1, Math.max(0, move[2])));
     const sideways = add(add(scale(host.game.ship.right, move[0]), scale(host.game.ship.up, move[1])), scale(host.game.ship.forward, Math.min(0, move[2])));
     if (!main && !sideways.some(Boolean)) return;
@@ -431,7 +433,7 @@ export function createSpaceAgency(host) {
     const { star, wells } = gravityWells(host.solarBodies);
     const felt = feltWells(wells);
     const stateBefore = rocket.state;
-    const fresh = !rocket.state || rocket.camera !== host.game.camera || rocket.system !== host.system || !wells.has(rocket.state.holder);
+    const fresh = !flownToHere() || !wells.has(rocket.state.holder);
     if (fresh) {
       if (rocket.plan) endPlan();
       rocket.transferSearch = null;
@@ -1420,6 +1422,7 @@ export function createSpaceAgency(host) {
   }
 
   function spinRocket(push) {
+    if (!steerable()) return false;
     rocket.attitude.wheelW = 0;
     if (standingOnGround()) {
       rocket.spin = [0, 0, 0];
@@ -1570,8 +1573,9 @@ export function createSpaceAgency(host) {
 
   function holdCourse(seconds, thrusting, turned) {
     if (rocket?.attitude) rocket.attitude.steerToward = null;
-    if (rocket?.aim && rocketAboard() && host.solarFrame) holdTelescopeAim(seconds, turned);
-    else if (rocket?.plan && rocketAboard() && host.solarFrame) steerToBurn(seconds, thrusting, turned);
+    if (!steerable()) return;
+    if (rocket.aim) holdTelescopeAim(seconds, turned);
+    else if (rocket.plan) steerToBurn(seconds, thrusting, turned);
   }
 
   function returnInsideWhenIdle() {
