@@ -124,7 +124,7 @@ export function createSpaceAgency(host) {
   const burnTimewarpButton = $('[data-burn-timewarp]');
   const transferNewsLine = $('[data-pick-transfer-news]');
   let rocketDesign = recallDesign();
-  const editor = createRocketEditor(editorPanel, { costOf: career.costOf });
+  const editor = createRocketEditor(editorPanel, { costOf: career.costOf, lockOn: career.lockOn, unlock: career.unlock });
   const flightHud = createFlightHud($('[data-flight]'), { fireNextStage, toggleEngines, toggleSas, setThrottle: setThrottleNear, stepThrottle: (steps) => rocket && stepThrottle(steps), openTimePanel: () => timeButton.click(), runToDay, formatDate: host.formatSimDate });
 
   function recallDesign() {

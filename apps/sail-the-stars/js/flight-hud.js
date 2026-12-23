@@ -1,5 +1,6 @@
 import { createNavball, headingDegrees, pitchDegrees } from './navball.js';
-import { PART_NAMES, paletteIcon } from './rocket-editor.js';
+import { PART_NAMES } from './part-names.js';
+import { paletteIcon } from './rocket-editor.js';
 import { describeForwardStep, FORWARD_STEPS, forwardStep, paused, setForwardStep, togglePause } from './sim-clock.js';
 import { touchScreen } from './touch-controls.js';
 

@@ -19,6 +19,19 @@ export const MADE_UP_PRICES_M = {
   antenna: 2,
 };
 
+export const MADE_UP_UNLOCK_PRICES_M = {
+  sideSeparator: 5,
+  legs: 5,
+  battery: 5,
+  telescope: 10,
+  solarPanel: 10,
+  reactionWheel: 10,
+  antenna: 10,
+  vacuumEngine: 15,
+  heavyEngine: 40,
+  rtg: 60,
+};
+
 const FLOWN_BLUEPRINT_SHARE = 0.5;
 export const toTenths = (millions) => Math.round(millions * 10) / 10;
 
