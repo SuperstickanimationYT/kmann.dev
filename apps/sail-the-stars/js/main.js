@@ -375,6 +375,17 @@ function startFromMenu(modeName) {
   if (game.mode.solarSystem) startNearEarth(modeName);
 }
 
+function startOver() {
+  newGame();
+  if (game.mode.rocket) startNearEarth(modeSelect.value);
+}
+
+function modeChosen() {
+  const { rocket } = MODES[modeFromName(modeSelect.value)];
+  if (leavingSolarSystem() || (rocket && !systemNear(game.camera))) startOver();
+  else setMode(modeSelect.value);
+}
+
 let intro = null;
 const music = createMusicPlayer();
 
@@ -1043,8 +1054,14 @@ function departureFor(destination) {
   return { holder: holder.name, offsetKm: subtract(cameraFromSunKm(), holder.fromSunKm) };
 }
 
+function rocketWouldDrift(destination) {
+  if (!game.mode.rocket || systemNear(add(destination.target, standoffAt(destination)))) return false;
+  showStatus(`A rocket can't warp to ${destination.name}: it would stop with no star or planet near enough to orbit. Explore mode can take you there.`, 8);
+  return true;
+}
+
 function glideTo(destination, announcement = `Arrived at ${destination.name}.`) {
-  if (!warpReady() || absent(destination)) return;
+  if (!warpReady() || absent(destination) || rocketWouldDrift(destination)) return;
   aimThen(towardMiddle(destination), () => {
     if (absent(destination)) return;
     const from = [...game.camera];
@@ -1370,7 +1387,7 @@ function flightStep(seconds) {
   ];
   let moved = false;
   thrusting = move.some(Boolean);
-  if (agency.aboard() && solarFrame) {
+  if (agency.aboard()) {
     agency.aimRocket(move);
   } else if (thrusting) {
     const pcPerSecond = game.speed / LY_PER_PC;
@@ -1384,8 +1401,8 @@ function flightStep(seconds) {
   const pitch = (held.has('ArrowUp') ? 1 : 0) - (held.has('ArrowDown') ? 1 : 0) + turnStick.along;
   const roll = (held.has('KeyE') ? 1 : 0) - (held.has('KeyQ') ? 1 : 0);
   const zoomShare = Math.min(1, fieldHeight / EYE_FIELD_HEIGHT);
-  const spun = agency.aboard() && solarFrame && agency.spinRocket([pitch * zoomShare, yaw * zoomShare, roll]);
-  if (!agency.aboard() || !solarFrame) {
+  const spun = agency.aboard() && agency.spinRocket([pitch * zoomShare, yaw * zoomShare, roll]);
+  if (!agency.aboard()) {
     if (yaw) game.ship = turn(game.ship, 'up', -yaw * LOOK_RATE * zoomShare * seconds);
     if (pitch) game.ship = turn(game.ship, 'right', pitch * LOOK_RATE * zoomShare * seconds);
     if (roll) game.ship = turn(game.ship, 'forward', roll * ROLL_RATE * seconds);
@@ -1606,7 +1623,9 @@ function followSolarSystem() {
   const coRotating = rotatingWith === holder.name;
   solarFrame = { holder: holder.name, offsetKm, coRotating, localKm: coRotating ? toBodyLocal(holder, offsetKm) : null, camera: game.camera, landed, landingArmed: landingArmed && !touchedDown, body: holder };
   agency.followCamera(shipFromSunKm, add(holder.fromSunKm, offsetKm));
-  if (!withinSystem(system, game.camera)) solarFrame = null;
+  if (withinSystem(system, game.camera)) return;
+  if (agency.aboard()) showStatus(`The rocket is ${(SYSTEM_REACH_PC * LY_PER_PC).toFixed(2)} light-years out, and the game doesn't fly rockets between stars. To start again, press Back to the launch pad in Settings.`, 15);
+  solarFrame = null;
 }
 
 let spinSinceSharpSky = 0;
@@ -2906,7 +2925,7 @@ new ResizeObserver(() => stage.style.setProperty('--dock-height', `${dock.offset
 showPanelState();
 showDockTips(dock, $('[data-tip]'));
 document.querySelectorAll('[data-align]').forEach((button) => button.addEventListener('click', () => faceDirection(game.basis.forward)));
-modeSelect.addEventListener('change', () => (leavingSolarSystem() ? newGame() : setMode(modeSelect.value)));
+modeSelect.addEventListener('change', modeChosen);
 $('[data-select-form]').addEventListener('submit', (event) => {
   event.preventDefault();
   selectNamed(selectInput.value);
@@ -2945,7 +2964,7 @@ menuResume.addEventListener('click', resumeFromMenu);
 menuFrame.querySelectorAll('[data-menu-mode]').forEach((button) => button.addEventListener('click', () => chooseFromMenu(button.dataset.menuMode)));
 menuFrame.querySelectorAll('[data-menu-rules]').forEach((button) => button.addEventListener('click', () => startAgencyFromMenu(button.dataset.menuRules)));
 $('[data-menu-back]').addEventListener('click', () => showMenuStep(menuModes));
-restartButton.addEventListener('click', () => newGame());
+restartButton.addEventListener('click', startOver);
 $('[data-new-game]').addEventListener('click', () => newGame());
 new ResizeObserver(resize).observe(stage);
 
@@ -2958,7 +2977,7 @@ if (rendererProblem) {
   const seeded = Number.isInteger(requested) && requested > 0;
   if (seeded || requestedMode) {
     newGame(seeded ? requested : randomSeed(), modeFromName(requestedMode));
-    if (!seeded && game.mode.solarSystem) startNearEarth(requestedMode);
+    if ((!seeded && game.mode.solarSystem) || game.mode.rocket) startNearEarth(requestedMode);
   } else openMenu();
   resize();
   loadPictures();
