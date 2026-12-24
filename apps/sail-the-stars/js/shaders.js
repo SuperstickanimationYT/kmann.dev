@@ -13,6 +13,7 @@ import { PHOTO_DEPTH_MAGNITUDES } from './stars.js';
 import { SMALLEST_ROCK_PIXELS } from './surface-scatter.js';
 import { RING_LEVEL_SHRINK, RING_PROFILE_LEVELS } from './ring-profile.js';
 import { SEA_WAVES_DRAWN } from './sea-waves.js';
+import { SPLASHES_DRAWN } from './splash.js';
 import { ANCHOR_METRES, COARSEST_CRATER_MAP_TEXELS, COARSEST_CRATER_OCTAVE, COAST_ROUGHNESS, CRATER_CELL_SHIFT_STEPS, CRATER_CELLS_PER_FOOTPRINT_SEEN, CRATER_CELLS_PER_MESH_SPACING, CRATER_CHANCE, CRATER_GENERATIONS, CRATER_LAST_OCTAVE, MAP_TEXELS_AROUND, CRATER_SALTS, CRATER_SHAPE, GROUND_OCTAVES, NOISE_TRADED_FOR_CRATERS } from './terrain.js';
 
 export const LAYERS_PER_MAP = 3;
@@ -3896,6 +3897,8 @@ float lavaKelvin(float kelvin, vec3 offset, float footprint) {
 vec4 surfaceTint = vec4(1.0, 1.0, 1.0, 0.0);
 vec3 freshWater = vec3(-1.0);
 float waterShininess = OCEAN_SHININESS;
+float seaFoam = 0.0;
+const float FOAM_ALBEDO = 0.75;
 bool groundGlowHidden = false;
 float riverLevel = 0.0;
 const float RIVER_MEETS_SEA_METRES = 8.0;
@@ -3964,6 +3967,7 @@ vec3 lightMaterial(GroundMaterial material, vec3 up, vec3 normal, bool water, fl
     float fresnel = WATER_FRESNEL_HEAD_ON + (1.0 - WATER_FRESNEL_HEAD_ON) * pow(1.0 - facing, 5.0);
     vec3 skyInWater = groundSky(normalize(reflect(ray, normal) + normal * 0.02), sun, up);
     lit = seaAlbedo * (max(sunHeight, 0.0) * sunlight * shadow + ambient) * (1.0 - fresnel) + skyInWater * fresnel + sunlight * shadow * OCEAN_GLINT * (waterShininess + 2.0) / (OCEAN_SHININESS + 2.0) * pow(max(dot(normal, halfway), 0.0), waterShininess);
+    lit = mix(lit, FOAM_ALBEDO * (max(sunHeight, 0.0) * sunlight * shadow + ambient), seaFoam);
   } else {
     lit = albedo * (reflectedTowardViewer(uGround, normal, sun, -ray) * sunlight * shadow + ambient);
   }
@@ -4621,11 +4625,21 @@ uniform vec3 uGrassTint;
 uniform float uRockGreyness;
 uniform vec4 uSeaWaves[${SEA_WAVES_DRAWN}];
 uniform vec3 uSea;
+uniform int uSplashes;
+uniform vec4 uSplashPlaces[${SPLASHES_DRAWN}];
+uniform vec4 uSplashWaves[${SPLASHES_DRAWN}];
 
 const float ROCK_SHADOW_FADES_FROM = 0.8;
 const float ROCK_SHADOW_NORMAL_OFFSET_TEXELS = 0.75;
 const float TAU = 6.2831853;
 const float SEA_FLATTEST_LOOK = 0.02;
+const float CRATER_DEPTH_RADII = 1.0;
+const float FALLING_JET_CRATERS = 0.35;
+const float STEEPEST_RING = 0.5;
+const float FOAM_SPREADS_CRATERS = 1.3;
+const float FOAM_PATCH_CRATERS = 0.5;
+const float FOAM_SHARES[3] = float[3](0.45, 0.33, 0.22);
+const float FOAM_RAGGEDNESS = 0.9;
 
 float sunPastRocks(vec3 fromCamera, vec3 normal) {
   if (uShadowsOn < 0.5 || uRockShadow.z <= 0.0) return 1.0;
@@ -4640,8 +4654,48 @@ float sunPastRocks(vec3 fromCamera, vec3 normal) {
   return mix(lit * 0.25, 1.0, smoothstep(ROCK_SHADOW_FADES_FROM, SHADOW_MAP_EDGE, outward));
 }
 
-vec3 seaNormal(vec3 fromCamera, vec3 up, float footprint) {
+vec3 splashRings(vec3 fromSplash, float crater, vec4 waves, float footprint) {
+  float metres = max(length(fromSplash), 0.25 * crater);
+  float phase = waves.y * waves.x * waves.x / (4.0 * metres);
+  float wavenumber = phase / metres;
+  float spectrum = 0.0;
+  for (int k = 0; k < 2; k++) {
+    float radius = crater * (k == 0 ? 1.0 : FALLING_JET_CRATERS);
+    float inRadii = 0.25 * wavenumber * wavenumber * radius * radius;
+    spectrum += 0.5 * CRATER_DEPTH_RADII * radius * radius * radius * inRadii * exp(-inRadii);
+  }
+  float height = spectrum * waves.y * waves.x * waves.x / (2.0 * sqrt(2.0) * metres * metres * metres);
+  float steepness = min(height * wavenumber, STEEPEST_RING) * waves.z * octaveFade(TAU / max(wavenumber, 1e-6), footprint);
+  return steepness * sin(phase) * fromSplash / metres;
+}
+
+float splashFoam(float metres, float crater, float age, vec3 offset, float footprint) {
+  if (age >= 1.0) return 0.0;
+  float reach = crater * (1.0 + FOAM_SPREADS_CRATERS * sqrt(age));
+  if (metres > 1.5 * reach) return 0.0;
+  int widest = int(round(log2(ANCHOR_METRES / (FOAM_PATCH_CRATERS * crater)))) - 1;
+  float patches = 0.0;
+  for (int k = 0; k < 3; k++) {
+    float cell = ANCHOR_METRES / float(2 << (widest + k));
+    patches += FOAM_SHARES[k] * mix(0.5, groundDetail(widest + k, offset, cell, 960 + k).w, octaveFade(cell, footprint));
+  }
+  float inward = 1.0 - smoothstep(0.55, 1.0, metres / reach + FOAM_RAGGEDNESS * (patches - 0.5));
+  return inward * (1.0 - age) * smoothstep(0.0, 0.2, patches - mix(0.2, 0.55, age));
+}
+
+vec3 splashTilt(vec3 fromCamera, vec3 up, vec3 offset, float footprint, float flatFootprint) {
   vec3 tilt = vec3(0.0);
+  for (int k = 0; k < uSplashes; k++) {
+    vec3 fromSplash = fromCamera - uSplashPlaces[k].xyz;
+    fromSplash -= up * dot(fromSplash, up);
+    float crater = uSplashPlaces[k].w;
+    tilt += splashRings(fromSplash, crater, uSplashWaves[k], flatFootprint);
+    seaFoam = max(seaFoam, splashFoam(length(fromSplash), crater, uSplashWaves[k].w, offset, footprint));
+  }
+  return tilt;
+}
+
+vec3 seaNormal(vec3 fromCamera, vec3 up, float footprint, vec3 tilt) {
   float bandsUnseen = uSea.z;
   for (int k = 0; k < ${SEA_WAVES_DRAWN}; k++) {
     vec3 perMetre = uSeaWaves[k].xyz;
@@ -4674,7 +4728,10 @@ void main() {
   vec3 sun = groundLocal(uBodySun[uGround].xyz);
   vec3 up = normalize(uGroundCamera + fromCamera / 1000.0);
   float footprint = footprintAt(distance);
-  if (water) normal = seaNormal(fromCamera, up, footprint / max(abs(dot(ray, up)), SEA_FLATTEST_LOOK));
+  if (water) {
+    float flatFootprint = footprint / max(abs(dot(ray, up)), SEA_FLATTEST_LOOK);
+    normal = seaNormal(fromCamera, up, flatFootprint, splashTilt(fromCamera, up, uGroundFromAnchor + fromCamera, footprint, flatFootprint));
+  }
   else if (kind == GROUND_KIND) normal = normalize(meshNormal - alongGround(up) * detail.xy);
   float sunVisible = sunVisibleAt(fromCamera, meshNormal) * sunPastRocks(fromCamera, meshNormal);
   vec3 lit = lightMaterial(material, up, normal, water, distance / 1000.0, footprint, ray, sun, normalize(uGroundCamera), sunVisible);

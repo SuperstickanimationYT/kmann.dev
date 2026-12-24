@@ -15,6 +15,7 @@ import { aimingTorque, authorityOf, brakingTorque, canTurn, countering, inertiaO
 import { createFlightHud } from './flight-hud.js';
 import { batteryWattHours, carriesPower, freshPower, powered, spareShare, stepPower } from './rocket-power.js';
 import { horizonOf } from './navball.js';
+import { splashesOnWater, splashOf, sprayFlying, sprayOf, sprayReachM, stillSplashing } from './splash.js';
 import { createRocketEditor } from './rocket-editor.js';
 import { coldHeat, cooled, heated, SHIELD_TESTED_W_PER_M2, SKIN_MELTS_K } from './reentry-heating.js';
 import { circularOrbit, FASTEST_BURN_RATE, flown, gravityWells, orbitalPlanePole, placesOf, pullKmS2, wellAround } from './rocket.js';
@@ -50,6 +51,7 @@ const BUMP_WORTH_SAYING_M_S = 0.5;
 const FASTEST_KEPT_ON_LANDING_M_S = 10;
 const TIPPED_OVER_UPRIGHTNESS = Math.cos(60 * DEGREES);
 const HOP_SECONDS = 2;
+const FALLING_ROD_SPEED_SHARE = Math.sqrt(1 / 3);
 const LAUNCH_PAD = { world: 'Earth', name: 'Launch Complex 39A at Kennedy Space Center, Florida', latitude: 28.6083 * DEGREES, longitude: -80.6041 * DEGREES };
 const OUTSIDE_VIEW_PATH_SHARE = 3;
 const OUTSIDE_VIEW_NEAREST_RADII = 1;
@@ -59,6 +61,7 @@ const OUTSIDE_VIEW_TILT_RADIANS = (20 * Math.PI) / 180;
 const ROCKET_NAME = 'Your rocket';
 const DROPPED_NAME = 'Dropped stage';
 const CANOPY_NAME = 'Parachute';
+const SPLASH_NAME = 'Splash';
 const EXHAUST_GROUND_CHECK_METRES = 60;
 const CHASE_VIEW_KM = 0.045;
 const CHASE_VIEW_LENGTHS = 2.2;
@@ -114,7 +117,7 @@ const W_PER_M2_PER_W_PER_CM2 = 1e4;
 const KELVIN_AT_0_C = 273.15;
 
 export function createSpaceAgency(host) {
-  const { agencyRules, career, cheats, aboveDock, aimView, bodyNamed, clearGuides, edgeDirection, faceDirection, frameOffsetKm, fromBodyLocal, groundFor, groundUnderKm, guideScene, letGo, lowestDistanceKm, setRotatingWith, setTray, showStatus, spokenName, spotOnStage, toBodyLocal, GROUND_CHECK_KM, LANDER_MARK_RAISED_RADII, SELECTION_FONT, timeButton, timePanel, view } = host;
+  const { agencyRules, career, cheats, aboveDock, aimView, bodyNamed, clearGuides, edgeDirection, faceDirection, frameOffsetKm, fromBodyLocal, groundFor, groundUnderKm, guideScene, letGo, lowestDistanceKm, overWater, setRotatingWith, setTray, showStatus, spokenName, spotOnStage, toBodyLocal, GROUND_CHECK_KM, LANDER_MARK_RAISED_RADII, SELECTION_FONT, timeButton, timePanel, view } = host;
 
   const $ = (selector) => document.querySelector(selector);
   const rocketViewButton = $('[data-rocket-view]');
@@ -173,7 +176,7 @@ export function createSpaceAgency(host) {
   function setRocket(on) {
     if (rocket && rocket.view !== 'inside') backInsideRocket();
     editor.leave();
-    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, partsBuilt: [], model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], parachutes: [], hasEngines: false, hasLegs: false, hasTelescope: false, power: null, aim: null, aimLeft: Infinity, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), warnedHeat: false, trail: null, launch: null, liftedOff: false, corners: null, settling: null, leftGroundMs: -Infinity, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, place: null, path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null, spin: [0, 0, 0], sas: rocket?.sas ?? true } : null;
+    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, partsBuilt: [], model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], splashes: [], parachutes: [], hasEngines: false, hasLegs: false, hasTelescope: false, power: null, aim: null, aimLeft: Infinity, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), warnedHeat: false, trail: null, launch: null, liftedOff: false, corners: null, settling: null, leftGroundMs: -Infinity, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, place: null, path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null, spin: [0, 0, 0], sas: rocket?.sas ?? true } : null;
     showBurnPanel(false);
     rocketViewButton.setAttribute('aria-pressed', 'false');
     document.body.classList.toggle('fh-rocket', on);
@@ -478,9 +481,21 @@ export function createSpaceAgency(host) {
     const hardestHitMS = over ? Math.max(rocket.settling.hardestHitMS, moved.hitMS) : 0;
     rocket.settling = { velocityMS, spin, stillSeconds, lastTouches, resisted, patch, alreadyOver, hardestHitMS };
     const stillFalling = Math.hypot(...spin) * solid.reachM > hardestHitMS / 2;
-    if (over && !alreadyOver && (moved.atRest || !stillFalling)) tellOfFall(hardestHitMS);
+    if (over && !alreadyOver && (moved.atRest || !stillFalling)) {
+      tellOfFall(hardestHitMS);
+      splash(well, { offsetKm: fromBodyLocal(body, centreKm), kg, speedMS: hardestHitMS * FALLING_ROD_SPEED_SHARE, ms: host.solarBodiesPlacedMs });
+    }
     if (moved.atRest) rocket.settling = null;
     return moved.leftGround;
+  }
+
+  function splash(well, { offsetKm, kg, speedMS, ms }) {
+    const { body } = well;
+    if (!overWater(body, offsetKm)) return;
+    const distanceKm = Math.hypot(...offsetKm);
+    const surfaceKm = lowestDistanceKm(body, offsetKm) - EYE_HEIGHT_METRES / 1000;
+    const made = splashOf({ body, localKm: toBodyLocal(body, scale(offsetKm, surfaceKm / distanceKm)), kg, speedMS, gravityMS2: (1000 * well.gm) / distanceKm ** 2, ms });
+    if (made) rocket.splashes = [...rocket.splashes.filter((other) => stillSplashing(other, ms)), made];
   }
 
   function tellOfFall(hitMS) {
@@ -502,6 +517,7 @@ export function createSpaceAgency(host) {
     const hitKmS = Math.hypot(...throughGroundKmS);
     rocket.state = { holder: well.body.name, landedKm: toBodyLocal(well.body, offsetKm), beforeGroundMap: groundMapPending(well.body) };
     rocket.settling = settlingFrom(landingMotion(well.body, throughGroundKmS));
+    splash(well, { offsetKm, kg: massKg(rocket.vehicle), speedMS: 1000 * hitKmS, ms });
     if (well.body.kind !== 'star') setRotatingWith(well.body.name);
     const name = spokenName(well.body);
     const safe = safeLanding();
@@ -523,7 +539,10 @@ export function createSpaceAgency(host) {
       const firstStart = !rocket.state;
       if (firstStart) rebuildRocket(rocketDesign);
       else arriveByWarp();
-      if (rocket.system !== host.system) rocket.dropped = [];
+      if (rocket.system !== host.system) {
+        rocket.dropped = [];
+        rocket.splashes = [];
+      }
       const well = wellAround(wells, star, framedFromSunKm);
       const onPad = firstStart && padStart(wells, well, ms);
       rocket.state = onPad || rocketStart(well, subtract(framedFromSunKm, well.body.fromSunKm), ms, wells);
@@ -650,6 +669,7 @@ export function createSpaceAgency(host) {
     rebuildRocket(rocketDesign);
     const refillNews = career.newFlight(rocket.fromPad);
     rocket.dropped = [];
+    rocket.splashes = [];
     rocket.warnedDry = false;
     rocket.state = rocket.launch.state;
     host.game.ship = rocket.launch.ship;
@@ -669,7 +689,14 @@ export function createSpaceAgency(host) {
   function stepDroppedStages(wells, bodiesBefore, ms) {
     const solidGroundKm = (body, offsetKm) => lowestDistanceKm(body, offsetKm) - EYE_HEIGHT_METRES / 1000;
     const flight = { wells, before: bodiesBefore ?? host.solarBodies, now: host.solarBodies, fromMs: rocket.ms, toMs: ms, placeAt: host.system.place, solidGroundKm, airOf: cheats.noDrag ? () => null : rocketAir };
-    rocket.dropped = rocket.dropped.map((stage) => stepDropped(stage, { ...flight, near: nearRocket(stage) })).filter(Boolean);
+    rocket.dropped = rocket.dropped.map((stage) => stepDropped(stage, { ...flight, near: nearRocket(stage) }));
+    for (const { landedMs, state, kg } of rocket.dropped) {
+      if (landedMs === null) continue;
+      const well = wells.get(state.holder);
+      const speedMS = 1000 * Math.hypot(...subtract(state.velocityKmS, groundVelocityKmS(well.body, state.positionKm, landedMs)));
+      splash(well, { offsetKm: state.positionKm, kg, speedMS, ms: landedMs });
+    }
+    rocket.dropped = rocket.dropped.filter(({ landedMs }) => landedMs === null);
   }
 
   const nearRocket = ({ state }) => state.holder === rocket.state.holder && Math.hypot(...subtract(state.positionKm, offsetOf(rocket.state))) < SOLID_WITHIN_KM;
@@ -739,7 +766,24 @@ export function createSpaceAgency(host) {
       const fromSunKm = add(bodyNamed(stage.state.holder).fromSunKm, originKm(stage));
       return { body: craftBody(`${DROPPED_NAME} ${k + 1}`, stage.model, fromSunKm, stage.state, stage.basis), offsetKm: subtract(fromSunKm, eyeFromSunKm) };
     });
-    return [{ body, offsetKm: rocket.shipFromEyeKm }, ...canopyInView(here, craftBody), ...dropped];
+    const { byRocket, elsewhere } = spraysInView(eyeFromSunKm, star);
+    return [{ body, offsetKm: rocket.shipFromEyeKm, sprays: byRocket }, ...canopyInView(here, craftBody), ...dropped, ...elsewhere];
+  }
+
+  function spraysInView(eyeFromSunKm, star) {
+    const byRocket = [];
+    const elsewhere = [];
+    for (const made of rocket.splashes.filter((splash) => stillSplashing(splash, rocket.ms) && sprayFlying(splash, rocket.ms))) {
+      const holder = bodyNamed(made.holder);
+      const fromCentreKm = fromBodyLocal(holder, made.localKm);
+      const fromSunKm = add(holder.fromSunKm, fromCentreKm);
+      const offsetKm = subtract(fromSunKm, eyeFromSunKm);
+      const spray = sprayOf(made, { offsetKm, up: normalize(fromCentreKm), ms: rocket.ms });
+      const reachKm = sprayReachM(made) / 1000;
+      if (Math.hypot(...subtract(offsetKm, rocket.shipFromEyeKm)) < reachKm) byRocket.push(spray);
+      else elsewhere.push({ body: { name: SPLASH_NAME, kind: 'craft', model: null, radiusKm: reachKm, parent: made.holder, landed: true, fromSunKm, north: holder.north, meridian: holder.meridian, sunward: normalize(subtract(star.fromSunKm, fromSunKm)), sunlitShare: 1 }, offsetKm, sprays: [spray] });
+    }
+    return { byRocket, elsewhere };
   }
 
   function canopyInView(here, craftBody) {
@@ -1789,6 +1833,7 @@ export function createSpaceAgency(host) {
     outsideBasis,
     turnChaseCameraWith,
     inView: rocketInView,
+    splashesOn: (body) => (rocket ? splashesOnWater(rocket.splashes, body.name, rocket.ms) : []),
     showInstruments,
     drawGuides: drawRocketGuides,
     showButtons,
