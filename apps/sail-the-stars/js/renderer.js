@@ -1,4 +1,4 @@
-import { compileVariantForTarget, createByteTarget, createContext, createFullFloatTarget, createPrograms, createTarget, setUniforms, startProgram } from './gl.js';
+import { compileVariantForTarget, createByteTarget, createContext, createFullFloatTarget, createPrograms, createSurfaceTarget, createTarget, setUniforms, startProgram } from './gl.js';
 import { createInventedGround } from './invented-ground.js';
 import { SIMULATED_CLOUD_MAPS } from './clouds.js';
 import {
@@ -14,7 +14,7 @@ import {
   BODIES_FRAGMENT, CAMERA_BODIES_FRAGMENT, CAMERA_STAR_FRAGMENT, CAMERA_STAR_VERTEX, CLOUD_BAKED_OCTAVES, CLOUD_BILLOWS_FRAGMENT, CLOUD_FRAGMENT, CLOUD_MAP_SIZE, CLOUD_NEARBY_FRAGMENT, CLOUD_NEARBY_WIDTH, DEVELOP_FRAGMENT, EARTH_CLOUDS, LAYERS_PER_MAP,
   EYE_FRAGMENT, EYE_STAR_FRAGMENT, EYE_STAR_VERTEX, FULLSCREEN_VERTEX,
   GROUND_DETAIL_PERIOD_CELLS, GROUND_DETAIL_SLOPE_RANGE, GIANT_CELLS_FRAGMENT, GROUND_SKY_FRAGMENT, FILL_STAR_TRAIL, LATTICE_PERIOD, DISK_FADE_RADIUS_PIXELS, MAX_BODIES, MAX_HAZY, MAX_GALAXIES, MAX_NEBULAE, NOISE_SIZE, OTHER_SUNS_PER_BODY,
-  PATCH_FRAGMENT, PATCH_VERTEX, RIVER_FRAGMENT, RIVER_VERTEX, SAMPLE_FRAGMENT, SAMPLE_LOG_FLOOR, SAMPLE_LOG_SPAN, ROCK_SHADOW_LAYER, SHADOW_CASCADES, SHADOW_FRAGMENT, SHADOW_VERTEX,
+  GROUND_LIGHT_FRAGMENT, PATCH_FRAGMENT, PATCH_VERTEX, RIVER_FRAGMENT, RIVER_VERTEX, SAMPLE_FRAGMENT, SAMPLE_LOG_FLOOR, SAMPLE_LOG_SPAN, ROCK_SHADOW_LAYER, SHADOW_CASCADES, SHADOW_FRAGMENT, SHADOW_VERTEX,
   SKY_FRAGMENT, SKY_FROM_CUBE_FRAGMENT, STAR_FACE_FRAGMENT, SURFACES_FRAGMENT, INVENTED_SURFACES_FRAGMENT, TABLE_HEIGHT, TABLE_ROWS, TABLE_WIDTH,
   FAINTEST_PHOTO_STAR, METER_FRAGMENT, UNRESOLVED_FARTHEST, UNRESOLVED_NEAREST, UNRESOLVED_STEPS,
   SIMULATED_CLOUD_SIZE, DUST_CLOUD_PC, DUST_OCTAVE_SHRINK,
@@ -254,6 +254,7 @@ const BODY_COLOUR_UNIT = 5;
 const BODY_HEIGHT_UNIT = 6;
 const BODY_MAP_SIZE = [1024, 512];
 const GROUND_VIEW_UNIT = 7;
+const GROUND_SURFACES_UNIT = 7;
 const SHADOW_MAP_UNIT = 8;
 const NO_MORPH = [0, 0, 1];
 const GROUND_DETAIL_UNIT = 9;
@@ -286,7 +287,7 @@ const ROCK_SUBDIVISIONS_WITHIN = [[0.08, 2], [0.35, 1], [Infinity, 0]];
 const SHADOWS_COARSENED_BY = 0.15;
 const TUFTS_THINNED_AT_REACH_SHARE = 0.7;
 const FEWEST_TUFTS_SHARE = 0.15;
-const GRASS_TINT = [1.05, 1.15, 0.85, 0];
+const GRASS_TINT = [1.05, 1.15, 0.85];
 const NO_DETAIL = [0, 0, 0, 0];
 const RIVER_CYCLE_SECONDS = 1024;
 const BODY_KIND_CODES = { rocky: 0, clouded: 1, giant: 2, star: 3, ocean: 4, hazy: 5, mirror: 7 };
@@ -464,7 +465,8 @@ const brightnessRank = (entry) => (drawnHoweverDark(entry) ? -Infinity : apparen
 
 function brightestInDistanceOrder(seen) {
   if (seen.length <= MAX_BODIES) return seen;
-  const kept = new Set([...seen].sort((a, b) => brightnessRank(a) - brightnessRank(b)).slice(0, MAX_BODIES));
+  const ranks = new Map(seen.map((entry) => [entry, brightnessRank(entry)]));
+  const kept = new Set([...seen].sort((a, b) => ranks.get(a) - ranks.get(b)).slice(0, MAX_BODIES));
   return seen.filter((entry) => kept.has(entry));
 }
 
@@ -575,6 +577,7 @@ const PROGRAM_SOURCES = {
   cloudNearbyProgram: [FULLSCREEN_VERTEX, CLOUD_NEARBY_FRAGMENT],
   cloudBillowsProgram: [FULLSCREEN_VERTEX, CLOUD_BILLOWS_FRAGMENT],
   patchProgram: [PATCH_VERTEX, PATCH_FRAGMENT],
+  groundLightProgram: [FULLSCREEN_VERTEX, GROUND_LIGHT_FRAGMENT],
   riverProgram: [RIVER_VERTEX, RIVER_FRAGMENT],
   shadowProgram: [SHADOW_VERTEX, SHADOW_FRAGMENT],
   eyeStarProgram: [EYE_STAR_VERTEX, EYE_STAR_FRAGMENT],
@@ -595,7 +598,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   const blackHoleView = createBlackHoleView(gl, emptyVao, { latticeUnit: LATTICE_UNIT });
   const inventedGround = createInventedGround(gl, { emptyVao, latticeUnit: LATTICE_UNIT, colourUnit: INVENTED_COLOUR_UNIT, landUnit: INVENTED_LAND_UNIT, heightUnit: BODY_HEIGHT_UNIT, heightLayerOf: (name) => mapSlotOf(name), heightRangeOf: (slot) => mapRanges[slot] });
   const {
-    skyProgram, skyFromCubeProgram, eyeProgram, surfacesProgram, inventedSurfacesProgram, bodiesProgram, groundSkyProgram, cloudProgram, cloudNearbyProgram, cloudBillowsProgram, patchProgram, riverProgram, shadowProgram,
+    skyProgram, skyFromCubeProgram, eyeProgram, surfacesProgram, inventedSurfacesProgram, bodiesProgram, groundSkyProgram, cloudProgram, cloudNearbyProgram, cloudBillowsProgram, patchProgram, groundLightProgram, riverProgram, shadowProgram,
     eyeStarProgram, cameraStarProgram, cameraBodiesProgram, developProgram, sampleProgram, meterProgram,
   } = await createPrograms(gl, PROGRAM_SOURCES, showProgress, {
     cloudProgram: (program) => compileVariantForTarget(gl, program, CLOUD_PASS_OUTPUTS, emptyVao),
@@ -621,6 +624,8 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
     return indices.length;
   })();
+  const COVERED_BY_GROUND = gl.GREATER;
+  const CLEAR_OF_GROUND = gl.EQUAL;
   let groundTarget = null;
   let bodiesSeenTargets = null;
   let inventedSurfacesTarget = null;
@@ -818,7 +823,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   }
 
   function drawGiantCells(bodies, view, useEyeView) {
-    const shown = brightestInDistanceOrder(bodies ?? []);
+    const { shown } = packedBodies(bodies);
     const index = shown.findIndex(({ body }) => body.giantCells);
     if (index < 0) return;
     const { body, offsetKm } = shown[index];
@@ -867,7 +872,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
 
   function drawStarFaces(bodies, view, useView) {
     const years = starYears();
-    brightestInDistanceOrder(bodies ?? []).forEach((shown, index) => {
+    packedBodies(bodies).shown.forEach((shown, index) => {
       const detail = starFaceDetail(shown, view);
       if (!detail || !starFaceReady()) return;
       useView(starFace.program);
@@ -886,6 +891,16 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   const auroraView = createAuroraView(gl, emptyVao, { bindRingProfile });
   const settlements = createSettlementPainter(gl, SETTLEMENTS_UNIT);
 
+  let packed = null;
+
+  function packedBodies(seen) {
+    const starGlow = solarFilter ? MADE_UP_FILTERED_DISK_GLOW : SUN_DISK_GLOW;
+    if (packed?.seen === seen && packed.starGlow === starGlow) return packed;
+    const shown = brightestInDistanceOrder(seen ?? []);
+    packed = { seen, starGlow, shown, haze: hazeUniforms(shown), ...bodyArrays(shown, { slotOf: mapSlotOf, reliefs: mapRelief, shapes: mapShapes }, giants, { starGlow }) };
+    return packed;
+  }
+
   function setBodies(program, seen, ground, pixelAngle = 0, standingOn = ground?.body) {
     if (program.uniforms.uCloudNearby) gl.uniform1i(program.uniforms.uCloudNearby, CLOUD_NEARBY_UNIT);
     if (cloudNearby) setUniforms(gl, program, { uCloudNearbyUp: cloudNearby.up, uCloudNearbyEast: cloudNearby.east });
@@ -893,17 +908,15 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     if (program.uniforms.uCloudMap) gl.uniform1i(program.uniforms.uCloudMap, CLOUD_MAP_UNIT);
     if (program.uniforms.uSimulatedClouds) gl.uniform1i(program.uniforms.uSimulatedClouds, SIMULATED_CLOUDS_UNIT);
     setUniforms(gl, program, { uSimulatedCloudsOn: simulatedClouds && cloudsShown ? 1 : 0, uCloudMapOn: cloudMapOn && cloudsShown ? 1 : 0, uGroundCloudsMapped: ground?.settings.clouds?.mapped ? 1 : 0 });
-    const shown = brightestInDistanceOrder(seen ?? []);
+    const { shown, arrays, count, rings, haze } = packedBodies(seen);
     inventedGround.bind(program, shown);
     if (program.uniforms.uCityLights) {
       gl.uniform1i(program.uniforms.uCityLights, CITY_LIGHTS_UNIT);
       useCityLights(program, shown);
     }
-    const { arrays, count, rings } = bodyArrays(shown, { slotOf: mapSlotOf, reliefs: mapRelief, shapes: mapShapes }, giants, { starGlow: solarFilter ? MADE_UP_FILTERED_DISK_GLOW : SUN_DISK_GLOW });
     const groundValues = groundUniforms(ground, shown);
     setUniforms(gl, program, groundValues);
     if (groundValues.uGround.int >= 0 && program.uniforms.uGroundAnchor) gl.uniform3iv(program.uniforms.uGroundAnchor, ground.frame.anchor);
-    const haze = hazeUniforms(shown);
     setUniforms(gl, program, { uHazeBody: haze.bodies });
     for (const [name, values] of Object.entries({ ...arrays, ...haze.arrays })) setArray(gl, program, name, values, VALUES_PER_BODY[name] ?? 4);
     const sunUneclipsed = sunShareVisible(seen ?? [], standingOn?.name);
@@ -1304,8 +1317,10 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0);
-    groundTarget = { ...target, depth, destroy: () => {
+    const surfaces = createSurfaceTarget(gl, width, height, depth);
+    groundTarget = { ...target, depth, surfaces, destroy: () => {
       target.destroy();
+      surfaces.destroy();
       gl.deleteTexture(depth);
     } };
     return groundTarget;
@@ -1401,13 +1416,12 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
       const vao = detailVao(tile, mesh);
       setUniforms(gl, program, {
         uPatchFromCamera: tile.centreKm.map((value, axis) => (value - ground.cameraLocalKm[axis]) * 1000),
-        uPatchCentreKm: tile.centreKm,
         uPatchSpacing: sizes[0],
         uMorph: NO_MORPH,
         uPixelAngle: pixelAngle,
         uDetailShape: [grass ? 2 : 1, reachMetres, grass ? 1 : rocks.flatness, 0],
         uDetailUp: tile.up,
-        uDetailTint: grass ? GRASS_TINT : [...rocks.tint, rocks.greyness ?? 0],
+        uDetailTint: grass ? GRASS_TINT : rocks.tint,
       });
       gl.bindVertexArray(vao);
       gl.drawElementsInstanced(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_SHORT, 0, shown);
@@ -1466,15 +1480,13 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     patch.gpu = null;
   }
 
-  function drawPatches(program, patches, camera) {
+  function drawPatches({ uniforms: { uPatchFromCamera, uPatchSpacing, uMorph } }, patches, camera) {
     for (const patch of patches) {
       if (!patch.gpu) uploadPatch(patch);
-      setUniforms(gl, program, {
-        uPatchFromCamera: patch.centreKm.map((value, axis) => (value - camera[axis]) * 1000),
-        uPatchCentreKm: patch.centreKm,
-        uPatchSpacing: patch.spacingMetres,
-        uMorph: patch.morph ?? NO_MORPH,
-      });
+      const [x, y, z] = patch.centreKm;
+      gl.uniform3f(uPatchFromCamera, (x - camera[0]) * 1000, (y - camera[1]) * 1000, (z - camera[2]) * 1000);
+      if (uPatchSpacing) gl.uniform1f(uPatchSpacing, patch.spacingMetres);
+      if (uMorph) gl.uniform3fv(uMorph, patch.morph ?? NO_MORPH);
       gl.bindVertexArray(patch.gpu.vao);
       gl.drawElements(gl.TRIANGLES, patchIndexCount, gl.UNSIGNED_SHORT, 0);
     }
@@ -1644,34 +1656,69 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     return target;
   }
 
+  function whereDepthIs(comparedToFarthest, draw) {
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.depthRange(1, 1);
+    gl.depthFunc(comparedToFarthest);
+    draw();
+    gl.depthRange(0, 1);
+    gl.depthMask(true);
+    gl.disable(gl.DEPTH_TEST);
+  }
+
+  function startAroundGround({ framebuffer }, groundDepth) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, groundDepth, 0);
+  }
+
+  const aroundGround = (groundDepth, draw) => (groundDepth ? whereDepthIs(CLEAR_OF_GROUND, draw) : draw());
+
+  function drawGroundSurfaces(surfaces, view, ground) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, surfaces.framebuffer);
+    gl.clearDepth(1);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.depthFunc(gl.LESS);
+    gl.useProgram(patchProgram.program);
+    setUniforms(gl, patchProgram, { ...viewUniforms(view), ...bodyLocalBasis(ground.body, view.basis), uGroundDetail: { int: GROUND_DETAIL_UNIT } });
+    drawDetails(patchProgram, ground.details.drawn, ground, view.pixelAngle);
+    drawPatches(patchProgram, ground.drawn, ground.cameraLocalKm);
+  }
+
+  function lightGround(surfaces, view, bodies, ground, shadows) {
+    useOnGround(groundLightProgram, view, bodies, ground, shadows);
+    const sea = seaView.uniforms(ground.cameraLocalKm, seaSeconds);
+    setUniforms(gl, groundLightProgram, { uSea: sea.uSea, uRockGreyness: ground.settings.rocks?.greyness ?? 0 });
+    setArray(gl, groundLightProgram, 'uSeaWaves', sea.waves, 4);
+    bindSeen(groundLightProgram, 'uGroundSurfaces', GROUND_SURFACES_UNIT, surfaces.texture);
+    drawFullscreen();
+  }
+
+  function drawSkyAroundGround(view, bodies, ground) {
+    gl.useProgram(groundSkyProgram.program);
+    setUniforms(gl, groundSkyProgram, viewUniforms(view));
+    setBodies(groundSkyProgram, bodies, ground);
+    drawFullscreen();
+  }
+
   function drawGround(view, bodies, ground) {
     const shadows = drawShadows(ground, view.pixelAngle);
     const billows = ground.settings.clouds && !ground.settings.invented ? bakedCloudBillows() : null;
     if (ground.settings.clouds?.mapped) bakeNearbyClouds(bodies, ground);
     const target = groundTargetFitting();
-    gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
     gl.viewport(0, 0, target.width, target.height);
     gl.activeTexture(gl.TEXTURE0 + GROUND_DETAIL_UNIT);
     gl.bindTexture(gl.TEXTURE_3D, groundDetailTexture);
     gl.activeTexture(gl.TEXTURE0 + CLOUD_BILLOWS_UNIT);
     gl.bindTexture(gl.TEXTURE_2D, billows);
     gl.activeTexture(gl.TEXTURE0);
-    gl.useProgram(groundSkyProgram.program);
-    setUniforms(gl, groundSkyProgram, viewUniforms(view));
-    setBodies(groundSkyProgram, bodies, ground);
-    gl.bindVertexArray(emptyVao);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-    useOnGround(patchProgram, view, bodies, ground, shadows);
-    const sea = seaView.uniforms(ground.cameraLocalKm, seaSeconds);
-    setUniforms(gl, patchProgram, { uSea: sea.uSea });
-    setArray(gl, patchProgram, 'uSeaWaves', sea.waves, 4);
-    gl.clearDepth(1);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    drawGroundSurfaces(target.surfaces, view, ground);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
+    whereDepthIs(COVERED_BY_GROUND, () => lightGround(target.surfaces, view, bodies, ground, shadows));
+    whereDepthIs(CLEAR_OF_GROUND, () => drawSkyAroundGround(view, bodies, ground));
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LESS);
-    drawDetails(patchProgram, ground.details.drawn, ground, view.pixelAngle);
-    drawPatches(patchProgram, ground.drawn, ground.cameraLocalKm);
     if (ground.rivers.length) {
       useOnGround(riverProgram, view, bodies, ground, shadows);
       drawRivers(ground.rivers, ground, view.pixelAngle);
@@ -1744,6 +1791,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     }
 
     giants.advance(bodies ?? [], view.pixelAngle, cloudSeconds);
+    packed = null;
     riverSeconds = (riverSeconds + cloudSeconds) % RIVER_CYCLE_SECONDS;
     seaSeconds += cloudSeconds;
     auroraSeconds += cloudSeconds;
@@ -1771,24 +1819,27 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
       bindWarp(program, warp, adaptation);
     };
     const bodiesSeen = bodiesSeenTargetsFitting();
+    const coveringGround = groundView && ground.blend >= 1 ? groundView.depth : null;
     gl.viewport(0, 0, canvas.width, canvas.height);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, bodiesSeen.surfaces.framebuffer);
-    useEyeView(surfacesProgram);
-    drawFullscreen();
-    drawStarFaces(bodies, view, useEyeView);
     const inventedShown = bodies?.some(({ body }) => body.invented);
     const inventedSurfaces = inventedShown ? inventedSurfacesTargetFitting() : bodiesSeen.surfaces;
-    if (inventedShown) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, inventedSurfaces.framebuffer);
-      useEyeView(inventedSurfacesProgram);
+    aroundGround(coveringGround, () => {
+      startAroundGround(bodiesSeen.surfaces, coveringGround);
+      useEyeView(surfacesProgram);
       drawFullscreen();
-    }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, bodiesSeen.bodies.framebuffer);
-    useEyeView(bodiesProgram);
-    bindSeen(bodiesProgram, 'uSurfacesSeen', SURFACES_SEEN_UNIT, bodiesSeen.surfaces.texture);
-    bindSeen(bodiesProgram, 'uInventedSurfacesSeen', INVENTED_SURFACES_SEEN_UNIT, inventedSurfaces.texture);
-    drawFullscreen();
-    drawGiantCells(bodies, view, useEyeView);
+      drawStarFaces(bodies, view, useEyeView);
+      if (inventedShown) {
+        startAroundGround(inventedSurfaces, coveringGround);
+        useEyeView(inventedSurfacesProgram);
+        drawFullscreen();
+      }
+      startAroundGround(bodiesSeen.bodies, coveringGround);
+      useEyeView(bodiesProgram);
+      bindSeen(bodiesProgram, 'uSurfacesSeen', SURFACES_SEEN_UNIT, bodiesSeen.surfaces.texture);
+      bindSeen(bodiesProgram, 'uInventedSurfacesSeen', INVENTED_SURFACES_SEEN_UNIT, inventedSurfaces.texture);
+      drawFullscreen();
+      drawGiantCells(bodies, view, useEyeView);
+    });
     gl.bindFramebuffer(gl.FRAMEBUFFER, motion?.needed ? motionBlur.pictureFitting(canvas.width, canvas.height).framebuffer : null);
     useEyeView(eyeProgram);
     bindSeen(eyeProgram, 'uBodiesSeen', BODIES_SEEN_UNIT, bodiesSeen.bodies.texture);

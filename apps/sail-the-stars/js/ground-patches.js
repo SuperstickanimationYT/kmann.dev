@@ -23,7 +23,8 @@ const SUN_DISC_RADIANS = 0.0093;
 const SUN_DIRECTION_STEP = 1e-4;
 
 const keyOf = (body, face, level, ix, iy) => `${body} ${face} ${level} ${ix} ${iy}`;
-const distanceBetween = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const fromCentreKm = (patch) => (patch.fromCentreKm ??= Math.hypot(...patch.centreKm));
+const distanceBetween = (a, b) => Math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2);
 
 export function createGroundPatches(release, releaseDetails, releaseRibbon) {
   const details = createSurfaceDetails(releaseDetails);
@@ -94,34 +95,38 @@ export function createGroundPatches(release, releaseDetails, releaseRibbon) {
     const spacingKm = (level) => patchEdgeMetres(radiusKm, level) / PATCH_CELLS / 1000;
     const wanted = [];
 
+    const childrenOf = (face, level, ix, iy) => [0, 1, 2, 3].map((child) => {
+      const at = { face, level: level + 1, ix: ix * 2 + (child & 1), iy: iy * 2 + (child >> 1) };
+      return { ...at, key: keyOf(body, face, at.level, at.ix, at.iy) };
+    });
+
     const gather = (judge, { unbuiltLeavesGap = false } = {}) => {
       const chosen = [];
-      const visit = (face, level, ix, iy, parent) => {
-        const key = keyOf(body, face, level, ix, iy);
-        const patch = patches.get(key);
-        if (!patch) {
-          wanted.push({ key, face, level, ix, iy, distance: 0, early: false });
-          return;
-        }
+      const visit = ({ face, level, ix, iy }, patch, parent) => {
         patch.seenFrame = seenFrame;
         const verdict = judge(patch, level);
         if (!verdict) return;
         if (level < finestLevel && (verdict.finer || verdict.soon)) {
-          const children = [0, 1, 2, 3].map((child) => ({ face, level: level + 1, ix: ix * 2 + (child & 1), iy: iy * 2 + (child >> 1) }));
-          const ready = children.map((child) => patches.get(keyOf(body, face, child.level, child.ix, child.iy)));
+          patch.children ??= childrenOf(face, level, ix, iy);
+          const ready = patch.children.map(({ key }) => patches.get(key));
           if (verdict.finer && (unbuiltLeavesGap || ready.every(Boolean))) {
-            children.forEach((child, i) =>
-              ready[i] ? visit(child.face, child.level, child.ix, child.iy, { patch, reachKm: verdict.reachKm }) : wanted.push({ ...child, key: keyOf(body, face, child.level, child.ix, child.iy), distance: verdict.distance, early: false }),
+            patch.children.forEach((child, i) =>
+              ready[i] ? visit(child, ready[i], { patch, reachKm: verdict.reachKm }) : wanted.push({ ...child, distance: verdict.distance, early: false }),
             );
             return;
           }
           ready.forEach((child) => child && (child.seenFrame = seenFrame));
-          children.forEach((child, i) => !ready[i] && wanted.push({ ...child, key: keyOf(body, face, child.level, child.ix, child.iy), distance: verdict.distance, early: !verdict.finer }));
+          patch.children.forEach((child, i) => !ready[i] && wanted.push({ ...child, distance: verdict.distance, early: !verdict.finer }));
         }
         if (verdict.reachKm !== undefined) morphFromParent(patch, parent);
         chosen.push(patch);
       };
-      CUBE_FACES.forEach((_, face) => visit(face, 0, 0, 0));
+      CUBE_FACES.forEach((_, face) => {
+        const whole = { key: keyOf(body, face, 0, 0, 0), face, level: 0, ix: 0, iy: 0 };
+        const patch = patches.get(whole.key);
+        if (patch) visit(whole, patch);
+        else wanted.push({ ...whole, distance: 0, early: false });
+      });
       return chosen;
     };
 
@@ -136,10 +141,11 @@ export function createGroundPatches(release, releaseDetails, releaseRibbon) {
     const withinView = (patch) => {
       const distance = distanceBetween(patch.centreKm, camera);
       if (distance > patch.boundKm) {
-        const farSideKm = Math.sqrt(Math.max(0, (Math.hypot(...patch.centreKm) + patch.boundKm) ** 2 - lowestKm ** 2));
+        const farSideKm = Math.sqrt(Math.max(0, (fromCentreKm(patch) + patch.boundKm) ** 2 - lowestKm ** 2));
         if (distance - patch.boundKm > cameraHorizonKm + farSideKm) return false;
-        const offset = [0, 1, 2].map((axis) => patch.centreKm[axis] - camera[axis]);
-        if (frustum.some((plane) => plane[0] * offset[0] + plane[1] * offset[1] + plane[2] * offset[2] > patch.boundKm)) return false;
+        const [x, y, z] = patch.centreKm;
+        const [offsetX, offsetY, offsetZ] = [x - camera[0], y - camera[1], z - camera[2]];
+        if (frustum.some((plane) => plane[0] * offsetX + plane[1] * offsetY + plane[2] * offsetZ > patch.boundKm)) return false;
       }
       return true;
     };
@@ -147,27 +153,30 @@ export function createGroundPatches(release, releaseDetails, releaseRibbon) {
     const seenFromCamera = (patch, level) => {
       if (!withinView(patch)) return null;
       const distance = distanceBetween(patch.centreKm, camera);
-      const fromCentre = Math.hypot(...patch.centreKm);
-      const facing = Math.abs(patch.centreKm.reduce((sum, value, axis) => sum + value * (camera[axis] - value), 0)) / (fromCentre * Math.max(distance, 1e-9));
+      const [x, y, z] = patch.centreKm;
+      const facing = Math.abs(x * (camera[0] - x) + y * (camera[1] - y) + z * (camera[2] - z)) / (fromCentreKm(patch) * Math.max(distance, 1e-9));
       const foreshortening = Math.sqrt(Math.max(MOST_GRAZING_SHARE, Math.min(1, facing)));
       const reachKm = (spacingKm(level) * foreshortening) / (pixelAngle * CELL_PIXELS);
       const nearestKm = distance - patch.boundKm;
+      patch.nearestKm = nearestKm;
       return { distance, reachKm, finer: nearestKm < reachKm, soon: nearestKm < reachKm * PREFETCH_SHARE_OF_REACH };
     };
 
     const light = lightFrame(ground, sun);
     const castingShadow = (patch, level) => {
-      const offset = [0, 1, 2].map((axis) => patch.centreKm[axis] - camera[axis]);
-      const along = offset[0] * light.sun[0] + offset[1] * light.sun[1] + offset[2] * light.sun[2];
-      const lateral = Math.sqrt(Math.max(0, offset[0] ** 2 + offset[1] ** 2 + offset[2] ** 2 - along * along)) - patch.boundKm;
+      const [x, y, z] = patch.centreKm;
+      const [offsetX, offsetY, offsetZ] = [x - camera[0], y - camera[1], z - camera[2]];
+      const along = offsetX * light.sun[0] + offsetY * light.sun[1] + offsetZ * light.sun[2];
+      const awaySquared = offsetX ** 2 + offsetY ** 2 + offsetZ ** 2;
+      const lateral = Math.sqrt(Math.max(0, awaySquared - along * along)) - patch.boundKm;
       if (lateral > light.halvesKm[1] * Math.SQRT2 || Math.abs(along) - patch.boundKm > light.depthKm) return null;
       const cascade = lateral < light.halvesKm[0] * Math.SQRT2 ? 0 : 1;
       const texelKm = (2 * light.halvesKm[cascade]) / SHADOW_MAP_SIZE;
-      const penumbraKm = Math.max(0, Math.hypot(...offset) - patch.boundKm) * SUN_DISC_RADIANS;
+      const penumbraKm = Math.max(0, Math.sqrt(awaySquared) - patch.boundKm) * SUN_DISC_RADIANS;
       return { distance: lateral, finer: spacingKm(level) > CASTER_SPACING_IN_TEXELS * Math.max(texelKm, penumbraKm) };
     };
 
-    const drawn = gather(seenFromCamera).sort((a, b) => distanceBetween(a.centreKm, camera) - a.boundKm - (distanceBetween(b.centreKm, camera) - b.boundKm));
+    const drawn = gather(seenFromCamera).sort((a, b) => a.nearestKm - b.nearestKm);
     const casters = light ? gather(castingShadow, { unbuiltLeavesGap: true }) : [];
     wanted.sort((a, b) => a.early - b.early || a.level - b.level || a.distance - b.distance);
     for (const request of wanted) {
