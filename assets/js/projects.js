@@ -280,6 +280,15 @@ const PROJECTS = [
     status: 'live',
   },
   {
+    title: 'WDR Paper Computer',
+    href: 'apps/wdr-paper-computer/',
+    category: 'tools',
+    tags: ['Tool', 'Vibecoded'],
+    poster: 'assets/img/posters/wdr-paper-computer.webp',
+    blurb: 'Write and run programs for the 1983 teaching computer made of paper and matches, in the original language or a version with relative jumps.',
+    status: 'live',
+  },
+  {
     title: 'Worm Simulator',
     href: 'apps/worm-simulator/',
     category: 'simulations',
