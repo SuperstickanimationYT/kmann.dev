@@ -22,6 +22,10 @@ const ACTIVITY_PERIOD_SECONDS = 5400;
 const SECONDS_KEPT = 1e6;
 const MAX_OCCLUDERS = 8;
 const RING_FLATTEST_VIEW = 1e-3;
+const POLAR_RINGS_CHECKED = 8;
+const POLAR_AZIMUTHS_CHECKED = 48;
+const CHECKED_SPACING = 0.08;
+const WIDEST_MARCH_BLUR = 0.2;
 
 function poleAt(latitude, westLongitude) {
   const [lat, lon] = [latitude * DEGREES, -westLongitude * DEGREES];
@@ -109,7 +113,11 @@ ${RING_DEPTHS}
 const int LOWER_STEPS = ${LOWER_STEPS};
 const int UPPER_STEPS = ${UPPER_STEPS};
 const float LOWER_FADES = ${LOWER_FADES.toFixed(1)};
+const float PI = 3.14159265;
 const float TAU = 6.2831853;
+const float FARTHEST_FOLD = 1.12;
+const float DIFFUSE_SPREADS_SEEN = 3.9;
+const float CURTAIN_WIDTHS_SEEN = 5.2;
 const float FOLD_PERIOD = ${FOLD_PERIOD_SECONDS.toFixed(1)};
 const float SHIMMER_PERIOD = ${SHIMMER_PERIOD_SECONDS.toFixed(1)};
 const float ACTIVITY_PERIOD = ${ACTIVITY_PERIOD_SECONDS.toFixed(1)};
@@ -220,6 +228,11 @@ Footing footingAt(vec3 up, float blurKm) {
   return Footing(night * arcs * rays * activity, uHeightsKm.x * (1.0 + 0.08 * folds(aroundPole + 1.9, uSeconds)));
 }
 
+float farthestColatitude(float blurKm) {
+  float curtain = max(uCurtainAndRayKm.x, blurKm) / uRadiusKm;
+  return uOval.x + uOval.z + 0.8 * FARTHEST_FOLD * uOval.y + max(DIFFUSE_SPREADS_SEEN * uOval.y, 0.7 * uOval.y + CURTAIN_WIDTHS_SEEN * curtain);
+}
+
 vec3 lowerGlow(float heightKm, Footing footing) {
   float risen = smoothstep(footing.lowestKm - 0.05 * uHeightsKm.y, footing.lowestKm + 0.15 * uHeightsKm.y, heightKm);
   return uLow * risen * exp(-max(heightKm - footing.lowestKm, 0.0) / uHeightsKm.y) / uHeightsKm.y;
@@ -244,11 +257,17 @@ vec3 marchShell(Sight sight, vec2 radii, int steps, bool upper, float jitter) {
   float totalKm = firstKm + secondKm;
   if (totalKm <= 0.0) return vec3(0.0);
   float stepKm = totalKm / float(steps);
+  float coarsestBlurKm = max(0.5 * stepKm, end * uPixelAngle) * sight.realPerStretched;
+  float leastPoleward = radii.x * cos(min(farthestColatitude(coarsestBlurKm), 0.5 * PI));
+  vec2 sunwardAtEnds = vec2(dot(sight.eye + sight.ray * start, uSunward), dot(sight.eye + sight.ray * end, uSunward));
+  vec2 polewardAtEnds = vec2(dot(sight.eye + sight.ray * start, uPole), dot(sight.eye + sight.ray * end, uPole));
+  if (min(sunwardAtEnds.x, sunwardAtEnds.y) >= 0.0 || max(abs(polewardAtEnds.x), abs(polewardAtEnds.y)) < leastPoleward) return vec3(0.0);
   vec3 light = vec3(0.0);
   for (int n = 0; n < steps; n++) {
     float travelled = (float(n) + jitter) * stepKm;
     float along = travelled < firstKm ? first.x + travelled : second.x + travelled - firstKm;
     vec3 place = sight.eye + sight.ray * along;
+    if (dot(place, uSunward) >= 0.0 || abs(dot(place, uPole)) < leastPoleward) continue;
     float r = length(place);
     vec3 up = place / r;
     Footing footing = footingAt(up, max(0.5 * stepKm, along * uPixelAngle) * sight.realPerStretched);
@@ -281,6 +300,18 @@ void main() {
   outColour = vec4((1.0 - exp(-DISPLAY_GAIN * light)) * (1.0 - clouds), 0.0);
 }`;
 
+function polarDirections(pole, widest) {
+  const side = cross(pole, Math.abs(pole[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0]);
+  const across = side.map((value) => value / Math.hypot(...side));
+  const along = cross(pole, across);
+  return Array.from({ length: (POLAR_RINGS_CHECKED + 1) * POLAR_AZIMUTHS_CHECKED }, (_, k) => {
+    const colatitude = widest * Math.floor(k / POLAR_AZIMUTHS_CHECKED) / POLAR_RINGS_CHECKED;
+    const azimuth = 2 * Math.PI * (k % POLAR_AZIMUTHS_CHECKED) / POLAR_AZIMUTHS_CHECKED;
+    const north = pole.map((value, axis) => value * Math.cos(colatitude) + Math.sin(colatitude) * (across[axis] * Math.cos(azimuth) + along[axis] * Math.sin(azimuth)));
+    return [north, north.map((value) => -value)];
+  }).flat();
+}
+
 export function createAuroraView(gl, emptyVao, { bindRingProfile }) {
   let program = null;
   const occluderValues = new Float32Array(4 * MAX_OCCLUDERS);
@@ -289,6 +320,20 @@ export function createAuroraView(gl, emptyVao, { bindRingProfile }) {
     const distanceKm = Math.hypot(...offsetKm);
     const shellKm = longestRadiusKm(body) + aurora.topKm;
     return distanceKm < shellKm || shellKm / distanceKm / pixelAngle > SMALLEST_SHOWN_PIXELS;
+  }
+
+  function nightOvalInSight({ body, offsetKm }, aurora, bodyAxes, pixelAngle) {
+    const radiusKm = longestRadiusKm(body);
+    const distanceKm = Math.hypot(...offsetKm);
+    const polarRadiusKm = radiusKm * (1 - (body.flattening ?? 0));
+    if (distanceKm <= polarRadiusKm) return true;
+    const seenAcross = Math.acos(polarRadiusKm / distanceKm) + Math.acos(polarRadiusKm / (radiusKm + aurora.topKm)) + CHECKED_SPACING;
+    if (seenAcross >= Math.PI) return true;
+    const towardCamera = bodyAxes.map((axis) => -dot(axis, offsetKm) / distanceKm);
+    const sunward = bodyAxes.map((axis) => dot(axis, body.sunward));
+    const seenAbove = Math.cos(seenAcross);
+    const widest = Math.min(Math.PI / 2, aurora.ovalColatitude + aurora.nightwardShift + 5 * aurora.ovalSpread + WIDEST_MARCH_BLUR + 6 * pixelAngle * distanceKm / radiusKm);
+    return polarDirections(aurora.pole, widest).some((up) => dot(up, sunward) < CHECKED_SPACING && dot(up, towardCamera) > seenAbove);
   }
 
   function occludersInFront(entry, others, bodyAxes, pixelAngle) {
@@ -311,6 +356,7 @@ export function createAuroraView(gl, emptyVao, { bindRingProfile }) {
     program ??= createProgram(gl, FULLSCREEN_VERTEX, AURORA_FRAGMENT);
     const seenAxes = [basis.right, basis.up, basis.forward];
     const bodyAxes = [body.meridian, cross(body.north, body.meridian), body.north];
+    if (!nightOvalInSight(entry, aurora, bodyAxes, pixelAngle)) return;
     const inAxes = (axes, vector) => axes.map((axis) => dot(axis, vector));
     gl.useProgram(program.program);
     setUniforms(gl, program, {

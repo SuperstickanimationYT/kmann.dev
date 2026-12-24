@@ -90,8 +90,17 @@ export function createFloatTexture(gl, width, height) {
   return texture;
 }
 
-export function createTarget(gl, width, height, layers = 1) {
-  const textures = Array.from({ length: layers }, () => createFloatTexture(gl, width, height));
+function createColourTexture(gl, width, height) {
+  const texture = createFloatTexture(gl, width, height);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  return texture;
+}
+
+export const createMaterialTarget = (gl, width, height) => createTargetOf(gl, width, height, [createFloatTexture(gl, width, height), createColourTexture(gl, width, height)]);
+
+export const createTarget = (gl, width, height, layers = 1) => createTargetOf(gl, width, height, Array.from({ length: layers }, () => createFloatTexture(gl, width, height)));
+
+function createTargetOf(gl, width, height, textures) {
   const framebuffer = gl.createFramebuffer();
   gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
   textures.forEach((texture, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, texture, 0));
@@ -102,6 +111,20 @@ export function createTarget(gl, width, height, layers = 1) {
     gl.deleteFramebuffer(framebuffer);
   };
   return { framebuffer, textures, width, height, destroy };
+}
+
+export function withStencil(gl, target) {
+  const stencil = gl.createRenderbuffer();
+  gl.bindRenderbuffer(gl.RENDERBUFFER, stencil);
+  gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, target.width, target.height);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, stencil);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  const destroy = () => {
+    gl.deleteRenderbuffer(stencil);
+    target.destroy();
+  };
+  return { ...target, destroy };
 }
 
 function samplerLocations(gl, program) {
@@ -116,8 +139,7 @@ function samplerLocations(gl, program) {
     .flatMap(({ name, size }) => Array.from({ length: size }, (_, k) => gl.getUniformLocation(program, size > 1 ? name.replace(/\[0\]$/, `[${k}]`) : name)));
 }
 
-export function compileVariantForTarget(gl, { program }, layers, vao) {
-  const target = createTarget(gl, 1, 1, layers);
+export function compileVariantForTarget(gl, { program }, target, vao) {
   gl.bindTexture(gl.TEXTURE_2D, null);
   const viewport = gl.getParameter(gl.VIEWPORT);
   const samplers = samplerLocations(gl, program);
@@ -155,13 +177,13 @@ export function createFullFloatTarget(gl, width, height) {
 export function createSurfaceTarget(gl, width, height, depth) {
   const texture = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, texture);
-  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32UI, width, height);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16UI, width, height);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   const framebuffer = gl.createFramebuffer();
   gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.TEXTURE_2D, depth, 0);
   const destroy = () => {
     gl.deleteTexture(texture);
     gl.deleteFramebuffer(framebuffer);
