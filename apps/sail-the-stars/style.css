@@ -1,3 +1,326 @@
+/* Glass + Hairline (issue #693). Glass's components (shapes, radii, buttons, chips, type,
+   spacing) with Hairline's panel transparency (fill opacity, 6 px blur), D-DIN for words and
+   Barlow with tabular figures for readouts, and a black scrim under text so it reads over
+   bright scenes. Raw values live in the token block below; rules use the tokens. The tokens
+   sit on body.studio, so site.css's :root stays as it is for the other pages while site.css
+   and studio.css rules on this page resolve to these values. */
+
+/* D-DIN and Barlow, both SIL OFL 1.1, served from fonts/ with their licence texts. */
+@font-face {
+  font-family: "D-DIN";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/d-din-400.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "D-DIN";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("fonts/d-din-700.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/barlow-400-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* the 600 file also serves 700, so bold figures stay in Barlow */
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 600 700;
+  font-display: swap;
+  src: url("fonts/barlow-600-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+body.studio {
+  /* type faces: D-DIN for words, Barlow for figures */
+  --font: "D-DIN", "Barlow", system-ui, sans-serif;
+  --font-num: "Barlow", system-ui, sans-serif;
+
+  /* colour */
+  --bg-deep: #000000;
+  --bg: #04070b;
+  --surface: #0a0f16;
+  --ink: #04070b;
+  --edge-base: #ffffff;
+  --alpha-edge: 16%;
+  --alpha-edge-bright: 30%;
+  --edge: color-mix(in srgb, var(--edge-base) var(--alpha-edge), transparent);
+  --edge-bright: color-mix(in srgb, var(--edge-base) var(--alpha-edge-bright), transparent);
+  --accent: #ffffff;
+  --accent-deep: #d3d9e1;
+  --text: #e8edf3;
+  --text-strong: #ffffff;
+  --text-dim: #c3ccd7;
+  --link: #8cc6ff;
+  --alpha-btn: 8%;
+  --alpha-btn-hover: 16%;
+  --alpha-btn-pressed: 22%;
+  --alpha-card-fill: 5%;
+  --alpha-card-next: 18%;
+  --btn-fill: color-mix(in srgb, var(--edge-base) var(--alpha-btn), transparent);
+  --btn-hover: color-mix(in srgb, var(--edge-base) var(--alpha-btn-hover), transparent);
+  --btn-pressed: color-mix(in srgb, var(--link) var(--alpha-btn-pressed), transparent);
+  --btn-pressed-alt: color-mix(in srgb, var(--link) var(--alpha-btn-pressed), transparent);
+  --card-fill: color-mix(in srgb, var(--edge-base) var(--alpha-card-fill), transparent);
+  --card-next: color-mix(in srgb, var(--link) var(--alpha-card-next), transparent);
+  --primary-fill: var(--accent);
+  --primary-hover: var(--accent-deep);
+  --primary-text: var(--ink);
+  --primary-border: var(--accent);
+  --build: var(--accent);
+  --build-border: var(--accent);
+  --build-text: var(--ink);
+  --build-hover: var(--accent-deep);
+  --warn: #ffbe7a;
+  --warn-text: #1c0e00;
+  --ok: #86e6a8;
+  --error-soft: #ffb199;
+  --chip-chosen: #7cc4ff;
+  --shade: #000000;
+
+  /* surface fill opacity (Hairline) */
+  --alpha-bar: 18%;
+  --alpha-dock: 18%;
+  --alpha-widget: 14%;
+  --alpha-card: 20%;
+  --alpha-menu-panel: 20%;
+  --alpha-side: 20%;
+  --alpha-sheet: 96%;
+  --alpha-tile: 12%;
+  --alpha-tile-hover: 22%;
+  --alpha-dialog: 30%;
+  --alpha-tip: 40%;
+  --alpha-input: 6%;
+  --alpha-overlay: 82%;
+  --alpha-tray: 94%;
+  --alpha-skip: 70%;
+  --alpha-touch: 55%;
+  --alpha-touch-pressed: 85%;
+  --alpha-knob: 40%;
+  --alpha-knob-rocket: 35%;
+  --alpha-dial-tick: 55%;
+  --alpha-tool: 85%;
+  --alpha-shadow: 30%;
+  --alpha-shadow-side: 30%;
+  --bar-bg: color-mix(in srgb, var(--bg-deep) var(--alpha-bar), transparent);
+  --dock-bg: color-mix(in srgb, var(--bg-deep) var(--alpha-dock), transparent);
+  --widget-bg: color-mix(in srgb, var(--bg-deep) var(--alpha-widget), transparent);
+  --card-bg: color-mix(in srgb, var(--bg) var(--alpha-card), transparent);
+  --menu-panel-bg: color-mix(in srgb, var(--bg) var(--alpha-menu-panel), transparent);
+  --side-bg: color-mix(in srgb, var(--surface) var(--alpha-side), transparent);
+  --sheet-bg: color-mix(in srgb, var(--surface) var(--alpha-sheet), transparent);
+  --tile-bg: color-mix(in srgb, var(--bg) var(--alpha-tile), transparent);
+  --tile-hover-bg: color-mix(in srgb, var(--surface) var(--alpha-tile-hover), transparent);
+  --dialog-bg: color-mix(in srgb, var(--surface) var(--alpha-dialog), transparent);
+  --tip-bg: color-mix(in srgb, var(--bg) var(--alpha-tip), transparent);
+  --input-bg: color-mix(in srgb, var(--edge-base) var(--alpha-input), transparent);
+  --overlay-bg: color-mix(in srgb, var(--bg-deep) var(--alpha-overlay), transparent);
+  --tray-bg: color-mix(in srgb, var(--bg-deep) var(--alpha-tray), transparent);
+  --skip-bg: color-mix(in srgb, var(--bg) var(--alpha-skip), transparent);
+  --touch-bg: color-mix(in srgb, var(--bg) var(--alpha-touch), transparent);
+  --touch-pressed: color-mix(in srgb, var(--link) var(--alpha-btn-pressed), color-mix(in srgb, var(--bg) var(--alpha-touch-pressed), transparent));
+  --knob-bg: color-mix(in srgb, var(--link) var(--alpha-knob), transparent);
+  --knob-bg-rocket: color-mix(in srgb, var(--link) var(--alpha-knob-rocket), transparent);
+  --dial-tick: color-mix(in srgb, var(--text-dim) var(--alpha-dial-tick), transparent);
+
+  /* backdrop blur (Hairline); drop shadows (Glass) */
+  --blur-bar: 6px;
+  --blur-widget: 6px;
+  --blur-side: 6px;
+  --blur-panel: 6px;
+  --shadow-side: 0 8px 32px color-mix(in srgb, var(--shade) var(--alpha-shadow-side), transparent);
+  --shadow-tip: 0 8px 24px color-mix(in srgb, var(--shade) var(--alpha-shadow), transparent);
+  --shadow-menu: 0 8px 24px color-mix(in srgb, var(--shade) var(--alpha-shadow), transparent);
+  --shadow-panel: 0 0 0 transparent;
+  --glow-mark: 0 0 0 transparent;
+  --text-halo: 0 0 0 transparent;
+  --text-shadow-scene: 0 1px 3px var(--shade);
+
+  /* contrast scrim: a dark plate under text only. It fills a panel's text area and fades to
+     nothing across the panel's padding, so the rim stays at Hairline's fill and the plate only
+     shows where the scene behind is bright. 72% holds 4.5:1 for the hardest text over white
+     glare; the large-text plate (menu title, 3:1) is lighter. */
+  --scrim-base: var(--bg-deep);
+  --alpha-scrim: 72%;
+  --scrim: color-mix(in srgb, var(--scrim-base) var(--alpha-scrim), transparent);
+  --scrim-reach: var(--sp-6);
+  --radius-scrim: 0px;
+  --alpha-scrim-large: 46%;
+  --scrim-large: color-mix(in srgb, var(--scrim-base) var(--alpha-scrim-large), transparent);
+  --scrim-reach-large: var(--sp-24);
+  --scrim-inset-card: var(--sp-12);
+  --scrim-inset-dialog: var(--sp-22);
+  --scrim-inset-tip: var(--sp-7);
+  --scrim-inset-groups: var(--sp-4);
+  --scrim-inset-side: var(--sp-6);
+  --scrim-inset-widget-6: var(--sp-6);
+  --scrim-inset-widget-8: var(--sp-8);
+  --scrim-inset-widget-10: var(--sp-10);
+  --scrim-inset-tile: var(--sp-12);
+  /* dock controls carry the scrim in their own fill: tint over scrim, one colour per state */
+  --input-bg-dock: color-mix(in srgb, var(--edge-base) var(--alpha-input), var(--scrim));
+  --btn-fill-dock: color-mix(in srgb, var(--edge-base) var(--alpha-btn), var(--scrim));
+  --btn-hover-dock: color-mix(in srgb, var(--edge-base) var(--alpha-btn-hover), var(--scrim));
+  --btn-pressed-dock: color-mix(in srgb, var(--link) var(--alpha-btn-pressed), var(--scrim));
+  --tool-bg: color-mix(in srgb, var(--edge-base) var(--alpha-btn), color-mix(in srgb, var(--bg) var(--alpha-tool), transparent));
+
+  /* radius: panels 16, controls 12 */
+  --radius: 16px;
+  --radius-panel: var(--radius);
+  --radius-control: calc(var(--radius) * 3 / 4);
+  --radius-small: calc(var(--radius) / 2);
+  --radius-kbd: calc(var(--radius) / 4);
+  --radius-inner: calc(var(--radius) * 3 / 4);
+
+  /* type */
+  --fs-base: 14px;
+  --fs-11: calc(var(--fs-base) * 11 / 14);
+  --fs-12: calc(var(--fs-base) * 12 / 14);
+  --fs-14: calc(var(--fs-base) * 14 / 14);
+  --fs-16: calc(var(--fs-base) * 16 / 14);
+  --fs-18: calc(var(--fs-base) * 16 / 14);
+  --fs-20: calc(var(--fs-base) * 18 / 14);
+  --fs-24: calc(var(--fs-base) * 24 / 14);
+  --fs-display: calc(var(--fs-base) * 64 / 14);
+  --fs-title: calc(var(--fs-base) * 15 / 14);
+  --fs-label: calc(var(--fs-base) * 11 / 14);
+  --fs-button: calc(var(--fs-base) * 13 / 14);
+  --fs-button-sm: calc(var(--fs-base) * 12 / 14);
+  --fw-regular: 400;
+  --fw-semibold: 700;
+  --fw-bold: 700;
+  --fw-title: 700;
+  --fw-brand: 700;
+  --fw-display: 400;
+  --fw-num: 600;
+  --lh-tip: 1.35;
+  --lh-loose: 1.5;
+  --lh-display: 1;
+  --case-label: uppercase;
+  --case-title: uppercase;
+  --case-button: uppercase;
+  --case-handle: uppercase;
+  --case-brand: uppercase;
+  --case-display: uppercase;
+  --case-chip: uppercase;
+  --track-label: 0.1em;
+  --track-title: 0.08em;
+  --track-button: 0.1em;
+  --track-handle: 0.16em;
+  --track-brand: 0.14em;
+  --track-display: 0.06em;
+  --track-chip: 0.08em;
+  --track-readout: 0.12em;
+  --track-num: 0;
+  --track-round: 0; /* caps in the 56 px round phone buttons, so ENGINES fits */
+  --figures: tabular-nums;
+
+  /* spacing on the 4 px base */
+  --space-base: 4px;
+  --sp-1: calc(var(--space-base) * 0.5);
+  --sp-2: calc(var(--space-base) * 0.5);
+  --sp-3: calc(var(--space-base) * 1);
+  --sp-4: calc(var(--space-base) * 1);
+  --sp-5: calc(var(--space-base) * 1);
+  --sp-6: calc(var(--space-base) * 2);
+  --sp-7: calc(var(--space-base) * 2);
+  --sp-8: calc(var(--space-base) * 2);
+  --sp-9: calc(var(--space-base) * 2);
+  --sp-10: calc(var(--space-base) * 3);
+  --sp-12: calc(var(--space-base) * 4);
+  --sp-14: calc(var(--space-base) * 4);
+  --sp-16: calc(var(--space-base) * 4);
+  --sp-18: calc(var(--space-base) * 5);
+  --sp-22: calc(var(--space-base) * 6);
+  --sp-24: calc(var(--space-base) * 6);
+  --sp-28: calc(var(--space-base) * 8);
+
+  /* sizes */
+  --border: 1px;
+  --focus-ring: 2px;
+  --focus-offset: 2px;
+  --icon: 22px;
+  --icon-sm: 18px;
+  --icon-stroke: 1.8;
+  --dock-h: 58px;
+  --tap-min: 44px;
+  --tray-w: 52px;
+  --close-sm: 28px;
+  --close-md: 32px;
+  --close-lg: 36px;
+  --step-w: 34px;
+  --step-h: 30px;
+  --w-card: 320px;
+  --w-time: 320px;
+  --w-recent: 340px;
+  --w-menu-panel: 360px;
+  --w-tile: 340px;
+  --w-tip-max: 280px;
+  --w-stages: 200px;
+  --w-ending: 420px;
+  --w-warp-body: 320px;
+  --dock-select-basis: 260px;
+  --dock-select-basis-float: 220px;
+  --readout-min: 9ch;
+  --rate-min: 11ch;
+  --opacity-disabled: 0.38;
+  --opacity-disabled-actions: 0.38;
+  --opacity-placeholder: 1;
+  --title-grow: 0;
+  --title-basis: auto;
+
+  background: var(--bg-deep);
+}
+
+/* C1 Studio bar (studio.css): Hairline's fill and blur, the title in tracked caps over its own
+   plate and no longer stretched across the bar, the mark's glow off */
+.studio .studio-bar {
+  gap: var(--sp-12);
+  padding: 0 var(--sp-16);
+  background: var(--bar-bg);
+  backdrop-filter: blur(var(--blur-bar));
+}
+
+.studio-bar .mark {
+  filter: drop-shadow(var(--glow-mark));
+}
+
+.studio .studio-title {
+  flex-grow: var(--title-grow);
+  flex-basis: var(--title-basis);
+  font-size: var(--fs-18);
+  font-weight: var(--fw-brand);
+  letter-spacing: var(--track-brand);
+  text-transform: var(--case-brand);
+  border-radius: var(--radius-scrim);
+  background: var(--scrim);
+  box-shadow: 0 0 calc(var(--scrim-reach) / 2) calc(var(--scrim-reach) / 2) var(--scrim);
+}
+
+/* C3 Panel, side variant (studio.css): Hairline's fill and blur, Glass's shadow; the plate is
+   in the scrim section at the end */
+.studio .studio-panel {
+  background-color: var(--side-bg);
+  backdrop-filter: blur(var(--blur-side));
+  box-shadow: var(--shadow-side);
+}
+
+.studio .studio-handle {
+  font-size: var(--fs-label);
+  letter-spacing: var(--track-handle);
+  text-transform: var(--case-handle);
+}
+
 .fh-stage {
   --dock-height: 58px;
   overflow: hidden;
@@ -13,19 +336,31 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
-  min-height: 58px;
-  padding: 9px 12px;
-  border-top: 1px solid var(--edge);
-  background: rgba(3, 8, 15, 0.82);
-  backdrop-filter: blur(8px);
+  gap: var(--sp-8) var(--sp-12);
+  min-height: var(--dock-h);
+  padding: var(--sp-9) var(--sp-12);
+  border-top: var(--border) solid var(--edge);
+  background: var(--dock-bg);
+  backdrop-filter: blur(var(--blur-bar));
+}
+
+/* The dock bar stays at Hairline's fill; each of its own controls carries the scrim in its
+   fill, so its label, value or icon reads over any scene. The panels that open from the dock
+   keep the plain fills and get a plate of their own. */
+.fh-dock-select > :is(input, button),
+.fh-dock-buttons > button,
+.fh-dock > .fh-tray-toggle {
+  --input-bg: var(--input-bg-dock);
+  --btn-fill: var(--btn-fill-dock);
+  --btn-hover: var(--btn-hover-dock);
+  --btn-pressed: var(--btn-pressed-dock);
 }
 
 .fh-dock-select {
   position: relative;
   display: flex;
-  flex: 1 1 260px;
-  gap: 8px;
+  flex: 1 1 var(--dock-select-basis);
+  gap: var(--sp-8);
   min-width: 0;
 }
 
@@ -33,20 +368,25 @@
   position: absolute;
   bottom: calc(100% + 21px);
   left: 0;
-  width: min(340px, calc(100vw - 24px));
+  width: min(var(--w-recent), calc(100vw - 24px));
   max-height: min(420px, 60vh);
   overflow-y: auto;
-  padding: 12px 14px;
-  border: 1px solid var(--edge);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--bg) 94%, transparent);
-  font-size: 13px;
+  padding: var(--sp-12) var(--sp-14);
+  border: var(--border) solid var(--edge);
+  border-radius: var(--radius-panel);
+  background-color: var(--menu-panel-bg);
+  backdrop-filter: blur(var(--blur-panel));
+  box-shadow: var(--shadow-panel);
+  font-size: var(--fs-base);
   color: var(--text-dim);
 }
 
 .fh-recent h2 {
-  margin: 0 0 8px;
-  font-size: 16px;
+  margin: 0 0 var(--sp-8);
+  font-size: var(--fs-title);
+  font-weight: var(--fw-title);
+  letter-spacing: var(--track-title);
+  text-transform: var(--case-title);
   color: var(--text-strong);
 }
 
@@ -61,7 +401,7 @@
 .fh-dock .fh-recent button {
   display: grid;
   width: 100%;
-  padding: 7px 10px;
+  padding: var(--sp-7) var(--sp-10);
   border-color: var(--edge);
   background: transparent;
   text-align: left;
@@ -69,12 +409,12 @@
 }
 
 .fh-dock .fh-recent button:hover {
-  background: #133659;
+  background: var(--btn-hover);
 }
 
 .fh-recent span {
-  font-size: 12px;
-  font-weight: 400;
+  font-size: var(--fs-12);
+  font-weight: var(--fw-regular);
   color: var(--text-dim);
 }
 
@@ -82,48 +422,55 @@
   position: absolute;
   right: 12px;
   bottom: calc(100% + 21px);
-  width: min(360px, calc(100vw - 24px));
-  padding: 12px 14px;
-  border: 1px solid var(--edge);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--bg) 94%, transparent);
+  width: min(var(--w-menu-panel), calc(100vw - 24px));
+  padding: var(--sp-12) var(--sp-14);
+  border: var(--border) solid var(--edge);
+  border-radius: var(--radius-panel);
+  background-color: var(--menu-panel-bg);
+  backdrop-filter: blur(var(--blur-panel));
+  box-shadow: var(--shadow-panel);
 }
 
 .fh-toggle-panel h2 {
-  margin: 0 0 8px;
-  font-size: 16px;
+  margin: 0 0 var(--sp-8);
+  font-size: var(--fs-title);
+  font-weight: var(--fw-title);
+  letter-spacing: var(--track-title);
+  text-transform: var(--case-title);
   color: var(--text-strong);
 }
 
 .fh-dock .fh-panel-close {
   position: absolute;
-  top: 4px;
-  right: 6px;
-  width: 32px;
-  height: 32px;
+  top: var(--sp-4);
+  right: var(--sp-6);
+  width: var(--close-md);
+  height: var(--close-md);
   padding: 0;
   border: 0;
+  border-radius: var(--radius-control);
   background: transparent;
-  font-size: 18px;
+  font-size: var(--fs-18);
+  font-weight: var(--fw-bold);
 }
 
 .fh-dock .fh-panel-close:hover {
-  background: #133659;
+  background: var(--btn-hover);
 }
 
 .fh-toggle-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
+  gap: var(--sp-6);
 }
 
 .fh-dock .fh-toggle-grid button {
   display: grid;
   justify-items: center;
-  gap: 4px;
-  padding: 8px 4px;
-  font-size: 11px;
-  font-weight: 400;
+  gap: var(--sp-4);
+  padding: var(--sp-8) var(--sp-4);
+  font-size: var(--fs-11);
+  font-weight: var(--fw-regular);
   white-space: normal;
   line-height: 1.2;
 }
@@ -133,13 +480,13 @@
 }
 
 .fh-dock .fh-toggle-grid button[aria-pressed="false"] {
-  opacity: 0.45;
+  opacity: var(--opacity-disabled);
   text-decoration: line-through;
 }
 
 .fh-missions {
   display: grid;
-  gap: 6px;
+  gap: var(--sp-6);
   max-height: min(60vh, 420px);
   margin: 0;
   padding: 0;
@@ -149,8 +496,8 @@
 }
 
 .fh-missions-money {
-  margin: 0 0 10px;
-  font-size: 13px;
+  margin: 0 0 var(--sp-10);
+  font-size: var(--fs-base);
 }
 
 .fh-missions small {
@@ -178,13 +525,13 @@
 
 .fh-missions strong {
   color: var(--text-strong);
-  font-size: 13px;
+  font-size: var(--fs-base);
 }
 
 .fh-missions span {
   grid-column: 2 / -1;
   color: var(--text-dim);
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 
 .fh-missions li.fh-mission-done :is(strong, small, span) {
@@ -202,19 +549,24 @@
 
 .fh-dock button:disabled {
   cursor: default;
-  opacity: 0.45;
+  opacity: var(--opacity-disabled);
 }
 
 .fh-dock-select input {
   flex: 1 1 auto;
   min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--edge);
-  border-radius: 8px;
-  background: #071627;
+  padding: var(--sp-8) var(--sp-10);
+  border: var(--border) solid var(--edge);
+  border-radius: var(--radius-control);
+  background: var(--input-bg);
   color: var(--text-strong);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--fs-14);
+}
+
+.fh-dock-select input::placeholder {
+  color: var(--text-dim);
+  opacity: var(--opacity-placeholder);
 }
 
 .fh-dock-buttons {
@@ -222,36 +574,42 @@
   flex: 1 1 auto;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--sp-8);
 }
 
 .fh-dock button {
   flex: 0 1 auto;
   min-width: 0;
-  padding: 8px 14px;
-  border: 1px solid var(--edge-bright);
-  border-radius: 8px;
-  background: #0c2540;
+  padding: var(--sp-8) var(--sp-14);
+  border: var(--border) solid var(--edge-bright);
+  border-radius: var(--radius-control);
+  background: var(--btn-fill);
   color: var(--text-strong);
   font: inherit;
-  font-size: 14px;
-  font-weight: 700;
+  font-size: var(--fs-14);
+  font-weight: var(--fw-bold);
   white-space: nowrap;
   cursor: pointer;
 }
 
 .fh-dock button:hover {
-  background: #133659;
+  background: var(--btn-hover);
 }
 
 .fh-dock .fh-primary {
-  background: linear-gradient(103deg, var(--accent) 0%, var(--accent-deep) 100%);
+  border-color: var(--primary-border);
+  background: var(--primary-fill);
+  color: var(--primary-text);
+}
+
+.fh-dock .fh-primary:hover:not(:disabled) {
+  background: var(--primary-hover);
 }
 
 .fh-dock [aria-pressed="true"],
 .fh-dock-buttons [aria-controls][aria-expanded="true"] {
   border-color: var(--link);
-  background: #164a7a;
+  background: var(--btn-pressed);
 }
 
 .fh-dock [data-more][aria-expanded="true"] {
@@ -259,8 +617,8 @@
 }
 
 .fh-dock :focus-visible {
-  outline: 2px solid var(--link);
-  outline-offset: 2px;
+  outline: var(--focus-ring) solid var(--link);
+  outline-offset: var(--focus-offset);
 }
 
 .fh-icons {
@@ -271,12 +629,12 @@
 
 .fh-icon {
   display: block;
-  width: 22px;
-  height: 22px;
+  width: var(--icon);
+  height: var(--icon);
   margin: 0 auto;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.8;
+  stroke-width: var(--icon-stroke);
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -284,14 +642,15 @@
 .fh-tip {
   position: absolute;
   width: max-content;
-  max-width: min(260px, calc(100% - 16px));
-  padding: 7px 10px;
-  border: 1px solid var(--edge-bright);
-  border-radius: 8px;
-  background: #071627;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
-  font-size: 13px;
-  line-height: 1.35;
+  max-width: min(var(--w-tip-max), calc(100% - 16px));
+  padding: var(--sp-7) var(--sp-10);
+  border: var(--border) solid var(--edge-bright);
+  border-radius: var(--radius-inner);
+  background-color: var(--tip-bg);
+  backdrop-filter: blur(var(--blur-panel));
+  box-shadow: var(--shadow-tip);
+  font-size: var(--fs-base);
+  line-height: var(--lh-tip);
   color: var(--text-dim);
   pointer-events: none;
 }
@@ -316,7 +675,7 @@
 
 @media (max-width: 760px) {
   .fh-dock button {
-    padding: 8px 10px;
+    padding: var(--sp-8) var(--sp-10);
   }
 }
 
@@ -380,6 +739,8 @@
   outline: none;
 }
 
+/* C2 HUD readout bar: labels as labels, values in Barlow; a plate behind the row, since the
+   HUD has no panel of its own */
 .fh-hud {
   position: absolute;
   z-index: 2;
@@ -387,28 +748,42 @@
   left: 16px;
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 18px;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
+  gap: var(--sp-6) var(--sp-18);
+  font-size: var(--fs-base);
+  font-variant-numeric: var(--figures);
+  letter-spacing: var(--track-label);
+  text-transform: var(--case-label);
+  text-shadow: var(--text-halo);
   color: var(--text-dim);
+  border-radius: var(--radius-scrim);
+  background: var(--scrim);
+  box-shadow: 0 0 calc(var(--scrim-reach) / 2) calc(var(--scrim-reach) / 2) var(--scrim);
   pointer-events: none;
 }
 
 .fh-hud strong {
+  font-family: var(--font-num);
+  font-weight: var(--fw-num);
+  font-variant-numeric: var(--figures);
+  letter-spacing: var(--track-num);
+  text-transform: none;
   color: var(--text-strong);
 }
 
+/* C3 Panel, card variant */
 .fh-pick {
   position: absolute;
   z-index: 3;
   top: 40px;
   left: 16px;
-  width: min(290px, calc(100% - 32px));
-  padding: 12px 14px;
-  border: 1px solid var(--edge);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  font-size: 13px;
+  width: min(var(--w-card), calc(100% - 32px));
+  padding: var(--sp-12) var(--sp-14);
+  border: var(--border) solid var(--edge);
+  border-radius: var(--radius-panel);
+  background-color: var(--card-bg);
+  backdrop-filter: blur(var(--blur-panel));
+  box-shadow: var(--shadow-panel);
+  font-size: var(--fs-base);
   color: var(--text-dim);
 }
 
@@ -418,25 +793,31 @@
   z-index: 3;
   bottom: calc(var(--dock-height) + 12px);
   left: 16px;
-  width: min(320px, calc(100% - 32px));
-  padding: 12px 14px;
-  border: 1px solid var(--edge);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  font-size: 13px;
+  width: min(var(--w-time), calc(100% - 32px));
+  padding: var(--sp-12) var(--sp-14);
+  border: var(--border) solid var(--edge);
+  border-radius: var(--radius-panel);
+  background-color: var(--card-bg);
+  backdrop-filter: blur(var(--blur-panel));
+  box-shadow: var(--shadow-panel);
+  font-size: var(--fs-base);
   color: var(--text-dim);
 }
 
+/* C4 Panel head: title in tracked caps at its own size */
 .fh-time h2,
 .fh-burn h2 {
-  margin: 0 28px 8px 0;
-  font-size: 16px;
+  margin: 0 var(--sp-28) var(--sp-8) 0;
+  font-size: var(--fs-title);
+  font-weight: var(--fw-title);
+  letter-spacing: var(--track-title);
+  text-transform: var(--case-title);
   color: var(--text-strong);
 }
 
 .fh-time p,
 .fh-burn p {
-  margin: 8px 0;
+  margin: var(--sp-8) 0;
 }
 
 .fh-time strong,
@@ -453,79 +834,113 @@
   display: grid;
   grid-template-columns: 1fr auto 7.5em auto;
   align-items: center;
-  gap: 6px 8px;
-  margin-bottom: 10px;
+  gap: var(--sp-6) var(--sp-8);
+  margin-bottom: var(--sp-10);
 }
 
 .fh-burn-steps strong {
   text-align: center;
-  font-variant-numeric: tabular-nums;
+  font-family: var(--font-num);
+  font-weight: var(--fw-num);
+  font-variant-numeric: var(--figures);
 }
 
+/* C5 Button, stepper variant: figures in Barlow */
 .fh-burn-steps button {
-  width: 34px;
-  height: 30px;
-  border: 1px solid var(--edge-bright);
-  border-radius: 8px;
-  background: #0c2540;
+  width: var(--step-w);
+  height: var(--step-h);
+  border: var(--border) solid var(--edge-bright);
+  border-radius: var(--radius-control);
+  background: var(--btn-fill);
   color: var(--text-strong);
   font: inherit;
-  font-size: 16px;
-  font-weight: 700;
+  font-family: var(--font-num);
+  font-size: var(--fs-16);
+  font-weight: var(--fw-bold);
+  letter-spacing: var(--track-num);
   cursor: pointer;
   touch-action: none;
 }
 
+.fh-burn-steps button:hover {
+  background: var(--btn-hover);
+}
+
+/* C5 Button, compact variant */
 .fh-burn .fh-actions button {
-  padding: 7px 10px;
-  font-size: 13px;
+  padding: var(--sp-7) var(--sp-10);
+  font-size: var(--fs-button-sm);
 }
 
 .fh-burn [aria-pressed='true'] {
   border-color: var(--link);
-  background: #1d4d7d;
+  background: var(--btn-pressed-alt);
 }
 
+/* C8 Input, date variant: the date in Barlow; the label as a label */
 .fh-time-date {
   display: grid;
-  gap: 4px;
+  gap: var(--sp-4);
+}
+
+.fh-time-date > span {
+  font-size: var(--fs-label);
+  letter-spacing: var(--track-label);
+  text-transform: var(--case-label);
 }
 
 .fh-time-date input {
-  padding: 7px 9px;
-  border: 1px solid var(--edge);
-  border-radius: 8px;
-  background: #071627;
+  padding: var(--sp-7) var(--sp-9);
+  border: var(--border) solid var(--edge);
+  border-radius: var(--radius-control);
+  background: var(--input-bg);
   color: var(--text-strong);
   font: inherit;
+  font-family: var(--font-num);
+  font-variant-numeric: var(--figures);
   color-scheme: dark;
 }
 
 .fh-pick h2 {
-  margin: 0 28px 2px 0;
-  font-size: 16px;
+  margin: 0 var(--sp-28) var(--sp-2) 0;
+  font-size: var(--fs-title);
+  font-weight: var(--fw-title);
+  letter-spacing: var(--track-title);
+  text-transform: var(--case-title);
   color: var(--text-strong);
 }
 
 .fh-pick p {
-  margin: 0 0 8px;
+  margin: 0 0 var(--sp-8);
 }
 
+/* C7 Info-row list: labels as labels, centred on the value; values in Barlow */
 .fh-pick dl {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 3px 12px;
+  gap: var(--sp-3) var(--sp-12);
   margin: 0;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: var(--figures);
+}
+
+.fh-pick dt {
+  align-self: center;
+  font-size: var(--fs-label);
+  letter-spacing: var(--track-label);
+  text-transform: var(--case-label);
 }
 
 .fh-pick dd {
   margin: 0;
+  font-family: var(--font-num);
+  font-weight: var(--fw-num);
+  font-variant-numeric: var(--figures);
+  letter-spacing: var(--track-num);
   color: var(--text-strong);
 }
 
 .fh-pick .fh-pick-note {
-  margin: 8px 0 0;
+  margin: var(--sp-8) 0 0;
 }
 
 .fh-pick-note:empty {
@@ -533,33 +948,46 @@
 }
 
 .fh-pick-warp {
-  margin-top: 10px;
+  margin-top: var(--sp-10);
 }
 
+/* C4 close control, small */
 .fh-pick-close,
 .fh-pick-fold {
   position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 28px;
-  height: 28px;
+  top: var(--sp-6);
+  right: var(--sp-6);
+  width: var(--close-sm);
+  height: var(--close-sm);
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   background: transparent;
   color: var(--text-strong);
-  font-size: 18px;
+  font-family: inherit;
+  font-size: var(--fs-18);
+  font-weight: var(--fw-regular);
   cursor: pointer;
 }
 
+.fh-pick-close:hover,
+.fh-pick-fold:hover {
+  background: var(--btn-hover);
+}
+
+/* Status line: no panel of its own, so it gets the plate, sized to its text */
 .fh-status {
   position: absolute;
   z-index: 2;
   inset: auto 16px calc(var(--dock-height) + 14px);
-  margin: 0;
+  width: fit-content;
+  margin: 0 auto;
   text-align: center;
-  font-size: 14px;
+  font-size: var(--fs-14);
   color: var(--text-strong);
-  text-shadow: 0 1px 4px #000;
+  text-shadow: var(--text-halo);
+  border-radius: var(--radius-scrim);
+  background: var(--scrim);
+  box-shadow: 0 0 calc(var(--scrim-reach) / 2) calc(var(--scrim-reach) / 2) var(--scrim);
   pointer-events: none;
 }
 
@@ -586,45 +1014,61 @@
 
 .fh-menu-step-title {
   margin: 0;
-  font-size: 13px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  font-size: var(--fs-base);
+  text-transform: var(--case-label);
+  letter-spacing: var(--track-title);
   color: var(--text-dim);
+  border-radius: var(--radius-scrim);
+  background: var(--scrim);
+  box-shadow: 0 0 calc(var(--scrim-reach) / 2) calc(var(--scrim-reach) / 2) var(--scrim);
 }
 
+/* Menu title: tracked caps on a lighter plate, since large text needs only 3:1 */
 .fh-menu-title {
   margin: 0 0 clamp(12px, 4vh, 36px);
-  font-size: clamp(36px, 6vw, 72px);
-  line-height: 1.05;
+  font-size: clamp(36px, 6vw, var(--fs-display));
+  font-weight: var(--fw-display);
+  line-height: var(--lh-display);
+  letter-spacing: var(--track-display);
+  text-transform: var(--case-display);
   color: var(--text-strong);
-  text-shadow: 0 2px 18px #000;
+  text-shadow: var(--text-halo);
+  border-radius: var(--radius-scrim);
+  background: var(--scrim-large);
+  box-shadow: 0 0 calc(var(--scrim-reach-large) / 2) calc(var(--scrim-reach-large) / 2) var(--scrim-large);
 }
 
+/* C9 Menu tile: Hairline's fill, frosted, title in tracked caps */
 .fh-menu button {
   display: grid;
   flex: none;
-  gap: 2px;
-  width: min(340px, 100%);
-  padding: 12px 18px;
-  border: 1px solid var(--edge);
-  border-radius: 10px;
-  background: rgba(7, 22, 39, 0.62);
+  gap: var(--sp-2);
+  width: min(var(--w-tile), 100%);
+  padding: var(--sp-12) var(--sp-18);
+  border: var(--border) solid var(--edge);
+  border-radius: var(--radius-panel);
+  background-color: var(--tile-bg);
+  backdrop-filter: blur(var(--blur-panel));
+  box-shadow: var(--shadow-panel);
   color: var(--text-dim);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--fs-14);
   text-align: left;
   cursor: pointer;
 }
 
 .fh-menu button strong {
-  font-size: 20px;
+  font-size: var(--fs-20);
+  font-weight: var(--fw-title);
+  letter-spacing: var(--track-title);
+  text-transform: var(--case-title);
   color: var(--text-strong);
 }
 
 .fh-menu button:hover,
 .fh-menu button:focus-visible {
   border-color: var(--link);
-  background: rgba(19, 54, 89, 0.8);
+  background-color: var(--tile-hover-bg);
   outline: none;
 }
 
@@ -638,7 +1082,7 @@
   justify-content: safe center;
   gap: 10px;
   padding: 24px clamp(20px, 7vw, 110px);
-  background: #000;
+  background: var(--bg-deep);
   color: var(--text-strong);
 }
 
@@ -663,7 +1107,7 @@ body:has(.fh-loading:not([hidden])) .studio-panel {
   width: 16px;
   height: 16px;
   margin-right: 10px;
-  border: 2px solid var(--edge);
+  border: var(--focus-ring) solid var(--edge);
   border-top-color: var(--link);
   border-radius: 50%;
   vertical-align: -3px;
@@ -752,9 +1196,9 @@ body:has(.fh-loading:not([hidden])) .studio-panel {
   right: 16px;
   bottom: 16px;
   padding: 6px 12px;
-  border: 1px solid var(--edge);
-  border-radius: 8px;
-  background: rgba(7, 22, 39, 0.7);
+  border: var(--border) solid var(--edge);
+  border-radius: var(--radius-control);
+  background: var(--skip-bg);
   color: var(--text-dim);
   font: inherit;
   font-size: 13px;
@@ -828,7 +1272,7 @@ body:has(.fh-photo:not([hidden])) .fh-flight {
   justify-items: center;
   gap: 8px;
   margin: 0;
-  background: rgba(3, 8, 15, 0.82);
+  background: var(--overlay-bg);
 }
 
 .fh-atlas canvas {
@@ -860,7 +1304,7 @@ body:has(.fh-photo:not([hidden])) .fh-flight {
   gap: 10px 14px;
   padding: 12px 16px 16px;
   background: var(--bg);
-  font-size: 13px;
+  font-size: var(--fs-base);
   color: var(--text-dim);
 }
 
@@ -880,24 +1324,32 @@ body.fh-building .studio-stage {
   gap: 12px;
 }
 
+/* C5 Button, launch variant, and the Back beside it: tracked caps */
 .fh-editor-head button {
-  padding: 6px 12px;
+  padding: var(--sp-6) var(--sp-12);
+  font-size: var(--fs-button-sm);
+  letter-spacing: var(--track-button);
+  text-transform: var(--case-button);
 }
 
 .fh-editor-head .fh-editor-launch {
   margin-left: auto;
-  padding: 6px 18px;
+  padding: var(--sp-6) var(--sp-18);
+  font-weight: var(--fw-regular);
 }
 
 .fh-editor h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--fs-title);
+  font-weight: var(--fw-title);
+  letter-spacing: var(--track-title);
+  text-transform: var(--case-title);
   color: var(--text-strong);
 }
 
 .fh-editor h3 {
   margin: 14px 0 4px;
-  font-size: 13px;
+  font-size: var(--fs-base);
   color: var(--text-strong);
 }
 
@@ -906,23 +1358,33 @@ body.fh-building .studio-stage {
 }
 
 .fh-editor button {
-  border: 1px solid var(--edge-bright);
-  border-radius: 8px;
-  background: #0c2540;
+  border: var(--border) solid var(--edge-bright);
+  border-radius: var(--radius-control);
+  background: var(--btn-fill);
   color: var(--text-strong);
   font: inherit;
   cursor: pointer;
 }
 
+.fh-editor button:hover:not(:disabled) {
+  background: var(--btn-hover);
+}
+
 .fh-editor button:disabled {
-  opacity: 0.45;
+  opacity: var(--opacity-disabled);
   cursor: default;
 }
 
 .fh-editor [aria-pressed='true'],
-.fh-editor .fh-editor-launch {
+.fh-editor .fh-editor-launch,
+.fh-editor .fh-editor-launch:hover:not(:disabled) {
   border-color: var(--link);
-  background: #1d4d7d;
+  background: var(--btn-pressed-alt);
+}
+
+.fh-editor button:focus-visible {
+  outline: var(--focus-ring) solid var(--link);
+  outline-offset: var(--focus-offset);
 }
 
 .fh-editor-palette {
@@ -954,7 +1416,7 @@ body.fh-building .studio-stage {
   width: 100%;
   padding-right: 24px;
   border-color: var(--link);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .fh-editor-group::after {
@@ -970,6 +1432,7 @@ body.fh-building .studio-stage {
   content: '\25B4';
 }
 
+/* C3 Panel, group-menu variant: translucent and frosted */
 .fh-editor-groups:not([hidden]) {
   position: absolute;
   z-index: 2;
@@ -978,12 +1441,13 @@ body.fh-building .studio-stage {
   right: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 4px;
-  border: 1px solid var(--edge-bright);
-  border-radius: 8px;
-  background: var(--bg);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  gap: var(--sp-2);
+  padding: var(--sp-4);
+  border: var(--border) solid var(--edge-bright);
+  border-radius: var(--radius-inner);
+  background-color: var(--tip-bg);
+  backdrop-filter: blur(var(--blur-panel));
+  box-shadow: var(--shadow-menu);
 }
 
 .fh-editor .fh-editor-groups button {
@@ -993,7 +1457,7 @@ body.fh-building .studio-stage {
 
 .fh-editor .fh-editor-groups button:hover,
 .fh-editor .fh-editor-groups button:focus-visible {
-  background: #0c2540;
+  background: var(--btn-fill);
 }
 
 .fh-editor .fh-editor-groups [aria-checked='true'] {
@@ -1060,7 +1524,7 @@ body.fh-building .studio-stage {
   width: 100%;
   height: 100%;
   min-height: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-small);
   touch-action: none;
 }
 
@@ -1082,7 +1546,7 @@ body.fh-building .studio-stage {
   min-width: 36px;
   height: 36px;
   padding: 0 8px;
-  background: rgba(12, 37, 64, 0.85);
+  background: var(--tool-bg);
 }
 
 .fh-editor-history {
@@ -1145,7 +1609,7 @@ body.fh-building .studio-stage {
 
 .fh-editor-stage-name {
   display: block;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .fh-editor-chips {
@@ -1157,8 +1621,8 @@ body.fh-building .studio-stage {
 
 .fh-editor-chip {
   display: inline-flex;
-  border: 1px solid rgba(160, 205, 255, 0.35);
-  border-radius: 4px;
+  border: var(--border) solid var(--edge-bright);
+  border-radius: var(--radius-kbd);
   overflow: hidden;
 }
 
@@ -1169,17 +1633,17 @@ body.fh-building .studio-stage {
 }
 
 .fh-editor-chip-chosen {
-  border-color: #7cc4ff;
+  border-color: var(--chip-chosen);
 }
 
 .fh-editor-hint {
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 
 .fh-editor-warnings {
   margin: 6px 0;
   padding-left: 1.2em;
-  color: #ffb199;
+  color: var(--error-soft);
 }
 
 .fh-editor-actions {
@@ -1236,41 +1700,59 @@ body.fh-building .studio-stage {
   }
 }
 
+/* C4 close control, large: no solid fill, frosted, with a hover */
 .fh-close {
   position: absolute;
   top: 0;
   right: 0;
-  width: 36px;
-  height: 36px;
-  border: 1px solid var(--edge);
-  border-radius: 8px;
-  background: var(--bg);
+  width: var(--close-lg);
+  height: var(--close-lg);
+  padding: 0;
+  border: var(--border) solid var(--edge);
+  border-radius: var(--radius-control);
+  background: var(--btn-fill);
+  backdrop-filter: blur(var(--blur-panel));
   color: var(--text-strong);
-  font-size: 20px;
+  font-family: inherit;
+  font-size: var(--fs-20);
+  font-weight: var(--fw-regular);
   cursor: pointer;
 }
 
+.fh-close:hover {
+  background: var(--btn-hover);
+}
+
+/* C3 Panel, dialog variant: translucent and frosted, title in tracked caps */
 .fh-ending {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: min(420px, calc(100% - 32px));
-  padding: 22px;
-  border: 1px solid var(--edge-bright);
+  width: min(var(--w-ending), calc(100% - 32px));
+  padding: var(--sp-22);
+  border: var(--border) solid var(--edge-bright);
   border-radius: var(--radius);
-  background: var(--surface);
+  background-color: var(--dialog-bg);
+  backdrop-filter: blur(var(--blur-panel));
+  box-shadow: var(--shadow-side);
+  font-size: var(--fs-16);
   text-align: center;
+  color: var(--text);
   transform: translate(-50%, -50%);
 }
 
 .fh-ending h2 {
-  margin: 0 0 8px;
+  margin: 0 0 var(--sp-8);
+  font-size: var(--fs-24);
+  font-weight: var(--fw-title);
+  letter-spacing: var(--track-title);
+  text-transform: var(--case-title);
   color: var(--text-strong);
 }
 
 .fh-ending p {
-  margin: 0 0 16px;
-  line-height: 1.5;
+  margin: 0 0 var(--sp-16);
+  line-height: var(--lh-loose);
 }
 
 .fh-panel {
@@ -1285,8 +1767,8 @@ body.fh-building .studio-stage {
   gap: 12px;
   margin: 0;
   padding: 12px 12px 14px;
-  border: 1px solid var(--edge);
-  border-radius: 10px;
+  border: var(--border) solid var(--edge);
+  border-radius: var(--radius-inner);
 }
 
 .fh-panel fieldset[hidden] {
@@ -1295,10 +1777,10 @@ body.fh-building .studio-stage {
 
 .fh-panel legend {
   padding: 0 6px;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+  letter-spacing: var(--track-label);
+  text-transform: var(--case-label);
   color: var(--text-dim);
 }
 
@@ -1306,7 +1788,7 @@ body.fh-building .studio-stage {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 14px;
+  font-size: var(--fs-14);
 }
 
 .fh-field > span {
@@ -1316,13 +1798,14 @@ body.fh-building .studio-stage {
 }
 
 .fh-field output {
-  font-variant-numeric: tabular-nums;
+  font-family: var(--font-num);
+  font-variant-numeric: var(--figures);
   color: var(--link);
 }
 
 .fh-panel input[type="range"] {
   width: 100%;
-  accent-color: var(--edge-bright);
+  accent-color: var(--accent);
 }
 
 .fh-field[hidden] {
@@ -1347,18 +1830,27 @@ body.fh-building .studio-stage {
 .studio-panel input[type="number"] {
   width: 100%;
   padding: 7px 10px;
-  border: 1px solid var(--edge);
-  border-radius: 8px;
-  background: var(--bg);
+  border: var(--border) solid var(--edge);
+  border-radius: var(--radius-control);
+  background: var(--input-bg);
   color: var(--text-strong);
   font: inherit;
+}
+
+.studio-panel input[type="number"] {
+  font-family: var(--font-num);
+  font-variant-numeric: var(--figures);
+}
+
+.studio-panel select option {
+  background: var(--surface);
 }
 
 .fh-check {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 14px;
+  font-size: var(--fs-14);
   color: var(--text-strong);
 }
 
@@ -1367,47 +1859,54 @@ body.fh-building .studio-stage {
 }
 
 .fh-check input {
-  accent-color: var(--edge-bright);
+  accent-color: var(--accent);
 }
 
 .fh-tip kbd,
 .fh-check kbd {
-  padding: 1px 5px;
-  border: 1px solid var(--edge);
-  border-radius: 4px;
+  padding: var(--sp-1) var(--sp-5);
+  border: var(--border) solid var(--edge);
+  border-radius: var(--radius-kbd);
   font-family: inherit;
-  font-size: 12px;
+  font-size: var(--fs-12);
+}
+
+.fh-tip kbd {
+  font-family: var(--font-num);
 }
 
 .fh-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--sp-8);
 }
 
+/* C5 Button: tracked caps; primary solid white with dark text and a real hover */
 .fh-actions button,
 .fh-loading button,
 .fh-ending button {
   flex: 1 1 auto;
-  padding: 9px 14px;
-  border: 1px solid var(--edge-bright);
-  border-radius: 8px;
-  background: #0c2540;
+  padding: var(--sp-9) var(--sp-14);
+  border: var(--border) solid var(--edge-bright);
+  border-radius: var(--radius-control);
+  background: var(--btn-fill);
   color: var(--text-strong);
   font: inherit;
-  font-size: 14px;
-  font-weight: 700;
+  font-size: var(--fs-button);
+  font-weight: var(--fw-bold);
+  letter-spacing: var(--track-button);
+  text-transform: var(--case-button);
   cursor: pointer;
 }
 
 .fh-actions button:hover:not(:disabled),
 .fh-loading button:hover,
 .fh-ending button:hover {
-  background: #133659;
+  background: var(--btn-hover);
 }
 
 .fh-actions button:disabled {
-  opacity: 0.4;
+  opacity: var(--opacity-disabled-actions);
   cursor: not-allowed;
 }
 
@@ -1418,24 +1917,32 @@ body.fh-building .studio-stage {
 .fh-actions .fh-primary,
 .fh-loading .fh-primary,
 .fh-ending .fh-primary {
-  background: linear-gradient(103deg, var(--accent) 0%, var(--accent-deep) 100%);
+  border-color: var(--primary-border);
+  background: var(--primary-fill);
+  color: var(--primary-text);
+}
+
+.fh-actions .fh-primary:hover:not(:disabled),
+.fh-loading .fh-primary:hover,
+.fh-ending .fh-primary:hover {
+  background: var(--primary-hover);
 }
 
 .studio-panel :focus-visible {
-  outline: 2px solid var(--link);
-  outline-offset: 2px;
+  outline: var(--focus-ring) solid var(--link);
+  outline-offset: var(--focus-offset);
 }
 
 .fh-brief,
 .fh-note {
   margin: 0;
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: var(--fs-base);
+  line-height: var(--lh-loose);
   color: var(--text-dim);
 }
 
 .fh-brief {
-  font-size: 14px;
+  font-size: var(--fs-14);
   color: var(--text);
 }
 
@@ -1450,18 +1957,18 @@ body.fh-building .studio-stage {
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 13px;
+  font-size: var(--fs-base);
 }
 
 .fh-keys kbd {
   display: inline-block;
   min-width: 1.6em;
   margin-right: 2px;
-  padding: 1px 5px;
-  border: 1px solid var(--edge);
-  border-radius: 4px;
+  padding: var(--sp-1) var(--sp-5);
+  border: var(--border) solid var(--edge);
+  border-radius: var(--radius-kbd);
   font-family: inherit;
-  font-size: 12px;
+  font-size: var(--fs-12);
   text-align: center;
   color: var(--text-strong);
 }
@@ -1511,9 +2018,9 @@ body.fh-building .studio-stage {
     top: var(--edge-top);
     right: var(--edge-right);
     left: var(--edge-left);
-    gap: 1px 12px;
-    font-size: 12px;
-    text-shadow: 0 1px 3px #000;
+    gap: var(--sp-1) var(--sp-12);
+    font-size: var(--fs-12);
+    text-shadow: var(--text-halo);
   }
 
   .fh-hud-speed {
@@ -1525,23 +2032,26 @@ body.fh-building .studio-stage {
   }
 
   .fh-dock {
-    gap: 8px;
-    padding: 7px var(--edge-right) max(7px, env(safe-area-inset-bottom)) var(--edge-left);
+    gap: var(--sp-8);
+    padding: var(--sp-7) var(--edge-right) max(var(--sp-7), env(safe-area-inset-bottom)) var(--edge-left);
   }
 
   .fh-dock button {
-    min-height: 44px;
+    min-height: var(--tap-min);
   }
 
+  /* C6 Icon button, phone: the label under the icon, set as a label */
   .fh-name {
     position: static;
     display: block;
     width: auto;
     height: auto;
-    margin-top: 3px;
+    margin-top: var(--sp-3);
     clip-path: none;
-    font-size: 11px;
-    font-weight: 400;
+    font-size: var(--fs-11);
+    font-weight: var(--fw-regular);
+    letter-spacing: var(--track-label);
+    text-transform: var(--case-label);
   }
 
   .fh-dock-select {
@@ -1550,12 +2060,12 @@ body.fh-building .studio-stage {
   }
 
   .fh-dock-select input {
-    font-size: 16px;
+    font-size: var(--fs-16);
   }
 
   .fh-dock .fh-dock-select button {
     flex-shrink: 0;
-    padding-inline: 10px;
+    padding-inline: var(--sp-10);
   }
 
   .fh-dock-buttons {
@@ -1580,16 +2090,16 @@ body.fh-building .studio-stage {
   }
 
   .fh-dock .fh-tray-toggle {
-    flex: 0 0 52px;
+    flex: 0 0 var(--tray-w);
     order: 2;
     margin-left: auto;
     padding: 0;
-    font-size: 20px;
+    font-size: var(--fs-20);
   }
 
   .fh-dock .fh-tray-toggle[aria-expanded="true"] {
     border-color: var(--link);
-    background: #164a7a;
+    background: var(--btn-pressed);
   }
 
   .fh-touch {
@@ -1602,10 +2112,10 @@ body.fh-building .studio-stage {
   }
 
   .fh-touch :is(.fh-stick, .fh-dial, button) {
-    border: 1px solid var(--edge-bright);
-    background: rgba(7, 22, 39, 0.55);
+    border: var(--border) solid var(--edge-bright);
+    background: var(--touch-bg);
     color: var(--text-strong);
-    text-shadow: 0 1px 3px #000;
+    text-shadow: var(--text-shadow-scene);
     touch-action: none;
     pointer-events: auto;
   }
@@ -1640,9 +2150,9 @@ body.fh-building .studio-stage {
   .fh-stick-knob {
     position: absolute;
     inset: 36px;
-    border: 1px solid var(--link);
+    border: var(--border) solid var(--link);
     border-radius: 50%;
-    background: rgba(61, 143, 221, 0.4);
+    background: var(--knob-bg);
     pointer-events: none;
   }
 
@@ -1657,14 +2167,14 @@ body.fh-building .studio-stage {
     display: grid;
     place-content: center;
     gap: 2px;
-    border-radius: 14px;
+    border-radius: var(--radius-control);
     font: inherit;
     font-size: 16px;
     text-align: center;
   }
 
   .fh-touch-right button:active {
-    background: rgba(22, 74, 122, 0.85);
+    background: var(--touch-pressed);
   }
 
   .fh-touch-right small,
@@ -1681,26 +2191,28 @@ body.fh-building .studio-stage {
     align-items: center;
     justify-content: space-between;
     padding: 8px 4px;
-    border-radius: 14px;
+    border-radius: var(--radius-control);
     text-align: center;
   }
 
   .fh-touch .fh-dial {
     background:
-      repeating-linear-gradient(to bottom, rgba(143, 196, 242, 0.55) 0 1px, transparent 1px 8px) left 0 top var(--turned) / 7px 40px repeat-y,
-      repeating-linear-gradient(to bottom, rgba(143, 196, 242, 0.55) 0 1px, transparent 1px 8px) right 0 top var(--turned) / 7px 40px repeat-y,
-      rgba(7, 22, 39, 0.55);
+      repeating-linear-gradient(to bottom, var(--dial-tick) 0 1px, transparent 1px 8px) left 0 top var(--turned) / 7px 40px repeat-y,
+      repeating-linear-gradient(to bottom, var(--dial-tick) 0 1px, transparent 1px 8px) right 0 top var(--turned) / 7px 40px repeat-y,
+      var(--touch-bg);
   }
 
   .fh-dial strong {
-    font-size: 13px;
+    font-family: var(--font-num);
+    font-size: var(--fs-base);
+    font-weight: var(--fw-num);
     line-height: 1.2;
-    font-variant-numeric: tabular-nums;
+    font-variant-numeric: var(--figures);
   }
 
   .fh-status {
     inset: calc(var(--edge-top) + 46px) 16px auto;
-    font-size: 13px;
+    font-size: var(--fs-base);
   }
 
   .fh-pick,
@@ -1738,8 +2250,8 @@ body.fh-building .studio-stage {
   .fh-pick-close,
   .fh-pick-fold,
   .fh-close {
-    width: 44px;
-    height: 44px;
+    width: var(--tap-min);
+    height: var(--tap-min);
   }
 
   .fh-pick-close {
@@ -1758,7 +2270,7 @@ body.fh-building .studio-stage {
   .fh-pick {
     width: min(264px, calc(100% - var(--edge-left) - var(--edge-right)));
     padding: 8px 12px;
-    font-size: 12px;
+    font-size: var(--fs-12);
     line-height: 1.3;
   }
 
@@ -1827,12 +2339,12 @@ body.fh-building .studio-stage {
   .fh-ending button,
   .fh-time-date input,
   .studio-panel :is(select, input[type="number"]) {
-    min-height: 44px;
-    font-size: 16px;
+    min-height: var(--tap-min);
+    font-size: var(--fs-16);
   }
 
   .fh-check {
-    min-height: 44px;
+    min-height: var(--tap-min);
   }
 
   .studio .studio-panel,
@@ -1843,8 +2355,8 @@ body.fh-building .studio-stage {
     width: auto;
     height: 72dvh;
     border-width: 1px 0 0;
-    border-radius: 16px 16px 0 0;
-    background: rgba(11, 33, 55, 0.96);
+    border-radius: var(--radius) var(--radius) 0 0;
+    background-color: var(--sheet-bg);
     transition: none;
   }
 
@@ -1925,7 +2437,7 @@ body.fh-flying .fh-hud {
   z-index: 2;
   inset: 0;
   pointer-events: none;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: var(--figures);
 }
 
 .fh-flight > * {
@@ -1934,32 +2446,38 @@ body.fh-flying .fh-hud {
 }
 
 .fh-flight button {
-  border: 1px solid var(--edge-bright);
-  border-radius: 8px;
-  background: #0c2540;
+  border: var(--border) solid var(--edge-bright);
+  border-radius: var(--radius-control);
+  background: var(--btn-fill);
   color: var(--text-strong);
   font: inherit;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   cursor: pointer;
 }
 
 .fh-flight button:hover:not(:disabled) {
-  background: #133659;
+  background: var(--btn-hover);
 }
 
 .fh-flight button:disabled {
-  opacity: 0.45;
+  opacity: var(--opacity-disabled);
   cursor: default;
 }
 
+.fh-flight button:focus-visible {
+  outline: var(--focus-ring) solid var(--link);
+  outline-offset: var(--focus-offset);
+}
+
+/* C3 Panel, flight widget variant: Hairline's fill and blur */
 .fh-time-warp,
 .fh-flight-stages,
 .fh-cockpit {
-  border: 1px solid var(--edge);
-  border-radius: 10px;
-  background: rgba(3, 8, 15, 0.78);
-  backdrop-filter: blur(6px);
-  font-size: 13px;
+  border: var(--border) solid var(--edge);
+  border-radius: var(--radius-panel);
+  background-color: var(--widget-bg);
+  backdrop-filter: blur(var(--blur-widget));
+  font-size: var(--fs-base);
   color: var(--text-dim);
 }
 
@@ -1969,11 +2487,13 @@ body.fh-flying .fh-hud {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px;
+  padding: var(--sp-6);
 }
 
+/* C6 Icon button, fold variant */
 .fh-time-warp-fold {
-  padding: 5px 7px;
+  padding: var(--sp-5) var(--sp-7);
+  font-size: var(--fs-base);
 }
 
 .fh-time-warp-fold[aria-expanded='true'] {
@@ -1985,12 +2505,16 @@ body.fh-flying .fh-hud {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
-  width: 320px;
+  width: var(--w-warp-body);
 }
 
+/* C5 Button, pause variant: in Barlow */
 .fh-time-warp-body [data-time-warp-pause] {
-  width: 34px;
-  padding: 5px 0;
+  width: var(--step-w);
+  padding: var(--sp-5) 0;
+  font-family: var(--font-num);
+  font-size: var(--fs-button-sm);
+  letter-spacing: var(--track-num);
 }
 
 .fh-time-warp-body input {
@@ -2000,10 +2524,17 @@ body.fh-flying .fh-hud {
 
 .fh-flight .fh-time-warp-day {
   padding: 3px 10px;
+  font-size: var(--fs-button-sm);
+  letter-spacing: var(--track-button);
+  text-transform: var(--case-button);
 }
 
+/* time-warp readouts: rate and date in Barlow */
 .fh-time-warp-body output {
-  min-width: 11ch;
+  min-width: var(--rate-min);
+  font-family: var(--font-num);
+  font-weight: var(--fw-num);
+  font-variant-numeric: var(--figures);
   color: var(--text-strong);
 }
 
@@ -2013,29 +2544,36 @@ body.fh-flying .fh-hud {
   border-color: transparent;
   background: none;
   text-align: left;
-  font-weight: 400;
+  font-family: var(--font-num);
+  font-variant-numeric: var(--figures);
+  font-weight: var(--fw-regular);
   color: var(--text-dim);
 }
 
 .fh-flight-stages {
   left: 16px;
   bottom: 16px;
-  width: 200px;
+  width: var(--w-stages);
   max-height: calc(100% - 96px);
   display: flex;
   flex-direction: column;
-  padding: 8px;
+  padding: var(--sp-8);
 }
 
 .fh-flight-stages:has([aria-expanded='false']) {
   width: auto !important;
 }
 
+/* C4 Panel head, compact variant: title in tracked caps */
 .fh-flight .fh-flight-stages-fold {
   border: 0;
   background: none;
-  padding: 2px 4px;
+  padding: var(--sp-2) var(--sp-4);
   text-align: left;
+  font-size: var(--fs-title);
+  font-weight: var(--fw-title);
+  letter-spacing: var(--track-title);
+  text-transform: var(--case-title);
   color: var(--text-strong);
 }
 
@@ -2054,14 +2592,17 @@ body.fh-flying .fh-hud {
   min-height: 0;
 }
 
+/* "This burn: 4.34 km/s" is built whole by JS, so the readout line takes Barlow */
 .fh-flight-stages-now {
-  margin: 2px 4px 0;
+  margin: var(--sp-2) var(--sp-4) 0;
+  font-family: var(--font-num);
+  font-variant-numeric: var(--figures);
 }
 
 .fh-flight-stages-list {
   display: flex;
   flex-direction: column-reverse;
-  gap: 6px;
+  gap: var(--sp-6);
   min-height: 0;
   margin: 0;
   padding: 0;
@@ -2069,20 +2610,21 @@ body.fh-flying .fh-hud {
   list-style: none;
 }
 
+/* C11 List card: inner radius inside the panel radius; the stage delta in Barlow */
 .fh-stage-card {
   display: grid;
   grid-template-columns: auto 1fr;
   align-items: center;
-  gap: 2px 8px;
-  padding: 6px 8px;
-  border: 1px solid var(--edge);
-  border-radius: 8px;
-  background: #0a1d33;
+  gap: var(--sp-2) var(--sp-8);
+  padding: var(--sp-6) var(--sp-8);
+  border: var(--border) solid var(--edge);
+  border-radius: var(--radius-inner);
+  background: var(--card-fill);
 }
 
 .fh-stage-card:first-child {
   border-color: var(--link);
-  background: #123a63;
+  background: var(--card-next);
 }
 
 .fh-stage-card-name {
@@ -2092,7 +2634,7 @@ body.fh-flying .fh-hud {
 .fh-stage-card-parts {
   display: flex;
   justify-content: flex-end;
-  gap: 4px;
+  gap: var(--sp-4);
 }
 
 .fh-stage-card-part {
@@ -2108,21 +2650,33 @@ body.fh-flying .fh-hud {
 
 .fh-stage-card-burn {
   grid-column: 1 / -1;
-  font-size: 12px;
+  font-family: var(--font-num);
+  font-size: var(--fs-12);
+  font-variant-numeric: var(--figures);
 }
 
-.fh-flight-stages-fire {
+/* C5 Button, fire variant: solid white with dark text */
+.fh-flight .fh-flight-stages-fire {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 7px 8px;
-  background: linear-gradient(103deg, var(--accent) 0%, var(--accent-deep) 100%) !important;
+  gap: var(--sp-6);
+  padding: var(--sp-7) var(--sp-8);
+  border-color: var(--primary-border);
+  background: var(--primary-fill);
+  color: var(--primary-text);
+  font-size: var(--fs-button-sm);
+  letter-spacing: var(--track-button);
+  text-transform: var(--case-button);
+}
+
+.fh-flight .fh-flight-stages-fire:hover:not(:disabled) {
+  background: var(--primary-hover);
 }
 
 .fh-flight-stages-fire .fh-icon {
-  width: 18px;
-  height: 18px;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
   margin: 0;
 }
 
@@ -2132,26 +2686,30 @@ body.fh-flying .fh-hud {
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 10px 16px;
+  padding: var(--sp-10) var(--sp-16);
 }
 
+/* C10 Stacked readout: values in Barlow with tabular figures */
 .fh-readouts dl {
   display: grid;
-  gap: 6px;
+  gap: var(--sp-6);
   margin: 0;
 }
 
 .fh-readouts dt {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-size: var(--fs-11);
+  text-transform: var(--case-label);
+  letter-spacing: var(--track-readout);
 }
 
 .fh-readouts dd {
   margin: 0;
-  min-width: 9ch;
-  font-size: 16px;
-  font-weight: 700;
+  min-width: var(--readout-min);
+  font-family: var(--font-num);
+  font-size: var(--fs-16);
+  font-weight: var(--fw-num);
+  font-variant-numeric: var(--figures);
+  letter-spacing: var(--track-num);
   color: var(--text-strong);
 }
 
@@ -2163,7 +2721,7 @@ body.fh-flying .fh-hud {
 .fh-flight-notice {
   max-width: 18ch;
   margin: 8px 0 0;
-  color: #ffb36b;
+  color: var(--warn);
 }
 
 .fh-navball {
@@ -2178,11 +2736,14 @@ body.fh-flying .fh-hud {
   width: 150px;
   height: 150px;
   border-radius: 50%;
-  box-shadow: 0 0 0 3px #0c2540, 0 0 0 4px var(--edge-bright);
+  box-shadow: 0 0 0 3px var(--surface), 0 0 0 4px var(--edge-bright);
 }
 
+/* navball and throttle readouts are built whole by JS, so each element takes Barlow */
 .fh-navball figcaption {
-  font-size: 12px;
+  font-family: var(--font-num);
+  font-size: var(--fs-12);
+  font-variant-numeric: var(--figures);
   color: var(--text-strong);
 }
 
@@ -2196,21 +2757,26 @@ body.fh-flying .fh-hud {
   display: none;
 }
 
+/* C5 Button, Build variant: solid white with dark text and a real hover */
 .fh-flight .fh-build {
   top: calc(var(--dock-height) + 8px);
   right: 10px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 18px 10px 14px;
-  border-color: #ffe39a;
-  background: #f2c14e;
-  font-size: 16px;
-  color: #1d1400;
+  gap: var(--sp-8);
+  padding: var(--sp-10) var(--sp-18) var(--sp-10) var(--sp-14);
+  border-color: var(--build-border);
+  background: var(--build);
+  font-size: var(--fs-button);
+  letter-spacing: var(--track-button);
+  text-transform: var(--case-button);
+  color: var(--build-text);
 }
 
-.fh-flight .fh-build:hover {
-  background: #ffd873;
+.fh-flight .fh-build:hover:not(:disabled) {
+  border-color: var(--build-border);
+  background: var(--build-hover);
+  color: var(--build-text);
 }
 
 @media (pointer: coarse) {
@@ -2219,7 +2785,7 @@ body.fh-flying .fh-hud {
     right: auto;
     bottom: 7px;
     left: 50%;
-    min-height: 44px;
+    min-height: var(--tap-min);
     transform: translateX(-50%);
   }
 }
@@ -2231,15 +2797,15 @@ body.fh-flying .fh-hud {
 }
 
 .fh-throttle-slider:focus-visible {
-  outline: 2px solid var(--edge-bright);
-  outline-offset: 2px;
-  border-radius: 8px;
+  outline: var(--focus-ring) solid var(--link);
+  outline-offset: var(--focus-offset);
+  border-radius: var(--radius-small);
 }
 
 .fh-throttle-key {
   padding: 0 4px;
-  border: 1px solid var(--edge);
-  border-radius: 4px;
+  border: var(--border) solid var(--edge);
+  border-radius: var(--radius-kbd);
   font-size: 10px;
   line-height: 1.4;
   color: var(--text-dim);
@@ -2256,9 +2822,9 @@ body.fh-flying .fh-hud {
   width: 14px;
   height: 110px;
   overflow: hidden;
-  border: 1px solid var(--edge-bright);
+  border: var(--border) solid var(--edge-bright);
   border-radius: 7px;
-  background: #071627;
+  background: var(--bg);
 }
 
 .fh-throttle-fill {
@@ -2270,27 +2836,33 @@ body.fh-flying .fh-hud {
 }
 
 .fh-throttle strong {
+  font-family: var(--font-num);
+  font-weight: var(--fw-num);
+  font-variant-numeric: var(--figures);
   color: var(--text-strong);
 }
 
+/* C12 Chip: label case and tracking */
 .fh-flight .fh-engines-lamp {
-  padding: 2px 6px;
+  padding: var(--sp-2) var(--sp-6);
   border-color: var(--edge);
-  border-radius: 6px;
-  font-size: 11px;
-  font-weight: 400;
+  border-radius: var(--radius-small);
+  font-size: var(--fs-11);
+  font-weight: var(--fw-regular);
+  letter-spacing: var(--track-chip);
+  text-transform: var(--case-chip);
   color: var(--text-dim);
 }
 
 .fh-flight .fh-engines-lamp.fh-engines-armed {
-  border-color: #ffb36b;
-  color: #ffb36b;
+  border-color: var(--warn);
+  color: var(--warn);
 }
 
 .fh-flight .fh-engines-lamp.fh-engines-lit {
-  border-color: #ffb36b;
-  background: #ffb36b;
-  color: #1a0d00;
+  border-color: var(--warn);
+  background: var(--warn);
+  color: var(--warn-text);
 }
 
 @media (pointer: fine), (pointer: none) {
@@ -2300,19 +2872,19 @@ body.fh-flying .fh-hud {
     left: auto;
     max-width: calc(100% - 400px);
     min-height: 0;
-    padding: 8px 10px;
+    padding: var(--sp-8) var(--sp-10);
     border-top: 0;
-    border-bottom: 1px solid var(--edge);
-    border-left: 1px solid var(--edge);
-    border-bottom-left-radius: 10px;
+    border-bottom: var(--border) solid var(--edge);
+    border-left: var(--border) solid var(--edge);
+    border-bottom-left-radius: var(--radius-panel);
   }
 
   body.fh-flying .fh-dock-select {
-    flex: 0 1 220px;
+    flex: 0 1 var(--dock-select-basis-float);
   }
 
   body.fh-flying .fh-dock button {
-    padding: 6px 10px;
+    padding: var(--sp-6) var(--sp-10);
   }
 
   body.fh-flying :is(.fh-recent, .fh-toggle-panel) {
@@ -2380,7 +2952,7 @@ body.fh-flying .fh-hud {
   .fh-time-warp-body output {
     grid-area: 2 / 2;
     min-width: 0;
-    font-size: 11px;
+    font-size: var(--fs-11);
     color: var(--text-dim);
   }
 
@@ -2495,7 +3067,7 @@ body.fh-flying .fh-hud {
   }
 
   body.fh-rocket .fh-dock.fh-tray-open {
-    background: rgba(3, 8, 15, 0.94);
+    background: var(--tray-bg);
     backdrop-filter: none;
   }
 
@@ -2598,7 +3170,7 @@ body.fh-flying .fh-hud {
     padding: 0;
     padding-left: env(safe-area-inset-left);
     border-left: 0;
-    border-radius: 0 10px 10px 0;
+    border-radius: 0 var(--radius-panel) var(--radius-panel) 0;
     transform: translateY(-50%);
   }
 
@@ -2649,7 +3221,7 @@ body.fh-flying .fh-hud {
     left: 50%;
     transform: translateX(-50%);
     white-space: nowrap;
-    text-shadow: 0 1px 3px #000;
+    text-shadow: var(--text-shadow-scene);
   }
 
   body.fh-rocket .fh-touch {
@@ -2676,7 +3248,7 @@ body.fh-flying .fh-hud {
 
   body.fh-rocket .fh-stick-knob {
     inset: calc(var(--navball-size) * 0.32);
-    background: rgba(61, 143, 221, 0.35);
+    background: var(--knob-bg-rocket);
   }
 
   .fh-flight .fh-throttle {
@@ -2702,7 +3274,7 @@ body.fh-flying .fh-hud {
     bottom: calc(var(--edge-bottom) + var(--throttle-height) / 2 - 9px);
     width: 48px;
     text-align: center;
-    text-shadow: 0 1px 3px #000;
+    text-shadow: var(--text-shadow-scene);
     pointer-events: none;
   }
 
@@ -2713,6 +3285,7 @@ body.fh-flying .fh-hud {
     padding: 0;
     border-radius: 50%;
     font-size: 11px;
+    letter-spacing: var(--track-round);
   }
 
   .fh-flight .fh-throttle .fh-engines-lamp {
@@ -2826,14 +3399,64 @@ body.fh-rocket .studio-handle::after {
 }
 
 .fh-flight .fh-sas {
-  padding: 2px 6px;
-  border-radius: 6px;
-  font-size: 11px;
-  font-weight: 400;
+  padding: var(--sp-2) var(--sp-6);
+  border-radius: var(--radius-small);
+  font-size: var(--fs-11);
+  font-weight: var(--fw-regular);
+  letter-spacing: var(--track-chip);
+  text-transform: var(--case-chip);
   color: var(--text-dim);
 }
 
 .fh-flight .fh-sas[aria-pressed='true'] {
-  border-color: #6be38a;
-  color: #6be38a;
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+/* Contrast scrim: a plate behind each panel's text area. It is solid from --scrim-inset in
+   from the border and fades to nothing at the border, so the rim and corners show the scene
+   at Hairline's fill. It is drawn as background layers (centre, four edges, four corners) over
+   the panel's own background-color rather than as a pseudo-element, so it stays put while a
+   panel's content scrolls. */
+:is(.fh-pick, .fh-time, .fh-burn, .fh-recent, .fh-toggle-panel) { --scrim-inset: var(--scrim-inset-card); }
+.fh-ending { --scrim-inset: var(--scrim-inset-dialog); }
+.fh-tip { --scrim-inset: var(--scrim-inset-tip); }
+.fh-editor-groups { --scrim-inset: var(--scrim-inset-groups); }
+.studio .studio-panel { --scrim-inset: var(--scrim-inset-side); }
+.fh-time-warp { --scrim-inset: var(--scrim-inset-widget-6); }
+.fh-flight-stages { --scrim-inset: var(--scrim-inset-widget-8); }
+.fh-cockpit { --scrim-inset: var(--scrim-inset-widget-10); }
+.fh-menu button { --scrim-inset: var(--scrim-inset-tile); }
+
+@media (pointer: coarse) {
+  .fh-pick {
+    --scrim-inset: var(--scrim-inset-widget-8);
+  }
+}
+
+:is(.fh-pick, .fh-time, .fh-burn, .fh-recent, .fh-toggle-panel, .fh-ending, .fh-tip, .fh-editor-groups, .fh-time-warp, .fh-flight-stages, .fh-cockpit, .fh-menu button),
+.studio .studio-panel {
+  --scrim-core: calc(100% - 2 * var(--scrim-inset));
+  background-image:
+    linear-gradient(var(--scrim), var(--scrim)),
+    linear-gradient(to right, transparent, var(--scrim)),
+    linear-gradient(to left, transparent, var(--scrim)),
+    linear-gradient(to bottom, transparent, var(--scrim)),
+    linear-gradient(to top, transparent, var(--scrim)),
+    radial-gradient(circle var(--scrim-inset) at 100% 100%, var(--scrim), transparent),
+    radial-gradient(circle var(--scrim-inset) at 0 100%, var(--scrim), transparent),
+    radial-gradient(circle var(--scrim-inset) at 100% 0, var(--scrim), transparent),
+    radial-gradient(circle var(--scrim-inset) at 0 0, var(--scrim), transparent);
+  background-position: center, left center, right center, center top, center bottom, left top, right top, left bottom, right bottom;
+  background-size:
+    var(--scrim-core) var(--scrim-core),
+    var(--scrim-inset) var(--scrim-core),
+    var(--scrim-inset) var(--scrim-core),
+    var(--scrim-core) var(--scrim-inset),
+    var(--scrim-core) var(--scrim-inset),
+    var(--scrim-inset) var(--scrim-inset),
+    var(--scrim-inset) var(--scrim-inset),
+    var(--scrim-inset) var(--scrim-inset),
+    var(--scrim-inset) var(--scrim-inset);
+  background-repeat: no-repeat;
 }
