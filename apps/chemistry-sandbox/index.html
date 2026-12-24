@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Charge-Sharing Chemistry Sandbox &mdash; kmann314</title>
+<meta name="description" content="Atoms bond by sharing electrons, rare photons knock electrons loose, and positive atoms recapture the free ones.">
+<link rel="icon" href="../../assets/img/mark.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="../../assets/css/site.css">
+<link rel="stylesheet" href="../../assets/css/app.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="app-page">
+
+<header class="site-header">
+  <div class="shell">
+    <a class="mark" href="../../" aria-label="Home">
+      <img src="../../assets/img/mark.svg" alt="">
+    </a>
+    <div class="banner">
+      <h1 class="banner-title">kmann314's projects</h1>
+    </div>
+  </div>
+  <div class="header-rule"></div>
+</header>
+
+<main>
+  <div class="shell sandbox">
+    <div class="app-bar">
+      <a class="back-link" href="../../">&larr; All projects</a>
+      <h2 class="app-title">Charge-Sharing Chemistry Sandbox</h2>
+      <span class="wip-tag" title="This app is unfinished. Expect bugs and missing parts.">Work in progress</span>
+    </div>
+    <p class="sub">Atoms bond by sharing electrons to pull P&minus;E toward 0. Rare photons knock electrons loose; free electrons are recaptured by positive atoms.</p>
+    <canvas id="world" width="1120" height="720"></canvas>
+    <div class="view">
+      <button id="zin" class="alt">+</button><button id="zout" class="alt">&minus;</button><button id="zreset" class="alt">Reset view</button>
+      <span id="zlabel" class="note"></span>
+    </div>
+    <div id="info" class="note">Drag to pan, pinch or scroll to zoom, tap an atom to inspect it.</div>
+    <div class="legend">
+      <span><i style="background:hsl(8,80%,55%)"></i>positive (needs electrons)</span>
+      <span><i style="background:hsl(215,80%,60%)"></i>negative (donor)</span>
+      <span><i style="background:#7ccf8a"></i>neutral ("oil")</span>
+      <span><i style="background:#6ff0ff;width:6px;height:6px"></i>free electron</span>
+      <span><i style="background:#ffd36b;width:6px;height:6px"></i>photon</span>
+      <span>line thickness = shared electrons</span>
+      <span><i style="background:#ffcd82;width:14px;height:3px;border-radius:0"></i>relay bond</span>
+    </div>
+
+    <div class="btns">
+      <button id="pause">Pause</button>
+      <button id="step" class="alt">Step</button>
+      <button id="reset" class="alt">Reset with settings</button>
+      <button id="preset" class="alt">Membrane preset</button>
+      <button id="presetL" class="alt">Large world</button>
+      <button id="presetLM" class="alt">Dense membrane (heavy)</button>
+      <button id="presetV" class="alt">Vesicle test (heavy)</button>
+    </div>
+    <div class="ctl">
+      <div><label>Temperature <output id="oT"></output></label><input id="sT" type="range" min="0.05" max="0.6" step="0.01" value="0.18"></div>
+      <div><label>Photon rate at noon <output id="oP"></output></label><input id="sP" type="range" min="0" max="0.2" step="0.002" value="0.02"></div>
+      <div><label>Day length (ticks) <output id="oD"></output></label><input id="sD" type="range" min="500" max="20000" step="500" value="4000"></div>
+      <div><label>Speed (ticks per frame) <output id="oS"></output></label><input id="sS" type="range" min="-2" max="1.7" step="0.05" value="0.6"></div>
+      <div><label>Max electrons shared per bond <output id="oM"></output></label><input id="sM" type="range" min="1" max="3" step="1" value="3"></div>
+      <div><label>Hydrophobic attraction <output id="oH"></output></label><input id="sH" type="range" min="0" max="0.3" step="0.005" value="0.03"></div>
+      <div><label>Electrostatic strength <output id="oC"></output></label><input id="sC" type="range" min="0" max="8" step="0.25" value="2"></div>
+      <div><label>Screening length <output id="oL"></output></label><input id="sL" type="range" min="4" max="30" step="1" value="12"></div>
+      <div><label>Oil/water immiscibility <output id="oI"></output></label><input id="sI" type="range" min="0.5" max="5" step="0.25" value="1"></div>
+      <div><label>Seed a bilayer ring (on reset) <input id="cV" type="checkbox"></label></div>
+      <div><label>Chain stiffness <output id="oK"></output></label><input id="sK" type="range" min="0" max="0.3" step="0.01" value="0"></div>
+      <div><label>Reaction barrier <output id="oB"></output></label><input id="sB" type="range" min="0" max="1.5" step="0.05" value="1"></div>
+      <div><label>Catalytic gain <output id="oG"></output></label><input id="sG" type="range" min="0" max="6" step="0.25" value="4"></div>
+      <div><label>Catalytic network density <output id="oN"></output></label><input id="sN" type="range" min="0" max="0.5" step="0.01" value="0.15"></div>
+      <div><label>Color bonds by type <input id="cB" type="checkbox"></label></div>
+      <div><label>Relay mode: saturated atoms re-share electrons <input id="cR" type="checkbox" checked></label></div>
+      <div><label>World size (on reset)</label><select id="sz"><option value="0.5">Small dense (0.5x)</option><option value="1" selected>Normal (1x)</option><option value="2">Large (2x)</option><option value="3">Huge (3x)</option></select></div>
+      <div><label>Solvent atoms (on reset)</label><input id="nS" type="number" min="0" max="3000" value="0"></div>
+      <div><label>Lipids (on reset)</label><input id="nL" type="number" min="0" max="600" value="0"></div>
+      <div><label>Lipid tail length (on reset)</label><input id="nT" type="number" min="2" max="8" value="4"></div>
+      <div><label>Atoms (on reset)</label><input id="nN" type="number" min="20" max="3000" value="400"></div>
+      <div><label>Seed (on reset)</label><input id="nSeed" type="number" value="1"></div>
+    </div>
+
+    <div class="stats" id="stats"></div>
+    <canvas id="chart" width="1120" height="300"></canvas>
+    <p class="note">Chart: cumulative number of distinct molecule compositions seen (novelty). If it flattens, the chemistry has stopped producing new things.
+    Rules: an electron-poor atom bonds greedily (closest pair first) to a donor, which can share at most its excess electrons. In relay mode, an atom that has received electrons and is fully satisfied can pass them on to another electron-poor atom (amber bonds); if an upstream bond breaks, downstream relay bonds break too. bonds break randomly with probability falling exponentially in bond strength / temperature; mass (= protons) only slows diffusion. Bond formation has an activation barrier; nearby bonds whose type is catalytic for the forming bond's type (a fixed random network, set by the seed) lower it. Charged atoms feel screened Coulomb forces (like repels, opposite attracts). Neutral atoms weakly attract each other (hydrophobic-style), charged ones attract less, mixed pairs not at all. With solvent present this switches to DPD-style soft repulsion (oil/solvent repel most), and chain stiffness straightens lipid tails. Molecules are flexible (no bond angles).</p>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="shell">
+    <nav class="footer-links">
+      <a href="../../about.html">About me</a>
+      <button type="button" class="save-offline" data-save-offline hidden></button>
+    </nav>
+    <p class="footer-copy">&copy; 2026 kmann314. All rights reserved.</p>
+  </div>
+</footer>
+
+<script src="sim.js"></script>
+<script src="app.js"></script>
+<script type="module" src="../../assets/js/offline.js"></script>
+</body>
+</html>
