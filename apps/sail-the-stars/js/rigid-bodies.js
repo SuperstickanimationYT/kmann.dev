@@ -2,7 +2,7 @@ import { add, cross, dot, normalize, scale, subtract } from './vectors.js';
 
 const BOUNCE = 0.2;
 const SLOWEST_BOUNCE_MS = 0.3;
-const FRICTION = 0.4;
+export const FRICTION = 0.4;
 const SOLVER_ROUNDS = 6;
 const ALLOWED_OVERLAP_M = 0.01;
 const PUSHED_APART_PER_STEP = 0.3;
@@ -16,10 +16,11 @@ const PATCH_ROUNDS = 4;
 const TINY = 1e-9;
 
 const lengthOf = (vector) => Math.hypot(...vector);
-const inBasis = ({ up, right, forward }, [x, y, z]) => add(add(scale(up, x), scale(right, y)), scale(forward, z));
+export const inBasis = ({ up, right, forward }, [x, y, z]) => add(add(scale(up, x), scale(right, y)), scale(forward, z));
+export const spinFrom = ([across, , around], axis, torque) => add(scale(torque, 1 / across), scale(axis, dot(axis, torque) * (1 / around - 1 / across)));
 const clamp = (value, limit) => Math.max(-limit, Math.min(limit, value));
 
-function farthestAlong({ axis, halfLengthM, radiusM }, direction) {
+export function farthestAlong({ axis, halfLengthM, radiusM }, direction) {
   const along = dot(axis, direction);
   const outward = subtract(direction, scale(axis, along));
   const across = lengthOf(outward);
@@ -111,10 +112,9 @@ export const centreOffsetKm = ({ centreM }, basis) => scale(inBasis(basis, centr
 function movingBody({ solid, basis, startM, endM, velocityMS, spin, kg, momentsKgM2, fixed }) {
   const travelM = subtract(endM, startM);
   const cylinders = solid.cylinders.map((cylinder) => ({ ...cylinder, axis: basis.forward, turnedM: inBasis(basis, cylinder.offsetM) }));
-  const [across, , around] = momentsKgM2;
   const perKg = fixed ? 0 : 1 / kg;
-  const spinFrom = (torque) => (fixed ? [0, 0, 0] : add(scale(torque, 1 / across), scale(basis.forward, dot(basis.forward, torque) * (1 / around - 1 / across))));
-  return { startM, travelM, cylinders, reachM: solid.reachM, perKg, spinFrom, atM: startM, shiftM: [0, 0, 0], kickMS: [0, 0, 0], velocityMS, spin, spinKick: [0, 0, 0] };
+  const spinFromTorque = (torque) => (fixed ? [0, 0, 0] : spinFrom(momentsKgM2, basis.forward, torque));
+  return { startM, travelM, cylinders, reachM: solid.reachM, perKg, spinFrom: spinFromTorque, atM: startM, shiftM: [0, 0, 0], kickMS: [0, 0, 0], velocityMS, spin, spinKick: [0, 0, 0] };
 }
 
 const speedAt = (body, leverM) => add(add(body.velocityMS, body.kickMS), cross(add(body.spin, body.spinKick), leverM));
