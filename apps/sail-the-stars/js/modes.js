@@ -1,6 +1,7 @@
 import { SHIP } from './ship.js';
 
-const EXPLORE_TOP_SPEED = 1e6;
+const EXPLORE_TOP_SPEED = 1e8;
+const SPACE_AGENCY_TOP_SPEED = 1e6;
 const THRUSTER_SLOWEST_SPEED = 0.001;
 const EXPLORE_SLOWEST_SPEED = 1e-16;
 
@@ -70,7 +71,7 @@ export const MODES = {
     rocket: false,
     interstellar: true,
     shipToolsOptional: true,
-    greeting: () => 'Explore: no goal, no fuel limit. Thrusters go from 1 m/s to a million ly/s. Tap or click anything in view, or type a name under Select, then press Warp to fly there.',
+    greeting: () => 'Explore: no goal, no fuel limit. Thrusters go from 1 m/s to 100 million ly/s. Tap or click anything in view, or type a name under Select, then press Warp to fly there.',
   },
   spaceAgency: {
     scored: false,
@@ -82,7 +83,7 @@ export const MODES = {
     sunIcon: 'sun',
     sunHint: 'Turn to look at the Sun',
     restartButton: 'Back to the launch pad',
-    topSpeed: EXPLORE_TOP_SPEED,
+    topSpeed: SPACE_AGENCY_TOP_SPEED,
     slowestSpeed: EXPLORE_SLOWEST_SPEED,
     solarSystem: true,
     cockpit: false,
