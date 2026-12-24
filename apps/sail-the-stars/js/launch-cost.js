@@ -11,6 +11,8 @@ export const MADE_UP_PRICES_M = {
   heatShield: 1,
   parachute: 0.5,
   legs: 0.4,
+  nosecone: 0.3,
+  fins: 0.1,
   telescope: 4,
   solarPanel: 1,
   battery: 0.3,
@@ -22,6 +24,8 @@ export const MADE_UP_PRICES_M = {
 export const MADE_UP_UNLOCK_PRICES_M = {
   sideSeparator: 5,
   legs: 5,
+  nosecone: 5,
+  fins: 5,
   battery: 5,
   telescope: 10,
   solarPanel: 10,

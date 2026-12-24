@@ -9,6 +9,7 @@ const PART_GROUPS = [
   { name: 'Fuel tanks', types: ['tank'] },
   { name: 'Engines', types: ['engine', 'vacuumEngine', 'heavyEngine'] },
   { name: 'Separators', types: ['separator', 'sideSeparator'] },
+  { name: 'Aerodynamics', types: ['nosecone', 'fins'] },
   { name: 'Power', types: ['solarPanel', 'battery', 'rtg'] },
   { name: 'Communications', types: ['antenna'] },
   { name: 'Science', types: ['telescope'] },
@@ -156,6 +157,8 @@ function engineNote(type) {
   };
   return `sea level ${strengthIn(1)}; vacuum ${strengthIn(0)}`;
 }
+
+const AIR_NOTES = { nosecone: 'cuts drag on top of a booster or rocket', fins: 'keeps the rocket pointing forward in air' };
 
 function powerNote({ widthM, heightM, wattsPerM2AtEarth, wattHours, wattsAtFueling, drawW, rcsKg, wheel }) {
   if (rcsKg) return `${formatTonnes(rcsKg)} RCS propellant`;
@@ -737,7 +740,7 @@ export function createRocketEditor(panel, { costOf, lockOn, unlock }) {
     const { kg, fuelKg = 0 } = PARTS[type];
     const label = document.createElement('span');
     const price = pricesShown() ? formatMoney(MADE_UP_PRICES_M[type]) : '';
-    label.append(PART_NAMES[type], Object.assign(document.createElement('small'), { textContent: [price, fuelKg ? `${formatTonnes(kg)} + ${formatTonnes(fuelKg)} fuel` : formatTonnes(kg), isEngine(type) ? engineNote(type) : powerNote(PARTS[type])].filter(Boolean).join(', ') }));
+    label.append(PART_NAMES[type], Object.assign(document.createElement('small'), { textContent: [price, fuelKg ? `${formatTonnes(kg)} + ${formatTonnes(fuelKg)} fuel` : formatTonnes(kg), isEngine(type) ? engineNote(type) : (AIR_NOTES[type] ?? powerNote(PARTS[type]))].filter(Boolean).join(', ') }));
     button.append(paletteIcon(type), label);
     button.addEventListener('pointerdown', (event) => startDrag(event, { type, ring: ringWanted(), from: null, grabY: PARTS[type].heightM / 2 }));
     button.addEventListener('keydown', (event) => (event.key === 'Enter' || event.key === ' ') && (event.preventDefault(), stackOnTop(type)));

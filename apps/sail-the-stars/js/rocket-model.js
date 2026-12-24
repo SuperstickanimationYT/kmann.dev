@@ -1,5 +1,5 @@
 import { FINISH } from './model-builder.js';
-import { anglesOf, PARTS, placesOf, specOf } from './rocket-stages.js';
+import { anglesOf, FIN_SWEEP_SHARE, noseconeRadiusShare, PARTS, placesOf, specOf } from './rocket-stages.js';
 import { addModel } from './spacecraft-models.js';
 
 export const FEET_BELOW_ORIGIN_M = 2;
@@ -54,6 +54,10 @@ const SHAPES = {
     b.tube(at(0), at(heightM), radius, white);
     b.tube(at(0), at(BAND_M), radius + BAND_LIFT_M, grey);
     b.tube(at(heightM - BAND_M), at(heightM), radius + BAND_LIFT_M, grey);
+  },
+  nosecone(b, at, { widthM, heightM }) {
+    b.ogive(at(0), [0, 0, 1], widthM / 2, heightM, noseconeRadiusShare, white);
+    b.tube(at(0), at(BAND_M), widthM / 2 + BAND_LIFT_M, grey);
   },
   separator(b, at, { widthM, heightM }) {
     b.tube(at(0), at(heightM), widthM / 2, black);
@@ -118,14 +122,24 @@ function legsAt(b, part, bottomZ) {
   }
 }
 
+function finsAt(b, part, bottomZ) {
+  const { widthM, heightM, plate } = PARTS.fins;
+  for (const { place: [x, y], facing } of placesOf(part)) {
+    const corner = (outwardM, lift) => [x + outwardM * Math.cos(facing), y + outwardM * Math.sin(facing), bottomZ + lift];
+    b.slab([corner(-widthM / 2, 0), corner(widthM / 2, 0), corner(widthM / 2, heightM * (1 - FIN_SWEEP_SHARE)), corner(-widthM / 2, heightM)], plate.thicknessM, grey);
+  }
+}
+
+const BUILT_FACING_OUTWARD = { legs: legsAt, solarPanel: solarPanelsAt, fins: finsAt };
+
 const zOf = (y, bottomM) => y - bottomM - FEET_BELOW_ORIGIN_M;
 
 export function modelOfParts(parts, bottomM) {
   const name = `rocket ${bottomM} ${JSON.stringify(parts.map(({ type, x, y, copies, around, lengthM, angle, facing }) => [type, x, y, copies, around, lengthM, angle, facing]))}`;
   addModel(name, (b) => {
     for (const part of parts) {
-      if (part.type === 'legs') legsAt(b, part, zOf(part.y, bottomM));
-      else if (part.type === 'solarPanel') solarPanelsAt(b, part, zOf(part.y, bottomM));
+      const facingOutward = BUILT_FACING_OUTWARD[part.type];
+      if (facingOutward) facingOutward(b, part, zOf(part.y, bottomM));
       else for (const { place: [cx, cy] } of placesOf(part)) SHAPES[part.type](b, (lift) => [cx, cy, zOf(part.y, bottomM) + lift], specOf(part));
     }
   });

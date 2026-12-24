@@ -1,10 +1,10 @@
 import { inertiaOf } from './rocket-attitude.js';
 import { FEET_BELOW_ORIGIN_M } from './rocket-model.js';
-import { attachedEntries, copiesAroundRocket, massKg, placesOf, shapeOf, specOf, touching } from './rocket-stages.js';
+import { attachedEntries, copiesAroundRocket, isPlate, massKg, placesOf, shapeOf, specOf, touching } from './rocket-stages.js';
 import { solidOf } from './rigid-bodies.js';
 
 const SAME_M = 0.01;
-const PANEL_COLUMNS = 5;
+const PLATE_COLUMNS = 5;
 
 const loose = (entries) => {
   const numbered = entries.map((entry, id) => ({ ...entry, id }));
@@ -46,9 +46,9 @@ export function connectedPieces(entries) {
 
 function columnsOf(part) {
   const { widthM } = specOf(part);
-  if (part.type !== 'solarPanel') return [{ outwardM: 0, radiusM: widthM / 2 }];
-  const radiusM = widthM / PANEL_COLUMNS / 2;
-  return Array.from({ length: PANEL_COLUMNS }, (_, k) => ({ outwardM: (2 * k + 1) * radiusM - widthM / 2, radiusM }));
+  if (!isPlate(part.type)) return [{ outwardM: 0, radiusM: widthM / 2 }];
+  const radiusM = widthM / PLATE_COLUMNS / 2;
+  return Array.from({ length: PLATE_COLUMNS }, (_, k) => ({ outwardM: (2 * k + 1) * radiusM - widthM / 2, radiusM }));
 }
 
 function cylindersOf(parts, bottomM) {

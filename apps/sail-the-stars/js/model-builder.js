@@ -27,6 +27,8 @@ const SMOOTH_SIDES = 24;
 const DISH_SIDES = 48;
 const FACETED_BELOW_SIDES = 12;
 const DISH_RINGS = 6;
+const OGIVE_RINGS = 12;
+const OGIVE_SLOPE_STEP = 0.001;
 const CELL_METRES = 0.4;
 const PANEL_HALF_THICKNESS = 0.015;
 
@@ -123,6 +125,31 @@ export function createModelBuilder() {
     for (let step = 0; step < DISH_RINGS; step++) for (const side of [0, 1]) stitch(rings[step][side], rings[step + 1][side]);
   }
 
+  function slab(corners, thickness, finish) {
+    const normal = normalize(cross(subtract(corners[1], corners[0]), subtract(corners[2], corners[0])));
+    const lifted = (side) => corners.map((corner) => add(corner, scale(normal, (side * thickness) / 2)));
+    const [front, back] = [lifted(1), lifted(-1)];
+    quad(front, normal, finish);
+    quad(back, scale(normal, -1), finish);
+    corners.forEach((corner, k) => {
+      const next = (k + 1) % corners.length;
+      quad([front[k], front[next], back[next], back[k]], normalize(cross(subtract(corners[next], corner), normal)), finish);
+    });
+  }
+
+  function ogive(centre, direction, radius, height, radiusShareAt, finish) {
+    const axes = axesAlong(direction);
+    const rings = Array.from({ length: OGIVE_RINGS + 1 }, (_, k) => {
+      const up = k / OGIVE_RINGS;
+      const [narrow, wide] = [radiusShareAt(Math.min(1, up + OGIVE_SLOPE_STEP)), radiusShareAt(Math.max(0, up - OGIVE_SLOPE_STEP))];
+      const slope = ((wide - narrow) * radius) / (2 * OGIVE_SLOPE_STEP * height);
+      const at = add(centre, scale(axes.forward, up * height));
+      return ring(at, axes, radius * radiusShareAt(up), SMOOTH_SIDES, (point, out) => vertex(point, normalize(add(out, scale(axes.forward, slope))), finish));
+    });
+    for (let k = 0; k < OGIVE_RINGS; k++) stitch(rings[k], rings[k + 1]);
+    disc(centre, scale(axes.forward, -1), radius, finish);
+  }
+
   function panel(centre, [width, height], { across = [1, 0, 0], normal = [0, 0, 1], cells = FINISH.cells, back = FINISH.grey } = {}) {
     const n = normalize(normal);
     const x = normalize(subtract(across, scale(n, dot(across, n))));
@@ -154,5 +181,5 @@ export function createModelBuilder() {
     hinge = [0, 0, 0];
   }
 
-  return { box, disc, tube, ball, dish, panel, truss, turning, quad, finished: () => ({ vertices: new Float32Array(floats), indices: new Uint32Array(indices) }) };
+  return { box, disc, tube, ball, dish, slab, ogive, panel, truss, turning, quad, finished: () => ({ vertices: new Float32Array(floats), indices: new Uint32Array(indices) }) };
 }
