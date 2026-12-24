@@ -3803,13 +3803,19 @@ vec4 cloudVolumeFrom(vec3 ray, vec3 sun, float nearestSolidKm, out float depthKm
   return vec4(light, 1.0 - clear);
 }
 
+float depthOfMostSeen(float depthKm, inout float mostSeen, float layerKm, float layerSeen, float nearestSolidKm) {
+  if (layerKm <= 0.0 || layerKm > nearestSolidKm || layerSeen < mostSeen) return depthKm;
+  mostSeen = layerSeen;
+  return layerKm;
+}
+
 vec4 daylitCloudsSeenFrom(vec3 ray, vec3 sun, float nearestSolidKm, out float depthKm) {
   float sheetShare = cloudSheetShare();
   depthKm = -1.0;
   vec4 volume = sheetShare < 1.0 ? cloudVolumeFrom(ray, sun, nearestSolidKm, depthKm) : vec4(0.0);
   volume.rgb *= uStarlight;
   if (uGroundCloudsMapped < 0.5) return volume;
-  float sheetKm;
+  float sheetKm = -1.0;
   vec4 sheet = sheetShare > 0.0 ? cloudSheetFrom(ray, sun, mix(uGroundClouds.x, uGroundClouds.y, CLOUD_SHEET_HEIGHT_SHARE), nearestSolidKm, false, sheetKm) : vec4(0.0);
   vec4 high = vec4(0.0);
   float highKm = -1.0;
@@ -3823,7 +3829,9 @@ vec4 daylitCloudsSeenFrom(vec3 ray, vec3 sun, float nearestSolidKm, out float de
   vec4 front = highInFront ? high : volume;
   vec4 back = highInFront ? volume : high;
   vec4 layered = front + back * (1.0 - front.a);
-  if (depthKm <= 0.0) depthKm = sheetShare > 0.5 ? sheetKm : highKm;
+  float mostSeen = (1.0 - sheetShare) * volume.a;
+  depthKm = depthOfMostSeen(depthKm, mostSeen, highKm, (1.0 - sheetShare) * (highInFront ? high.a : high.a * (1.0 - volume.a)), nearestSolidKm);
+  depthKm = depthOfMostSeen(depthKm, mostSeen, sheetKm, sheetShare * sheet.a, nearestSolidKm);
   return mix(layered, vec4(sheet.rgb * uStarlight, sheet.a), sheetShare);
 }
 
@@ -4909,11 +4917,22 @@ layout(location = 0) out vec4 outColour;
 layout(location = 1) out vec4 outCloudDepth;
 
 const float STANDING_STILL_KM = 1e-5;
+const int CLOUD_TILE_PIXELS = 2;
+
+int tileShuffle(ivec2 block) {
+  uint mixed = (uint(block.x) * 1597334677u) ^ (uint(block.y) * 3812015801u);
+  return int((mixed * 1597334677u) >> 30);
+}
+
+bool refreshedNow(ivec2 pixel) {
+  ivec2 tile = pixel / CLOUD_TILE_PIXELS;
+  ivec2 withinBlock = tile & 1;
+  return (withinBlock.x + 2 * withinBlock.y) == ((uRefreshedTile + tileShuffle(tile >> 1)) & 3);
+}
 
 void main() {
   ivec2 pixel = ivec2(gl_FragCoord.xy);
-  ivec2 tile = (pixel / ${REFRESHED_TILE_PIXELS}) & 1;
-  if (tile.x + 2 * tile.y == uRefreshedTile) discard;
+  if (refreshedNow(pixel)) discard;
   vec2 ndc = vUv * 2.0 - 1.0;
   vec3 ray = normalize(uLocalForward + uLocalRight * ndc.x * uTanHalf.x + uLocalUp * ndc.y * uTanHalf.y);
   float km = texelFetch(uCloudHistoryDepth, pixel, 0).r;
