@@ -12,6 +12,7 @@ const ARM_ENDS = [3.4, 5];
 const PHASE_JITTER_DEGREES = 15;
 const PITCH_JITTER = [0.8, 1.25];
 const ARM_TAPER_SCALE_LENGTHS = 0.6;
+const MEASURED_ARM_TAPER_SCALE_LENGTHS = 0.25;
 const WIDTH_BASE_SCALE_LENGTHS = 0.05;
 const WIDTH_PER_RADIUS = 0.05;
 const WIDTH_SPREAD = 0.3;
@@ -71,7 +72,50 @@ function streak({ radius, azimuth, pitchDegrees, length, width, strength, oldStr
   return points;
 }
 
-function traceArm(index, arms, look, scaleLength, random) {
+function clumpyWidths(look, scaleLength, random) {
+  const clumps = smoothNoise(random, CLUMP_SPACING_RADIANS);
+  const widths = smoothNoise(random, WANDER_SPACING_RADIANS);
+  return (radius, turned) => ({
+    width: (WIDTH_BASE_SCALE_LENGTHS * scaleLength + WIDTH_PER_RADIUS * radius) * Math.exp(WIDTH_SPREAD * widths(turned)),
+    clumping: Math.exp(look.clumpSpread * clumps(turned) - 0.5 * look.clumpSpread ** 2),
+  });
+}
+
+const armPoint = ({ radius, azimuth, width, clumping, fade }, look) => ({
+  radius,
+  azimuth,
+  width,
+  strength: look.armStrength * fade * clumping,
+  oldStrength: fade * Math.sqrt(clumping),
+});
+
+function traceMeasuredArm(path, look, scaleLength, random) {
+  const widthAndClumping = clumpyWidths(look, scaleLength, random);
+  const taper = MEASURED_ARM_TAPER_SCALE_LENGTHS * scaleLength;
+  const lengthOf = (from, to) => Math.hypot(to.radius - from.radius, 0.5 * (from.radius + to.radius) * (to.azimuth - from.azimuth));
+  const pathLength = path.slice(1).reduce((sum, to, i) => sum + lengthOf(path[i], to), 0);
+  const first = path[0];
+  const last = path[path.length - 1];
+  const points = [];
+  let before = 0;
+  let along = 0;
+  path.slice(1).forEach((to, i) => {
+    const from = path[i];
+    const length = lengthOf(from, to);
+    while (along <= before + length) {
+      const share = (along - before) / length;
+      const radius = from.radius * (to.radius / from.radius) ** share;
+      const azimuth = from.azimuth + share * (to.azimuth - from.azimuth);
+      const { width, clumping } = widthAndClumping(radius, first.azimuth - azimuth);
+      points.push(armPoint({ radius, azimuth, width, clumping, fade: Math.min(1, along / taper, (pathLength - along) / taper) }, look));
+      along += STEP_WIDTHS * width;
+    }
+    before += length;
+  });
+  return { points, pitchDegrees: Math.atan(Math.log(last.radius / first.radius) / (first.azimuth - last.azimuth)) * (180 / Math.PI) };
+}
+
+function traceMadeUpArm(index, arms, look, scaleLength, random) {
   const start = random.between(...ARM_STARTS) * scaleLength;
   const end = random.between(...ARM_ENDS) * scaleLength;
   const pitchDegrees = arms.pitchDegrees * random.between(...PITCH_JITTER);
@@ -80,22 +124,14 @@ function traceArm(index, arms, look, scaleLength, random) {
   const startAzimuth = (arms.phaseDegrees + (360 * index) / arms.count + random.between(-1, 1) * PHASE_JITTER_DEGREES) * (Math.PI / 180)
     - Math.log(start / scaleLength) / tanPitch;
   const wander = smoothNoise(random, WANDER_SPACING_RADIANS);
-  const clumps = smoothNoise(random, CLUMP_SPACING_RADIANS);
-  const widths = smoothNoise(random, WANDER_SPACING_RADIANS);
+  const widthAndClumping = clumpyWidths(look, scaleLength, random);
   const taper = ARM_TAPER_SCALE_LENGTHS * scaleLength;
   const points = [];
   for (let r = start; r <= end;) {
     const turned = Math.log(r / start) / tanPitch;
-    const width = (WIDTH_BASE_SCALE_LENGTHS * scaleLength + WIDTH_PER_RADIUS * r) * Math.exp(WIDTH_SPREAD * widths(turned));
+    const { width, clumping } = widthAndClumping(r, turned);
     const fade = Math.min(1, (r - start) / taper, (end - r) / taper);
-    const clumping = Math.exp(look.clumpSpread * clumps(turned) - 0.5 * look.clumpSpread ** 2);
-    points.push({
-      radius: r * (1 + look.wanderShare * wander(turned)),
-      azimuth: startAzimuth - turned,
-      width,
-      strength: look.armStrength * fade * clumping,
-      oldStrength: fade * Math.sqrt(clumping),
-    });
+    points.push(armPoint({ radius: r * (1 + look.wanderShare * wander(turned)), azimuth: startAzimuth - turned, width, clumping, fade }, look));
     r += STEP_WIDTHS * width * sinPitch;
   }
   return { points, pitchDegrees };
@@ -135,8 +171,8 @@ function offshoots(arm, look, scaleLength, random) {
   return pieces;
 }
 
-function fragments(arms, look, scaleLength, random) {
-  const [inner, outer] = FRAGMENT_RADII.map((share) => share * scaleLength);
+function fragments(arms, look, scaleLength, random, outer) {
+  const inner = FRAGMENT_RADII[0] * scaleLength;
   const count = Math.round(look.fragmentsPerArea * Math.PI * (outer * outer - inner * inner) / (scaleLength * scaleLength));
   return Array.from({ length: count }, () => streak({
     radius: Math.sqrt(random.between(inner * inner, outer * outer)),
@@ -213,16 +249,18 @@ function evenedAroundEachRadius(map, size, pixelPc, reach) {
   return map;
 }
 
-export function traceArmMap(arms, { scaleLength, reach, seed }) {
+export function traceArmMap(arms, { scaleLength, reach, seed, measuredPaths }) {
   const look = LOOKS[arms.style];
   const random = createRandom(seed);
   const size = ARM_MAP_SIZE;
   const pixelPc = (2 * reach) / size;
-  const traced = Array.from({ length: arms.count }, (_, index) => traceArm(index, arms, look, scaleLength, random));
+  const traced = measuredPaths?.map((path) => traceMeasuredArm(path, look, scaleLength, random))
+    ?? Array.from({ length: arms.count }, (_, index) => traceMadeUpArm(index, arms, look, scaleLength, random));
+  const outermostFragment = measuredPaths ? Math.max(...measuredPaths.flat().map(({ radius }) => radius)) : FRAGMENT_RADII[1] * scaleLength;
   const pieces = [
     ...traced.map(({ points }) => points),
     ...traced.flatMap((arm) => offshoots(arm, look, scaleLength, random)),
-    ...fragments(arms, look, scaleLength, random),
+    ...fragments(arms, look, scaleLength, random, outermostFragment),
   ];
   const map = new Float32Array(2 * size * size);
   pieces.forEach((points) => points.forEach((point) => splatMax(map, size, pixelPc, reach, point)));

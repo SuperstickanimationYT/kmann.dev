@@ -1,12 +1,20 @@
 import { BRIGHT_GALAXY_CATALOGUE } from './bright-galaxy-catalogue.js';
 import { createRandom } from './random.js';
 
+const M51_ARMS = {
+  turnsAgainstNormal: false,
+  eastAndNorthArcsec: [
+    [[36, 46], [16, 60], [-9, 67], [-36, 63], [-64, 49], [-86, 23], [-99, -13], [-96, -55], [-78, -101], [-37, -137], [19, -152], [78, -137], [121, -94], [145, -40], [157, 20], [164, 93], [145, 187], [79, 287]],
+    [[-29, -49], [-10, -60], [14, -64], [41, -61], [65, -45], [85, -20], [105, 16], [108, 63], [86, 110], [41, 138], [-12, 135], [-60, 118], [-104, 92], [-136, 49], [-154, -5], [-164, -71], [-159, -159], [-103, -238]],
+  ],
+};
+
 const BRIGHT_GALAXIES = [
   { leda: 'NGC0221', label: 'M32', kind: 'elliptical' },
   { leda: 'NGC0598', label: 'M33', common: 'Triangulum Galaxy', kind: 'spiral', arms: 2, armStyle: 'F' },
   { leda: 'NGC4472', label: 'M49', kind: 'elliptical' },
-  { leda: 'NGC5194', label: 'M51', common: 'Whirlpool Galaxy', kind: 'spiral', arms: 2 },
-  { leda: 'NGC5195', label: 'M51b', kind: 'lenticular' },
+  { leda: 'NGC5194', label: 'M51', common: 'Whirlpool Galaxy', kind: 'spiral', arms: 2, measuredArms: M51_ARMS },
+  { leda: 'NGC5195', label: 'M51b', kind: 'lenticular', companionOf: { leda: 'NGC5194', kpcCloser: 1.7 } },
   { leda: 'NGC4579', label: 'M58', kind: 'spiral', arms: 2 },
   { leda: 'NGC4621', label: 'M59', kind: 'elliptical' },
   { leda: 'NGC4649', label: 'M60', kind: 'elliptical' },
@@ -164,10 +172,11 @@ function structureFor(entry, row, scaleLength, random) {
   const ring = (radius, ringStrength) => ({ radius, width: RING_WIDTH_SHARE * radius, strength: ringStrength });
   const rings = [...(inner ? [ring(innerRadius, INNER_RING_STRENGTH)] : []), ...(outer ? [ring(OUTER_RING_PER_INNER_RING * innerRadius, OUTER_RING_STRENGTH)] : [])];
   const style = entry.armStyle ?? row.armClass ?? UNKNOWN_ARM_STYLE;
+  const madeUpTurn = random.next() < 0.5;
   return {
-    turnsAgainstNormal: random.next() < 0.5,
+    turnsAgainstNormal: entry.measuredArms?.turnsAgainstNormal ?? madeUpTurn,
     arms: entry.kind === 'spiral'
-      ? { count: entry.arms, pitchDegrees: armPitchDegrees(hubbleStage), contrast: ARM_CONTRAST_BY_STYLE[style], oldStarContrast: OLD_STAR_ARM_CONTRAST_BY_STYLE[style], phaseDegrees: random.between(0, FULL_TURN_DEGREES), style, seed: seedFrom(`${entry.leda} arms`) }
+      ? { count: entry.arms, pitchDegrees: armPitchDegrees(hubbleStage), contrast: ARM_CONTRAST_BY_STYLE[style], oldStarContrast: OLD_STAR_ARM_CONTRAST_BY_STYLE[style], phaseDegrees: random.between(0, FULL_TURN_DEGREES), style, seed: seedFrom(`${entry.leda} arms`), measuredArcsec: entry.measuredArms?.eastAndNorthArcsec }
       : { count: 0, pitchDegrees: 90, contrast: 0, phaseDegrees: 0 },
     rings,
     smoothShareOfMainRing: SMOOTH_SHARE_OF_MAIN_RING,
@@ -186,10 +195,14 @@ function barFor(row, scaleLength, random) {
   };
 }
 
+const catalogueRow = (leda) => BRIGHT_GALAXY_CATALOGUE.find((row) => row.leda === leda);
+
+const distanceKpc = ({ leda, companionOf }) => (companionOf ? distanceKpc(companionOf) - companionOf.kpcCloser : catalogueRow(leda).mpc * MPC_TO_KPC);
+
 function galaxyFrom(entry) {
-  const row = BRIGHT_GALAXY_CATALOGUE.find(({ leda }) => leda === entry.leda);
+  const row = catalogueRow(entry.leda);
   const random = createRandom(seedFrom(entry.leda));
-  const kpc = row.mpc * MPC_TO_KPC;
+  const kpc = distanceKpc(entry);
   const isophotalRadius = row.majorArcmin * ARCMIN * kpc * 1000;
   const bar = barFor(row, isophotalRadius / ISOPHOTAL_RADIUS_IN_SCALE_LENGTHS, createRandom(seedFrom(`${entry.leda} bar`)));
   const colour = blueMinusVisual(row.hubbleStage);
