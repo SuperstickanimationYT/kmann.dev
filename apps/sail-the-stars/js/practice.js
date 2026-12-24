@@ -12,9 +12,15 @@ const isCatalogueDesignation = (name) => /^G\d/.test(name);
 const subtract = (a, b) => a.map((value, i) => value - b[i]);
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
+const atMostOneDecimal = (value) => value.toLocaleString('en', { maximumFractionDigits: 1 });
+
+export function formatVastLightYears(lightYears) {
+  return lightYears >= 1e9 ? `${atMostOneDecimal(lightYears / 1e9)} billion ly` : `${atMostOneDecimal(lightYears / 1e6)} million ly`;
+}
+
 export function formatDistance(parsecs) {
   const lightYears = parsecs * LY_PER_PC;
-  if (lightYears >= 1e6) return `${(lightYears / 1e6).toFixed(1)} million ly`;
+  if (lightYears >= 1e6) return formatVastLightYears(lightYears);
   if (lightYears >= 100) return `${Math.round(lightYears).toLocaleString('en')} ly`;
   if (lightYears >= 0.1) return `${lightYears.toFixed(1)} ly`;
   const au = lightYears * AU_PER_LY;

@@ -16,7 +16,7 @@ import { canLineUp, LINEUP_FIELD_HEIGHT, lineUp, lineupInView, ORBIT_SAMPLE_MS }
 import { KOTO_GARDEN } from './music/koto-garden.js';
 import { createMusicPlayer } from './music/player.js';
 import { NEBULAE } from './nebulae.js';
-import { describeStar, drawEdgeArrow, drawGuides, formatDistance } from './practice.js';
+import { describeStar, drawEdgeArrow, drawGuides, formatDistance, formatVastLightYears } from './practice.js';
 import { eased, planGlide } from './glide-path.js';
 import { createRandom, randomSeed } from './random.js';
 import { adaptEyes, glareForRow, loadWarpOptics, rowForSpeed, WARP_SECONDS, warpStage } from './warp.js';
@@ -852,6 +852,7 @@ function formatClock(seconds) {
 }
 
 function formatLightYears(lightYears) {
+  if (lightYears >= 1e6) return formatVastLightYears(lightYears);
   if (lightYears >= 1000) return `${Math.round(lightYears).toLocaleString('en')} ly`;
   if (lightYears >= 1) return `${lightYears.toFixed(1)} ly`;
   if (lightYears * AU_PER_LY >= 0.1) return `${(lightYears * AU_PER_LY).toFixed(lightYears * AU_PER_LY < 10 ? 1 : 0)} AU`;
