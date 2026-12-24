@@ -21,7 +21,8 @@ import { circularOrbit, FASTEST_BURN_RATE, flown, gravityWells, orbitalPlanePole
 import { KM_PER_AU, KM_PER_PC, longestRadiusKm, sunShareVisible } from './solar-system.js';
 import { SYSTEM_REACH_PC } from './planetary-systems.js';
 import { drawRocketPath, rocketPathColour } from './orbits.js';
-import { centreOffsetKm, collide } from './rigid-bodies.js';
+import { centreOffsetKm, collide, inBasis, lowestReachM } from './rigid-bodies.js';
+import { cornersOf, groundPatch, movedOnGround, patchReaches, slides, startingStill } from './ground-contact.js';
 import { rigidRocket } from './rocket-pieces.js';
 import { rocketInSquares } from './rocket-in-squares.js';
 import { nextDayMs } from './next-day.js';
@@ -46,6 +47,9 @@ const CANOPY_OPENING_SECONDS = 8;
 const TRAIL_SLOWEST_KM_S = 0.002;
 const SAFE_LANDING_KM_S = { legs: 0.008, parachute: 0.01, bare: 0.003 };
 const BUMP_WORTH_SAYING_M_S = 0.5;
+const FASTEST_KEPT_ON_LANDING_M_S = 10;
+const TIPPED_OVER_UPRIGHTNESS = Math.cos(60 * DEGREES);
+const HOP_SECONDS = 2;
 const LAUNCH_PAD = { world: 'Earth', name: 'Launch Complex 39A at Kennedy Space Center, Florida', latitude: 28.6083 * DEGREES, longitude: -80.6041 * DEGREES };
 const OUTSIDE_VIEW_PATH_SHARE = 3;
 const OUTSIDE_VIEW_NEAREST_RADII = 1;
@@ -169,7 +173,7 @@ export function createSpaceAgency(host) {
   function setRocket(on) {
     if (rocket && rocket.view !== 'inside') backInsideRocket();
     editor.leave();
-    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, partsBuilt: [], model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], parachutes: [], hasEngines: false, hasLegs: false, hasTelescope: false, power: null, aim: null, aimLeft: Infinity, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), warnedHeat: false, trail: null, launch: null, liftedOff: false, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, place: null, path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null, spin: [0, 0, 0], sas: rocket?.sas ?? true } : null;
+    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, partsBuilt: [], model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], parachutes: [], hasEngines: false, hasLegs: false, hasTelescope: false, power: null, aim: null, aimLeft: Infinity, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), warnedHeat: false, trail: null, launch: null, liftedOff: false, corners: null, settling: null, leftGroundMs: -Infinity, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, place: null, path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null, spin: [0, 0, 0], sas: rocket?.sas ?? true } : null;
     showBurnPanel(false);
     rocketViewButton.setAttribute('aria-pressed', 'false');
     document.body.classList.toggle('fh-rocket', on);
@@ -239,6 +243,7 @@ export function createSpaceAgency(host) {
     rocket.partsBuilt = attachedEntries(rocket.vehicle);
     rocket.power = freshPower(rocket.vehicle, simNow());
     rocket.liftedOff = false;
+    rocket.settling = null;
     rocket.chute = { state: 'packed', openedMs: 0 };
     rocket.heat = coldHeat();
     rocket.warnedHeat = false;
@@ -257,11 +262,13 @@ export function createSpaceAgency(host) {
     idleEngines();
     settleRocket();
     rocket.spin = [0, 0, 0];
+    rocket.settling = null;
   }
 
   function refreshRocketLook() {
     const parts = attachedEntries(rocket.vehicle);
     rocket.bottomM = lowestOf(parts);
+    rocket.corners = null;
     rocket.model = modelOfParts(parts, rocket.bottomM);
     rocket.pods = podsOf(rocket.vehicle.entries[rocket.vehicle.root], rocket.bottomM);
     ({ lengthM: rocket.lengthM, coreRadiusM: rocket.coreRadiusM } = shapeOf(rocket.vehicle));
@@ -322,6 +329,10 @@ export function createSpaceAgency(host) {
       if (rocket.state.positionKm) {
         rocket.dropped.push(...dropAway(dropped, { state: rocket.state, basis: host.game.ship, bottomM, rocketCentreZ: rigidRocket(rocket.vehicle, bottomM).solid.centreM[2] }));
         rocket.state = { ...rocket.state, positionKm: add(rocket.state.positionKm, scale(host.game.ship.forward, (rocket.bottomM - bottomM) / 1000)) };
+      } else {
+        const body = bodyNamed(rocket.state.holder);
+        rocket.state = seatedOnGround(body, add(fromBodyLocal(body, rocket.state.landedKm), scale(host.game.ship.forward, (rocket.bottomM - bottomM) / 1000)));
+        rocket.settling = settlingFrom(startingStill());
       }
     }
     const lostLastEngine = rocket.enginesOn && !rocket.hasEngines;
@@ -375,14 +386,27 @@ export function createSpaceAgency(host) {
 
   const groundMapPending = (body) => Boolean(body.ground) && !groundFor(body);
 
+  function restingDistanceKm(body, offsetKm) {
+    const lowestKm = lowestDistanceKm(body, offsetKm);
+    const distanceKm = Math.hypot(...offsetKm);
+    if (distanceKm - lowestKm > rocket.lengthM / 1000) return lowestKm;
+    const { ship } = host.game;
+    const { solid } = rigidRocket(rocket.vehicle, rocket.bottomM);
+    const up = scale(offsetKm, 1 / distanceKm);
+    return lowestKm + (lowestReachM(solid, ship, up) - dot(inBasis(ship, solid.centreM), up) - EYE_HEIGHT_METRES) / 1000;
+  }
+
   function seatedOnGround(body, offsetKm) {
-    const ground = lowestDistanceKm(body, offsetKm);
+    const ground = restingDistanceKm(body, offsetKm);
     return { holder: body.name, landedKm: toBodyLocal(body, scale(offsetKm, ground / Math.hypot(...offsetKm))), beforeGroundMap: groundMapPending(body) };
   }
 
   function rocketStart(well, offsetKm, ms, wells) {
     const distance = Math.hypot(...offsetKm);
-    if (distance <= lowestDistanceKm(well.body, offsetKm)) return seatedOnGround(well.body, offsetKm);
+    if (distance <= lowestDistanceKm(well.body, offsetKm)) {
+      faceDirection(scale(offsetKm, 1 / distance), well.body.north);
+      return seatedOnGround(well.body, offsetKm);
+    }
     if (distance > LOW_START_SHARE_OF_RADIUS * well.body.radiusKm) return circularOrbit(well, offsetKm, orbitalPlanePole(wells, well.body.name, host.system.place, ms));
     return { holder: well.body.name, positionKm: offsetKm, velocityKmS: groundVelocityKmS(well.body, offsetKm, ms) };
   }
@@ -410,22 +434,81 @@ export function createSpaceAgency(host) {
         return;
       }
     }
-    rocket.state = { holder: well.body.name, positionKm: offsetKm, velocityKmS: add(groundVelocityKmS(well.body, offsetKm, ms), scale(rocket.push, seconds)) };
     rocket.liftedOff = true;
+    leaveGround(well.body, ms, scale(rocket.push, seconds));
+  }
+
+  function leaveGround(body, ms, kickKmS) {
+    const offsetKm = fromBodyLocal(body, rocket.state.landedKm);
+    const { velocityMS, spin } = rocket.settling ?? startingStill();
+    rocket.state = { holder: body.name, positionKm: offsetKm, velocityKmS: add(add(groundVelocityKmS(body, offsetKm, ms), scale(fromBodyLocal(body, velocityMS), 0.001)), kickKmS) };
+    rocket.spin = fromBodyLocal(body, spin);
+    rocket.settling = null;
+    rocket.leftGroundMs = ms;
     setRotatingWith(null);
+  }
+
+  const leansOver = (body) => dot(host.game.ship.forward, normalize(fromBodyLocal(body, rocket.state.landedKm))) < TIPPED_OVER_UPRIGHTNESS;
+
+  const settlingFrom = (motion) => ({ ...motion, patch: null, hardestHitMS: 0, alreadyOver: leansOver(bodyNamed(rocket.state.holder)) });
+
+  function settleOnGround(well, seconds) {
+    if (seconds <= 0) return false;
+    const { body } = well;
+    const offsetKm = fromBodyLocal(body, rocket.state.landedKm);
+    const pullMS2 = 1000 * pullKmS2(well, Math.hypot(...offsetKm));
+    if (!rocket.settling) {
+      if (!rocket.firing || !slides(scale(rocket.push, 1000), pullMS2, normalize(offsetKm))) return false;
+      rocket.settling = settlingFrom(startingStill());
+    }
+    if (capRate(FASTEST_BURN_RATE)) showStatus(`Time slowed to ${FASTEST_BURN_RATE}× while the rocket settles.`);
+    const { ship } = host.game;
+    const { kg, momentsKgM2, solid } = rigidRocket(rocket.vehicle, rocket.bottomM);
+    rocket.corners ??= cornersOf(solid);
+    const local = (vector) => toBodyLocal(body, vector);
+    const centreKm = add(rocket.state.landedKm, local(centreOffsetKm(solid, ship)));
+    const surfaceKmAt = (pointKm) => lowestDistanceKm(body, fromBodyLocal(body, pointKm)) - EYE_HEIGHT_METRES / 1000;
+    const patch = rocket.settling.patch && patchReaches(rocket.settling.patch, centreKm) ? rocket.settling.patch : groundPatch(centreKm, solid.reachM, surfaceKmAt);
+    const start = { ...rocket.settling, basis: { forward: local(ship.forward), right: local(ship.right), up: local(ship.up) }, centreM: scale(subtract(centreKm, patch.originKm), 1000) };
+    const moved = movedOnGround(start, { patch, corners: rocket.corners, centreInModelM: solid.centreM, reachM: solid.reachM, kg, momentsKgM2 }, { pushMS2: scale(local(rocket.push), 1000), pullMS2 }, seconds);
+    const { velocityMS, spin, stillSeconds, lastTouches, resisted, alreadyOver } = moved;
+    host.game.ship = orthonormal(fromBodyLocal(body, moved.basis.forward), fromBodyLocal(body, moved.basis.up));
+    rocket.state = { ...rocket.state, landedKm: subtract(add(patch.originKm, scale(moved.centreM, 0.001)), local(centreOffsetKm(solid, host.game.ship))) };
+    const over = leansOver(body);
+    const hardestHitMS = over ? Math.max(rocket.settling.hardestHitMS, moved.hitMS) : 0;
+    rocket.settling = { velocityMS, spin, stillSeconds, lastTouches, resisted, patch, alreadyOver, hardestHitMS };
+    const stillFalling = Math.hypot(...spin) * solid.reachM > hardestHitMS / 2;
+    if (over && !alreadyOver && (moved.atRest || !stillFalling)) tellOfFall(hardestHitMS);
+    if (moved.atRest) rocket.settling = null;
+    return moved.leftGround;
+  }
+
+  function tellOfFall(hitMS) {
+    rocket.settling.alreadyOver = true;
+    const survived = cheats.indestructible || hitMS / 1000 <= SAFE_LANDING_KM_S.bare;
+    showStatus(`The rocket tipped over${hitMS > BUMP_WORTH_SAYING_M_S ? ` and hit the ground at ${Math.round(hitMS)} m/s` : ''}.${survived ? '' : ' A real ship would not survive that.'} A wider base would keep it standing.`, 8);
+  }
+
+  function landingMotion(body, throughGroundKmS) {
+    const speedMS = 1000 * Math.hypot(...throughGroundKmS);
+    const kept = Math.min(1, FASTEST_KEPT_ON_LANDING_M_S / Math.max(speedMS, Math.hypot(...rocket.spin) * rocket.lengthM));
+    return { ...startingStill(), velocityMS: toBodyLocal(body, scale(throughGroundKmS, 1000 * kept)), spin: toBodyLocal(body, scale(rocket.spin, kept)) };
   }
 
   function touchDown(well, ms) {
     const { positionKm, velocityKmS } = rocket.state;
-    const offsetKm = scale(positionKm, lowestDistanceKm(well.body, positionKm) / Math.hypot(...positionKm));
-    const hitKmS = Math.hypot(...subtract(velocityKmS, groundVelocityKmS(well.body, offsetKm, ms)));
+    const offsetKm = scale(positionKm, restingDistanceKm(well.body, positionKm) / Math.hypot(...positionKm));
+    const throughGroundKmS = subtract(velocityKmS, groundVelocityKmS(well.body, offsetKm, ms));
+    const hitKmS = Math.hypot(...throughGroundKmS);
     rocket.state = { holder: well.body.name, landedKm: toBodyLocal(well.body, offsetKm), beforeGroundMap: groundMapPending(well.body) };
+    rocket.settling = settlingFrom(landingMotion(well.body, throughGroundKmS));
+    if (well.body.kind !== 'star') setRotatingWith(well.body.name);
     const name = spokenName(well.body);
     const safe = safeLanding();
     const survived = cheats.indestructible || hitKmS <= safe.kmS;
+    if (survived && ms - rocket.leftGroundMs < HOP_SECONDS * 1000) return;
     career.landed({ holder: well.body.name, survived });
     showStatus(survived ? `Touched down on ${name} at ${Math.round(hitKmS * 1000)} m/s.` : `Hit ${name} at ${formatRocketSpeed(hitKmS)}. A real ship would not survive that: ${safe.what} can take about ${Math.round(safe.kmS * 1000)} m/s.`, 6);
-    if (well.body.kind !== 'star') setRotatingWith(well.body.name);
   }
 
   function flyRocket(bodiesBefore, framedFromSunKm) {
@@ -453,12 +536,18 @@ export function createSpaceAgency(host) {
       rocket.launch = { state: rocket.state, ship: host.game.ship };
     } else if (rocket.state.landedKm) {
       const { body } = wells.get(rocket.state.holder);
-      if (rocket.state.beforeGroundMap && !groundMapPending(body)) rocket.state = seatedOnGround(body, fromBodyLocal(body, rocket.state.landedKm));
-      liftOff(felt.get(rocket.state.holder), ms, (ms - rocket.ms) / 1000);
+      if (rocket.state.beforeGroundMap && !groundMapPending(body)) {
+        rocket.state = seatedOnGround(body, fromBodyLocal(body, rocket.state.landedKm));
+        if (rocket.settling) rocket.settling.patch = null;
+      }
+      const well = felt.get(rocket.state.holder);
+      const seconds = (ms - rocket.ms) / 1000;
+      if (settleOnGround(well, seconds)) leaveGround(body, ms, [0, 0, 0]);
+      else liftOff(well, ms, seconds);
     } else {
       const heatBefore = rocket.heat;
       const craft = rocketCraft();
-      const flight = flown(rocket.state, { wells: felt, before: bodiesBefore ?? host.solarBodies, now: host.solarBodies, fromMs: rocket.ms, toMs: ms, pushKmS2: rocket.push, placeAt: host.system.place, groundKm: lowestDistanceKm, drag: { airOf: rocketAir, craft, throughAir: cheats.noHeat ? null : heatThroughAir(craft) } });
+      const flight = flown(rocket.state, { wells: felt, before: bodiesBefore ?? host.solarBodies, now: host.solarBodies, fromMs: rocket.ms, toMs: ms, pushKmS2: rocket.push, placeAt: host.system.place, groundKm: restingDistanceKm, drag: { airOf: rocketAir, craft, throughAir: cheats.noHeat ? null : heatThroughAir(craft) } });
       rocket.state = flight.state;
       if (rocket.heat === heatBefore) rocket.heat = cooled(rocket.heat, (ms - rocket.ms) / 1000);
       warnOfHeat();
@@ -1329,7 +1418,7 @@ export function createSpaceAgency(host) {
 
   function flightReadings(body, offsetKm, heading) {
     const name = nameOfWell(body);
-    if (rocket.state.landedKm) return { altitude: `on ${name}`, speed: formatRocketSpeed(0), speedFrame: '' };
+    if (rocket.state.landedKm) return { altitude: `on ${name}`, speed: formatRocketSpeed(rocket.settling ? Math.hypot(...rocket.settling.velocityMS) / 1000 : 0), speedFrame: '' };
     const altitude = body.kind === 'star' ? `${formatRocketDistance(Math.hypot(...offsetKm))} out` : formatRocketDistance(Math.max(0, Math.hypot(...offsetKm) - groundUnderKm(body, offsetKm)));
     return { altitude, speed: formatRocketSpeed(heading?.speedKmS ?? 0), speedFrame: `${heading?.surface ? 'over' : 'around'} ${name}` };
   }
