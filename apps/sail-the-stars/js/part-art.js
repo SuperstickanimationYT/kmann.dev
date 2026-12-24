@@ -1,3 +1,11 @@
+import { FIN_SWEEP_SHARE, noseconeRadiusShare } from './rocket-stages.js';
+
+const NOSECONE_STEPS = 12;
+const noseconeSide = (side) => Array.from({ length: NOSECONE_STEPS + 1 }, (_, k) => {
+  const down = k / NOSECONE_STEPS;
+  return [0.5 + (side * noseconeRadiusShare(1 - down)) / 2, down];
+});
+
 export const OUTLINES = {
   capsule: [[0, 1], [0.32, 0], [0.68, 0], [1, 1]],
   parachute: [[0.1, 1], [0.1, 0.4], [0.5, 0], [0.9, 0.4], [0.9, 1]],
@@ -9,6 +17,8 @@ export const OUTLINES = {
   separator: [[0, 0], [1, 0], [1, 1], [0, 1]],
   sideSeparator: [[0, 0], [1, 0], [1, 1], [0, 1]],
   legs: [[0, 0], [0.3, 0], [1, 0.9], [1, 1], [0.6, 1], [0.6, 0.9], [0, 0.2]],
+  nosecone: [...noseconeSide(1), ...noseconeSide(-1).reverse()],
+  fins: [[0, 0], [1, FIN_SWEEP_SHARE], [1, 1], [0, 1]],
   telescope: [[0, 0], [1, 0], [1, 0.4], [0.8, 0.5], [0.8, 1], [0.2, 1], [0.2, 0.5], [0, 0.4]],
   solarPanel: [[0, 0], [1, 0], [1, 1], [0, 1]],
   battery: [[0, 0], [1, 0], [1, 1], [0, 1]],
@@ -28,6 +38,8 @@ const PAINT = {
   separator: [148, 154, 162],
   sideSeparator: [148, 154, 162],
   legs: [112, 118, 126],
+  nosecone: [226, 230, 234],
+  fins: [112, 118, 126],
   telescope: [224, 200, 120],
   solarPanel: [34, 52, 110],
   battery: [180, 186, 194],
@@ -130,6 +142,14 @@ const DETAILS = {
   },
   sideSeparator(context, box) {
     bolts(context, box, [0.2, 0.5, 0.8].map((v) => [0.5, v]));
+  },
+  nosecone(context, box) {
+    band(context, box, STEEL, 0.95, 1);
+    line(context, box, [0, 0.6], [1, 0.6], SEAM);
+  },
+  fins(context, box) {
+    line(context, box, [0, 0.18], [0.82, FIN_SWEEP_SHARE + 0.1], SEAM);
+    line(context, box, [0.82, FIN_SWEEP_SHARE + 0.1], [0.82, 1], SEAM);
   },
   telescope(context, box) {
     context.fillStyle = WINDOW;

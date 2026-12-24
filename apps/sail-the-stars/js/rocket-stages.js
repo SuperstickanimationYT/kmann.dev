@@ -1,4 +1,4 @@
-import { MEASURED_AIR } from './air-drag.js';
+import { DRAG_COEFFICIENT, MEASURED_AIR } from './air-drag.js';
 
 export const STANDARD_GRAVITY = 9.80665;
 const MERLIN_OXIDIZER_TO_FUEL = 2.36;
@@ -27,11 +27,15 @@ const SEA_LEVEL_PASCALS = 101325;
 const MERLIN_VACUUM = { thrustN: 981e3, ispS: 348, nozzleExitM2: 4.9 };
 const MERLIN_VACUUM_SEA_ISP_S = MERLIN_VACUUM.ispS * (1 - (SEA_LEVEL_PASCALS * MERLIN_VACUUM.nozzleExitM2) / MERLIN_VACUUM.thrustN);
 const TOUCHING_M = 0.01;
+export const FIN_SWEEP_SHARE = 0.55;
+const MADE_UP_FIN_THICKNESS_M = 0.1;
+const NOSECONE_SQUARES = { wide: 4, tall: 5 };
+const SOLAR_PANEL_THICKNESS_M = 0.03;
 const SIDE_COPIES_SEEN = 2;
 const APOLLO_SHIELD = { sphereRadiusM: 4.694, diameterM: 3.912 };
 export const SYMMETRIES = [2, 3, 4, 6, 8];
 
-const CAPSULE = { ...squares(4, 4), kg: 6000, rcsKg: DRAGON_2.propellantKg };
+const CAPSULE = { ...squares(4, 4), kg: 6000, rcsKg: DRAGON_2.propellantKg, noseDrag: DRAG_COEFFICIENT.blunt };
 const HEAT_SHIELD = { ...squares(4, 0.5), kg: 1000 };
 const PARACHUTE_KG = 600;
 const CAPSULE_STACK_KG = CAPSULE.kg + CAPSULE.rcsKg + HEAT_SHIELD.kg + PARACHUTE_KG;
@@ -46,21 +50,31 @@ export const PARTS = {
   separator: { ...squares(4, 1), kg: 300, separates: true },
   sideSeparator: { ...squares(1, 2), kg: 100, separates: true },
   heatShield: HEAT_SHIELD,
-  parachute: { ...squares(2, 1), kg: PARACHUTE_KG, canopyDragAreaM2: dragAreaToFallAt(CAPSULE_STACK_KG, CREW_DRAGON_TOUCHDOWN_M_S), tearsAtPa: 10000 },
+  parachute: { ...squares(2, 1), kg: PARACHUTE_KG, noseDrag: DRAG_COEFFICIENT.blunt, canopyDragAreaM2: dragAreaToFallAt(CAPSULE_STACK_KG, CREW_DRAGON_TOUCHDOWN_M_S), tearsAtPa: 10000 },
   legs: { ...squares(1, 3), kg: 300 },
+  nosecone: { ...squares(NOSECONE_SQUARES.wide, NOSECONE_SQUARES.tall), kg: 300, noseDrag: DRAG_COEFFICIENT.pointed },
+  fins: { ...squares(2, 3), kg: 100, plate: { thicknessM: MADE_UP_FIN_THICKNESS_M, coversShare: 1 - FIN_SWEEP_SHARE / 2 } },
   telescope: { ...squares(1, 2), kg: 8.8, drawW: 5.8 },
-  solarPanel: { ...SOLAR_PANEL_SIZE_M, kg: (SOLAR_PANEL_SIZE_M.widthM * SOLAR_PANEL_SIZE_M.heightM * APPLIED_SOLAR_PANEL.wattsPerM2) / APPLIED_SOLAR_PANEL.wattsPerKg, wattsPerM2AtEarth: APPLIED_SOLAR_PANEL.wattsPerM2 },
+  solarPanel: { ...SOLAR_PANEL_SIZE_M, kg: (SOLAR_PANEL_SIZE_M.widthM * SOLAR_PANEL_SIZE_M.heightM * APPLIED_SOLAR_PANEL.wattsPerM2) / APPLIED_SOLAR_PANEL.wattsPerKg, wattsPerM2AtEarth: APPLIED_SOLAR_PANEL.wattsPerM2, plate: { thicknessM: SOLAR_PANEL_THICKNESS_M, coversShare: 1 } },
   battery: { ...squares(1, 2), kg: BATTERY_CELLS * GS_YUASA_LSE134_CELL.kg, wattHours: BATTERY_CELLS * GS_YUASA_LSE134_CELL.ampHours * GS_YUASA_LSE134_CELL.volts },
   rtg: { ...squares(1, 2), kg: 55.9, wattsAtFueling: 245.7 },
   reactionWheel: { ...squares(2, 1), kg: WHEELS_PER_ASSEMBLY * HONEYWELL_HR16_100.kg, wheel: HONEYWELL_HR16_100 },
   antenna: { ...squares(3, 2), kg: MRO_X_BAND.reflectorKg + MRO_X_BAND.feedKg + MRO_X_BAND.transpondersKg + MRO_X_BAND.amplifiersKg + MRO_X_BAND.amplifierConvertersKg, drawW: MRO_X_BAND.transponderW + MRO_X_BAND.amplifierW },
 };
 
+export function noseconeRadiusShare(upShare) {
+  const heightInRadii = (2 * NOSECONE_SQUARES.tall) / NOSECONE_SQUARES.wide;
+  const arcRadius = (1 + heightInRadii ** 2) / 2;
+  return Math.max(0, Math.sqrt(arcRadius ** 2 - (heightInRadii * upShare) ** 2) + 1 - arcRadius);
+}
+
 export const MADE_UP_TANK_LENGTHS = { shortest: 1, longest: 17 };
 
 export const isEngine = (type) => Boolean(PARTS[type].vacuumThrustN);
 
 export const resizable = (type) => type === 'tank';
+
+export const isPlate = (type) => Boolean(PARTS[type].plate);
 
 export function tankLengthNear(lengthM) {
   const { shortest, longest } = MADE_UP_TANK_LENGTHS;
@@ -382,19 +396,54 @@ export function stageSummaries(vehicle) {
 
 export const deltaVLeftMS = (vehicle) => stageSummaries(vehicle).reduce((sum, { deltaVMS }) => sum + deltaVMS, 0);
 
+const discM2 = (radiusM) => Math.PI * radiusM ** 2;
+
+function columnDragAreas(column) {
+  let coveredM2 = 0;
+  let noseM2 = 0;
+  for (const { entry } of [...column].sort((a, b) => b.top - a.top)) {
+    const { widthM, noseDrag = DRAG_COEFFICIENT.flat } = specOf(entry);
+    const exposedM2 = Math.max(0, discM2(widthM / 2) - coveredM2);
+    noseM2 += noseDrag * exposedM2;
+    coveredM2 += exposedM2;
+  }
+  return { noseM2, tailM2: DRAG_COEFFICIENT.tailFirst * coveredM2 };
+}
+
+function plateOf({ entry, top, bottom }) {
+  const { widthM: spanM, heightM, plate } = specOf(entry);
+  const eachM2 = spanM * heightM * plate.coversShare;
+  const aspect = (2 * spanM ** 2) / eachM2;
+  const liftSlope = (2 * Math.PI * aspect) / (2 + Math.sqrt(4 + aspect ** 2));
+  const facingWindM2 = (entry.copies / 2) * eachM2;
+  return { areaM2: facingWindM2, liftAreaM2: liftSlope * facingWindM2, edgeDragM2: DRAG_COEFFICIENT.flat * entry.copies * spanM * plate.thicknessM, centreM: (top + bottom) / 2 };
+}
+
+function endDragAreas(rects, coreRadiusM, plates) {
+  const columns = new Map([['core', rects.filter(({ entry }) => entry.copies === 1)]]);
+  for (const rect of rects) {
+    const { entry, left } = rect;
+    if (entry.copies < 2 || entry.around || left < coreRadiusM - TOUCHING_M) continue;
+    const key = `${entry.x} ${entry.copies}`;
+    columns.set(key, [...(columns.get(key) ?? []), rect]);
+  }
+  const edgesM2 = plates.reduce((sum, { edgeDragM2 }) => sum + edgeDragM2, 0);
+  return [...columns.values()].reduce((sum, column) => {
+    const { noseM2, tailM2 } = columnDragAreas(column);
+    const { copies } = column[0]?.entry ?? { copies: 0 };
+    return { noseDragAreaM2: sum.noseDragAreaM2 + copies * noseM2, tailDragAreaM2: sum.tailDragAreaM2 + copies * tailM2 };
+  }, { noseDragAreaM2: edgesM2, tailDragAreaM2: edgesM2 });
+}
+
 export function shapeOf(vehicle) {
-  const rects = attachedEntries(vehicle).map((entry) => ({ entry, ...rectOf(entry) }));
+  const everyRect = attachedEntries(vehicle).map((entry) => ({ entry, ...rectOf(entry) }));
+  const plates = everyRect.filter(({ entry }) => isPlate(entry.type)).map(plateOf);
+  const solids = everyRect.filter(({ entry }) => !isPlate(entry.type));
+  const rects = solids.length ? solids : everyRect;
   const lengthM = Math.max(...rects.map(({ top }) => top)) - Math.min(...rects.map(({ bottom }) => bottom));
   const coreRadiusM = Math.max(...rects.filter(({ entry }) => entry.copies === 1).map(({ right }) => right), 0.5);
   const outerM = Math.max(coreRadiusM, ...rects.map(({ right }) => right));
-  const sideColumns = new Map();
-  for (const { entry, left, right } of rects) {
-    if (entry.copies < 2 || left < coreRadiusM - TOUCHING_M) continue;
-    const key = `${entry.around?.x ?? entry.x} ${copiesAroundRocket(entry)}`;
-    sideColumns.set(key, Math.max(sideColumns.get(key) ?? 0, entry.copies * Math.PI * ((right - left) / 2) ** 2));
-  }
-  const endAreaM2 = Math.PI * coreRadiusM ** 2 + [...sideColumns.values()].reduce((sum, area) => sum + area, 0);
-  return { kg: massKg(vehicle), endAreaM2, sideAreaM2: lengthM * 2 * outerM, lengthM, coreRadiusM, sideCentreM: sideCentreOf(rects), canopyAtM: canopyAttachOf(rects), shieldedEnds: shieldedEnds(rects), shieldCurveCentresM: shieldCurveCentresM(rects) };
+  return { kg: massKg(vehicle), ...endDragAreas(solids, coreRadiusM, plates), plates, sideAreaM2: solids.length ? lengthM * 2 * outerM : 0, lengthM, coreRadiusM, sideCentreM: sideCentreOf(rects), canopyAtM: canopyAttachOf(rects), shieldedEnds: shieldedEnds(rects), shieldCurveCentresM: shieldCurveCentresM(rects) };
 }
 
 const copiesSeen = (entry) => Math.min(copiesInRing(entry), SIDE_COPIES_SEEN) * Math.min(entry.around?.copies ?? 1, SIDE_COPIES_SEEN);

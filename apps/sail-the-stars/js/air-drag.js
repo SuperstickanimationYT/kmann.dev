@@ -15,7 +15,7 @@ const SEA_LEVEL_KPA = 101.325;
 const THINNEST_KG_PER_M3 = 1e-9;
 const DEEPEST_SCALE_HEIGHTS = 5;
 
-const DRAG_COEFFICIENT = { noseFirst: 0.5, tailFirst: 1.2, sideways: 1.2 };
+export const DRAG_COEFFICIENT = { pointed: 0.295, blunt: 0.5, flat: 0.82, tailFirst: 1.2, sideways: 1.2 };
 
 const LARGEST_SLOWING_PER_STEP = 0.1;
 const LARGEST_CLIMB_PER_STEP_SCALE_HEIGHTS = 0.2;
@@ -46,12 +46,14 @@ export const airVelocityKmS = (air, state) => (air ? subtract(state.velocityKmS,
 
 export const dynamicPressurePa = (air, state) => (insideAir(air, state.positionKm) ? 0.5 * densityAt(air, state.positionKm) * (1000 * Math.hypot(...airVelocityKmS(air, state))) ** 2 : 0);
 
-const endCoefficient = (along) => (along > 0 ? DRAG_COEFFICIENT.noseFirst : DRAG_COEFFICIENT.tailFirst);
+const endDragM2 = (craft, along) => (along > 0 ? craft.noseDragAreaM2 : craft.tailDragAreaM2) * Math.abs(along);
+const acrossOf = (along) => Math.sqrt(Math.max(0, 1 - along * along));
+const sum = (values) => values.reduce((total, value) => total + value, 0);
 
 function dragAreaM2(craft, heading) {
   const along = dot(craft.noseward, heading);
-  const across = Math.sqrt(Math.max(0, 1 - along * along));
-  return endCoefficient(along) * craft.endAreaM2 * Math.abs(along) + DRAG_COEFFICIENT.sideways * craft.sideAreaM2 * across + (craft.canopyDragAreaM2 ?? 0);
+  const sideM2 = craft.sideAreaM2 + sum(craft.plates.map(({ areaM2 }) => areaM2));
+  return endDragM2(craft, along) + DRAG_COEFFICIENT.sideways * sideM2 * acrossOf(along) + (craft.canopyDragAreaM2 ?? 0);
 }
 
 function slowingPerKm(air, state, craft) {
@@ -76,12 +78,12 @@ export function airTorque(air, state, craft, centreM) {
   const heading = scale(throughAirKmS, 1000 / speedMS);
   const along = dot(craft.noseward, heading);
   const shieldCentreM = craft.shieldCurveCentresM?.[along > 0 ? 'nose' : 'tail'] ?? centreM;
-  const shieldAreaM2 = endCoefficient(along) * craft.endAreaM2 * Math.abs(along);
-  const leverAreaM3 = (craft.sideCentreM - centreM) * sidewaysM2 + canopyLeverM * canopyM2 + (shieldCentreM - centreM) * shieldAreaM2;
+  const plates = craft.plates.map(({ centreM: plateM, areaM2, liftAreaM2 }) => ({ leverM: plateM - centreM, pushM2: liftAreaM2 * Math.abs(along) + DRAG_COEFFICIENT.sideways * areaM2 * acrossOf(along) }));
+  const leverAreaM3 = (craft.sideCentreM - centreM) * sidewaysM2 + canopyLeverM * canopyM2 + (shieldCentreM - centreM) * endDragM2(craft, along) + sum(plates.map(({ leverM, pushM2 }) => leverM * pushM2));
   return {
     torqueNm: scale(cross(craft.noseward, heading), -pushPa * leverAreaM3),
     stiffnessNmPerRadian: pushPa * Math.abs(leverAreaM3),
-    dampingNmS: (pushPa / speedMS) * ((sidewaysM2 * craft.lengthM ** 2) / 12 + canopyM2 * canopyLeverM ** 2),
+    dampingNmS: (pushPa / speedMS) * ((sidewaysM2 * craft.lengthM ** 2) / 12 + canopyM2 * canopyLeverM ** 2 + sum(plates.map(({ leverM, pushM2 }) => pushM2 * leverM ** 2))),
   };
 }
 

@@ -9,6 +9,8 @@ export const PART_NAMES = {
   separator: 'Separator',
   sideSeparator: 'Side separator',
   legs: 'Landing legs',
+  nosecone: 'Nose cone',
+  fins: 'Fin',
   telescope: 'Telescope (LORRI)',
   solarPanel: 'Solar panel',
   battery: 'Battery',

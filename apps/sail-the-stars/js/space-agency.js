@@ -155,7 +155,7 @@ export function createSpaceAgency(host) {
 
   const leftGround = () => rocket.liftedOff || !rocket.state.landedKm;
   const rulesNews = () => (agencyRules().news ? ` ${agencyRules().news}` : '');
-  const withoutDrag = (craft) => (cheats.noDrag ? { ...craft, endAreaM2: 0, sideAreaM2: 0, canopyDragAreaM2: 0 } : craft);
+  const withoutDrag = (craft) => (cheats.noDrag ? { ...craft, noseDragAreaM2: 0, tailDragAreaM2: 0, sideAreaM2: 0, plates: [], canopyDragAreaM2: 0 } : craft);
 
   let rocket = null;
   const orbitView = createOrbitView();
