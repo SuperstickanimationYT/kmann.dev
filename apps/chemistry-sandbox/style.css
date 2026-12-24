@@ -1,0 +1,187 @@
+.sandbox {
+  --shell-width: calc(900px - 2 * 12px);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text-strong);
+}
+
+.sandbox .app-bar {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  line-height: normal;
+}
+
+.sandbox .sub {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.sandbox #world {
+  display: block;
+  width: 100%;
+  aspect-ratio: 560 / 360;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: #070b17;
+  touch-action: none;
+}
+
+.sandbox .view {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 2px;
+}
+
+.sandbox .note {
+  margin: 8px 0 24px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.sandbox #zlabel {
+  margin: 0;
+}
+
+.sandbox #info {
+  margin: 0 0 6px;
+}
+
+.sandbox .legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 8px 0 20px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.sandbox .legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 5px;
+  border-radius: 50%;
+  vertical-align: -1px;
+}
+
+.sandbox .btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+
+.sandbox button {
+  padding: 7px 13px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: linear-gradient(103deg, var(--accent), var(--accent-deep)) border-box;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.sandbox button.alt {
+  border-color: var(--edge);
+  background: var(--surface);
+}
+
+.sandbox .view button {
+  padding: 5px 13px;
+  font-size: 16px;
+}
+
+.sandbox button:hover {
+  border-color: var(--edge-bright);
+}
+
+.sandbox :is(button, input, select):focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 3px;
+}
+
+.sandbox .ctl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px 16px;
+  margin: 0 0 22px;
+  padding: 12px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.sandbox .ctl label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.sandbox .ctl label:has(input) {
+  align-items: center;
+}
+
+.sandbox .ctl output {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-strong);
+}
+
+.sandbox .ctl input[type='range'] {
+  width: 100%;
+  accent-color: var(--edge-bright);
+}
+
+.sandbox .ctl input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--edge-bright);
+}
+
+.sandbox .ctl :is(select, input[type='number']) {
+  width: 100%;
+  padding: 6px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--bg);
+  font-family: inherit;
+  color: var(--text-strong);
+}
+
+.sandbox .stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  margin: 0 0 10px;
+}
+
+.sandbox .stat {
+  padding: 8px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.sandbox .stat b {
+  display: block;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sandbox .stat span {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.sandbox #chart {
+  display: block;
+  width: 100%;
+  height: 150px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--surface);
+}
