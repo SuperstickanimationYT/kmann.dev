@@ -2927,6 +2927,7 @@ const float CORONA_THREAD_CONTRAST = 0.16;
 const float CORONA_PLUME_CONTRAST = 0.4;
 const vec3 CORONA_COLOUR = vec3(1.0, 0.98, 0.96);
 bool starHit = false;
+uniform float uSolarFilter;
 const float STAR_HIT_MARK = ${STAR_HIT_MARK.toFixed(1)};
 
 float angleApart(float a, float b) {
@@ -3196,6 +3197,7 @@ vec4 bodiesColour(vec3 direction) {
     break;
   }
   vec4 seen = strike.body < 0 ? vec4(points, 0.0) : strikeColour(strike, direction, points);
+  if (starHit && uSolarFilter > 0.5) haze.light = vec3(0.0);
   return throughHaze(seen, haze);
 }
 
@@ -4901,7 +4903,6 @@ void main() {
 
 export const EYE_FRAGMENT = `#version 300 es
 ${EYE_SHARED}
-uniform float uSolarFilter;
 uniform sampler2D uGroundView;
 uniform sampler2D uCloudView;
 uniform float uCloudsOn;
@@ -4985,9 +4986,12 @@ Haze smoothHazeAround(vec3 direction) {
   return Haze(texture(uHazeLight, vUv).rgb, texture(uHazeClear, vUv).rgb);
 }
 
+float airSeenFromAbove() {
+  return uGroundAir.w > 0.0 ? hazeSeenFromAbove() : 0.0;
+}
+
 Haze hazeAboveGround(vec3 direction) {
-  if (uGroundAir.w <= 0.0) return NO_HAZE;
-  float share = hazeSeenFromAbove();
+  float share = airSeenFromAbove();
   if (share <= 0.0) return NO_HAZE;
   Haze haze = smoothHazeAround(direction);
   return Haze(haze.light * share, mix(vec3(1.0), haze.clear, share));
@@ -5041,7 +5045,11 @@ vec4 sceneSeen(vec3 direction) {
   vec4 body = bodiesSeen();
   bool sunThroughAir = starHit && uGround >= 0 && uWarpAxis.w < 0.5;
   float bodyVeil = sunThroughAir ? starVeil : ground.a;
-  if (sunThroughAir) body.rgb *= sunlightThroughAir(groundLocal(uBodySun[uGround].xyz), normalize(uGroundCamera));
+  if (uSolarFilter > 0.5) {
+    vec3 airClear = sunThroughAir ? smoothHazeAround(direction).clear : vec3(1.0);
+    return vec4(body.rgb * airClear * (1.0 - bodyVeil), 1.0);
+  }
+  if (sunThroughAir) body.rgb *= mix(sunlightThroughAir(groundLocal(uBodySun[uGround].xyz), normalize(uGroundCamera)), vec3(1.0), airSeenFromAbove());
   if (body.a >= 1.0) {
     return vec4(body.rgb * (1.0 - bodyVeil) + ground.rgb, 1.0);
   }
