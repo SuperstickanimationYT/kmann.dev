@@ -25,19 +25,35 @@
 
 <main class="workspace" data-workspace>
   <div class="rail" role="group" aria-label="Language version">
-    <button type="button" data-version="original" data-name="Original"><span class="rail-icon">5</span>Original</button>
-    <button type="button" data-version="kmann314" data-name="kmann314 version"><span class="rail-icon">&plusmn;5</span>kmann314</button>
+    <button type="button" data-version="original"><span class="rail-icon">5</span>Original</button>
+    <button type="button" data-version="kmann314"><span class="rail-icon">&plusmn;5</span>kmann314</button>
   </div>
 
   <section class="pane editor-pane" data-editor-pane aria-label="Program">
     <div class="pane-bar">
-      <h2 class="tab is-open" data-version-name></h2>
+      <button type="button" class="tab is-open" popovertarget="programs" title="Your programs" data-programs-button><span data-open-program></span></button>
       <div class="pane-actions">
         <button type="button" class="outlined" data-step>Step</button>
         <button type="button" class="outlined visualize" data-visualize>Visualize</button>
         <button type="button" class="run" data-run title="Run (Ctrl+Enter)"><span>Run</span></button>
       </div>
     </div>
+    <div class="programs" id="programs" popover data-programs>
+      <label>Name <input type="text" maxlength="60" autocomplete="off" data-program-name></label>
+      <div class="program-actions">
+        <button type="button" class="outlined" data-new-program>New program</button>
+        <button type="button" class="outlined" data-delete-program>Delete</button>
+      </div>
+      <div class="program-list" data-program-list></div>
+      <p>Programs save as you type, in this browser only. Clearing its site data deletes them, so keep a backup file.</p>
+      <div class="program-actions">
+        <button type="button" class="outlined" data-back-up>Back up to file</button>
+        <button type="button" class="outlined" data-restore>Restore from file</button>
+        <input type="file" accept=".json,application/json" aria-label="Backup file" hidden data-backup-file>
+      </div>
+      <p class="backup-notice" role="status" data-backup-notice></p>
+    </div>
+    <p class="save-warning" role="alert" hidden data-save-warning>This browser isn't saving your programs. Back them up to a file before you leave.</p>
     <div class="scroller" data-scroller>
       <div class="sheet">
         <div class="rows" data-rows aria-hidden="true"></div>

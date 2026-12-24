@@ -1,5 +1,5 @@
 {
-  "bytes": 43498,
+  "bytes": 54319,
   "files": [
     "./",
     "index.html",
@@ -7,6 +7,7 @@
     "js/language.js",
     "js/machine.js",
     "js/main.js",
+    "js/program-menu.js",
     "js/registers.js",
     "js/splitter.js",
     "js/store.js",

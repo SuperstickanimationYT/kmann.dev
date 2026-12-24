@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseProgram } from '../js/language.js';
 import { createBrentLoopDetector, createMachine } from '../js/machine.js';
-import { loadState } from '../js/store.js';
+import { restoreState } from '../js/store.js';
 
 const STEP_LIMIT = 10_000;
 
@@ -20,7 +20,7 @@ function finish(source, version, starts) {
 
 const problemsIn = (source, version = 'original') => parseProgram(source, version).problems.map(({ index }) => index + 1);
 
-for (const [version, { source, starts }] of Object.entries(loadState().programs)) {
+for (const { version, source, starts } of restoreState(null).programs) {
   test(`the ${version} example adds 5 and 4 in 19 steps`, () => {
     const { registers, steps, outcome } = finish(source, version, starts);
     assert.deepEqual(registers, [9, 0, 0, 0]);

@@ -1,9 +1,10 @@
 import { createEditor } from './editor.js';
 import { parseProgram } from './language.js';
 import { createBrentLoopDetector, createMachine } from './machine.js';
+import { createProgramMenu } from './program-menu.js';
 import { createRegisterTable } from './registers.js';
 import { enableSplitter } from './splitter.js';
-import { loadState, saveState } from './store.js';
+import { adoptPrograms, loadState, onSavedElsewhere, openProgram, saveState } from './store.js';
 
 const RUN_SLICE_MS = 10;
 const STEPS_PER_CLOCK_CHECK = 1000;
@@ -23,9 +24,15 @@ let started = false;
 let activity = null;
 let cancelActivity = () => {};
 
-const current = () => state.programs[state.version];
+const current = () => openProgram(state);
 const lineLabel = (index) => `line ${index + 1}`;
 const stepsPerSecond = () => 2 ** Number(speedInput.value);
+
+function save() {
+  find('save-warning').hidden = saveState(state);
+}
+
+const programMenu = createProgramMenu({ menu: find('programs'), state, onOpen: showProgram, onSave: save });
 
 const editor = createEditor({
   scroller: find('scroller'),
@@ -33,7 +40,7 @@ const editor = createEditor({
   input: find('source'),
   onEdit(source) {
     current().source = source;
-    saveState(state);
+    save();
     loadProgram();
   },
 });
@@ -44,7 +51,7 @@ const registers = createRegisterTable({
     const { starts } = current();
     while (starts.length < register) starts.push(0);
     starts[register] = count;
-    saveState(state);
+    save();
     reset();
   },
 });
@@ -196,13 +203,13 @@ function runSlice(hasRepeated) {
   cancelActivity = () => cancelAnimationFrame(frame);
 }
 
-function showVersion() {
+function showProgram() {
   for (const button of document.querySelectorAll('[data-version]')) {
     const chosen = button.dataset.version === state.version;
     button.setAttribute('aria-pressed', chosen);
-    if (chosen) find('version-name').textContent = button.dataset.name;
   }
   for (const part of document.querySelectorAll('[data-only]')) part.hidden = part.dataset.only !== state.version;
+  programMenu.show();
   loadProgram();
 }
 
@@ -235,8 +242,8 @@ for (const tab of document.querySelectorAll('[data-tab]')) tab.addEventListener(
 for (const button of document.querySelectorAll('[data-version]')) {
   button.addEventListener('click', () => {
     state.version = button.dataset.version;
-    saveState(state);
-    showVersion();
+    save();
+    showProgram();
   });
 }
 
@@ -244,6 +251,13 @@ function showSpeed() {
   find('speed-value').textContent = `${stepsPerSecond()} ${stepsPerSecond() === 1 ? 'step' : 'steps'} per second`;
 }
 
+onSavedElsewhere((saved) => {
+  const before = JSON.stringify(current());
+  adoptPrograms(state, saved);
+  if (JSON.stringify(current()) === before) programMenu.show();
+  else showProgram();
+});
+
 enableSplitter({ handle: find('splitter'), workspace: find('workspace'), editorPane: find('editor-pane'), outputPane: find('output-pane') });
 showSpeed();
-showVersion();
+showProgram();

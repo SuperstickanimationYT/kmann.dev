@@ -202,6 +202,25 @@ button {
   background: var(--editor);
 }
 
+.editor-pane .tab {
+  gap: 9px;
+  min-width: 0;
+}
+
+.editor-pane .tab span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.editor-pane .tab::after {
+  content: "";
+  flex: none;
+  width: 10px;
+  height: 6px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
 .tab[aria-selected="true"] {
   font-weight: 600;
   color: var(--ink);
@@ -278,6 +297,115 @@ button {
 .run[data-active="true"]::after {
   height: 12px;
   clip-path: none;
+}
+
+.programs {
+  position: fixed;
+  inset: auto;
+  width: min(330px, 100vw - 16px);
+  margin: 0;
+  padding: 16px;
+  border: 1px solid #606266;
+  border-radius: 0 0 4px 4px;
+  overflow: auto;
+  font-size: 15px;
+  color: var(--ink);
+  background: var(--bar);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+}
+
+.programs label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.programs input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid #606266;
+  border-radius: 3px;
+  font-size: 16px;
+  color: var(--ink);
+  background: var(--editor);
+}
+
+.program-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.program-actions button {
+  flex: 1;
+  height: 38px;
+  padding: 0 10px;
+  border-radius: 3px;
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.program-list {
+  margin: 16px -16px;
+  padding: 2px 0 10px;
+  border-block: 1px solid var(--line);
+}
+
+.program-list h3 {
+  margin: 12px 16px 4px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+
+.program-list button {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 16px;
+  border: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  background: none;
+}
+
+.program-list button:hover {
+  background: var(--rail);
+}
+
+.program-list button[aria-current] {
+  background: var(--blue);
+}
+
+.program-list button:focus-visible {
+  outline-offset: -2px;
+}
+
+.programs p {
+  margin: 0;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+.programs .backup-notice {
+  margin-top: 12px;
+  color: var(--ink);
+}
+
+.backup-notice:empty {
+  display: none;
+}
+
+.save-warning {
+  margin: 0;
+  padding: 10px 18px;
+  font-size: 15px;
+  color: var(--bad);
+  background: #3a2228;
 }
 
 .scroller {
@@ -615,12 +743,13 @@ code {
     border-bottom: 1px solid var(--line);
   }
 
-  .editor-pane .tab {
-    display: none;
+  .editor-pane .pane-actions {
+    gap: 6px;
   }
 
-  .editor-pane .pane-bar {
-    justify-content: flex-end;
+  .editor-pane .pane-actions button {
+    min-width: 0;
+    padding: 0 10px;
   }
 
   .output-pane {
