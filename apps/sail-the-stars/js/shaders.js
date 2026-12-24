@@ -1410,6 +1410,7 @@ const float CRATER_CELLS_PER_FOOTPRINT_SEEN = ${CRATER_CELLS_PER_FOOTPRINT_SEEN}
 const float CRATER_CELLS_PER_MESH_SPACING = ${CRATER_CELLS_PER_MESH_SPACING}.0;
 const float FRESH_CRATER_SHARE = 0.2;
 const float FRESH_CRATER_LIGHT = 0.15;
+const float CRATER_FARTHEST_REACH = 2.5;
 const vec3 CRATER_CELL_SHIFT_STEPS = vec3(${CRATER_CELL_SHIFT_STEPS.join(', ')});
 
 float craterLattice(ivec3 cell, int salt) {
@@ -1424,18 +1425,39 @@ float craterProfileSlope(float reach) {
   return CELL_CRATER_DEPTH_PER_RADIUS * (bowl + rim);
 }
 
+bool isFreshCrater(ivec3 id, int octave) {
+  return craterLattice(id, ${CRATER_SALTS.radius} + 100 + octave) < FRESH_CRATER_SHARE;
+}
+
+vec3 craterCentre(ivec3 id, vec3 corner, int salt) {
+  return corner + CELL_CRATER_CENTRE_MARGIN + CELL_CRATER_CENTRE_SPREAD * vec3(craterLattice(id, ${CRATER_SALTS.x} + salt), craterLattice(id, ${CRATER_SALTS.y} + salt), craterLattice(id, ${CRATER_SALTS.z} + salt));
+}
+
+float craterRadius(ivec3 id, int salt) {
+  return CELL_CRATER_SMALLEST_RADIUS + CELL_CRATER_RADIUS_SPREAD * craterLattice(id, ${CRATER_SALTS.radius} + salt);
+}
+
+float freshLight(float reach) {
+  return FRESH_CRATER_LIGHT * (1.0 - smoothstep(0.8, CRATER_FARTHEST_REACH, reach));
+}
+
+float cellFreshLight(ivec3 id, vec3 corner, vec3 inCells, int octave) {
+  if (!isFreshCrater(id, octave) || craterLattice(id, ${CRATER_SALTS.chance} + octave) > CELL_CRATER_CHANCE) return 0.0;
+  return freshLight(length(inCells - craterCentre(id, corner, octave)) / craterRadius(id, octave));
+}
+
 vec4 cellCraters(ivec3 id, vec3 corner, vec3 inCells, int octave) {
   vec3 slope = vec3(0.0);
   float light = 0.0;
   for (int generation = 0; generation < CELL_CRATER_GENERATIONS; generation++) {
     int salt = octave + CELL_CRATER_GENERATION_SALT * generation;
     if (craterLattice(id, ${CRATER_SALTS.chance} + salt) > CELL_CRATER_CHANCE) continue;
-    vec3 centre = corner + CELL_CRATER_CENTRE_MARGIN + CELL_CRATER_CENTRE_SPREAD * vec3(craterLattice(id, ${CRATER_SALTS.x} + salt), craterLattice(id, ${CRATER_SALTS.y} + salt), craterLattice(id, ${CRATER_SALTS.z} + salt));
-    float radius = CELL_CRATER_SMALLEST_RADIUS + CELL_CRATER_RADIUS_SPREAD * craterLattice(id, ${CRATER_SALTS.radius} + salt);
-    vec3 off = inCells - centre;
-    float reach = length(off) / radius;
-    slope += pow(CELL_CRATER_DEPTH_KEPT_PER_GENERATION, float(generation)) * craterProfileSlope(reach) * off / max(length(off), 1e-6);
-    if (generation == 0 && craterLattice(id, ${CRATER_SALTS.radius} + 100 + octave) < FRESH_CRATER_SHARE) light += FRESH_CRATER_LIGHT * (1.0 - smoothstep(0.8, 2.5, reach));
+    vec3 off = inCells - craterCentre(id, corner, salt);
+    float away = length(off);
+    if (away > CRATER_FARTHEST_REACH * (CELL_CRATER_SMALLEST_RADIUS + CELL_CRATER_RADIUS_SPREAD)) continue;
+    float reach = away / craterRadius(id, salt);
+    slope += pow(CELL_CRATER_DEPTH_KEPT_PER_GENERATION, float(generation)) * craterProfileSlope(reach) * off / max(away, 1e-6);
+    if (generation == 0 && isFreshCrater(id, octave)) light += freshLight(reach);
   }
   return vec4(slope, light);
 }
@@ -1453,14 +1475,25 @@ int firstCraterOctave(float radiusKm) {
   return max(COARSEST_CRATER_OCTAVE, int(ceil(log2(craterCellMetres(0) / (COARSEST_CRATER_MAP_TEXELS * texelMetres)))));
 }
 
-vec4 cratersAt(ivec3 anchor, vec3 offset, int octave) {
-  float cell = craterCellMetres(octave);
+ivec3 craterCell(ivec3 anchor, vec3 offset, int octave, out vec3 corner, out vec3 inCells) {
   vec3 shift = fract(float(octave + 1) * CRATER_CELL_SHIFT_STEPS);
   bool finerThanAnchor = octave >= 0;
   ivec3 anchorCells = finerThanAnchor ? anchor * (2 << max(octave, 0)) : ivec3(0);
-  vec3 inCells = (finerThanAnchor ? offset : vec3(anchor) * CRATER_ANCHOR_METRES + offset) / cell + shift;
-  vec3 corner = floor(inCells);
-  return cellCraters(anchorCells + ivec3(corner), corner, inCells, octave);
+  inCells = (finerThanAnchor ? offset : vec3(anchor) * CRATER_ANCHOR_METRES + offset) / craterCellMetres(octave) + shift;
+  corner = floor(inCells);
+  return anchorCells + ivec3(corner);
+}
+
+vec4 cratersAt(ivec3 anchor, vec3 offset, int octave) {
+  vec3 corner, inCells;
+  ivec3 id = craterCell(anchor, offset, octave, corner, inCells);
+  return cellCraters(id, corner, inCells, octave);
+}
+
+float freshLightAt(ivec3 anchor, vec3 offset, int octave) {
+  vec3 corner, inCells;
+  ivec3 id = craterCell(anchor, offset, octave, corner, inCells);
+  return cellFreshLight(id, corner, inCells, octave);
 }
 
 vec4 farCraters(vec3 surfaceMetres, float footprintMetres, int firstOctave) {
@@ -3309,7 +3342,8 @@ float meshOctaveFade(float cell, float meshSpacing, float ownMeshShare) {
   return mix(octaveFade(cell, 2.0 * meshSpacing), octaveFade(cell, meshSpacing), ownMeshShare);
 }
 
-vec3 craterSlopeFinerThanMesh(vec3 offset, float footprint, float meshSpacing, float ownMeshShare) {
+vec3 craterSlopeFinerThanMesh(vec3 offset, float footprint, float meshSpacing, float ownMeshShare, out float light) {
+  light = 0.0;
   if (uGroundCraters <= 0.0) return vec3(0.0);
   vec3 onSphere = onGroundSphere(offset);
   vec3 slope = vec3(0.0);
@@ -3318,8 +3352,13 @@ vec3 craterSlopeFinerThanMesh(vec3 offset, float footprint, float meshSpacing, f
     float shown = craterFade(cell, footprint, CRATER_CELLS_PER_FOOTPRINT_SEEN);
     if (shown <= 0.0) break;
     float finer = shown - meshCraterFade(cell, meshSpacing, ownMeshShare);
-    if (finer > 0.0) slope += finer * cratersAt(uGroundAnchor, onSphere, octave).xyz;
+    if (finer > 0.0) {
+      vec4 craters = cratersAt(uGroundAnchor, onSphere, octave);
+      slope += finer * craters.xyz;
+      light += shown * craters.w;
+    } else light += shown * freshLightAt(uGroundAnchor, onSphere, octave);
   }
+  light *= uGroundCraters;
   return uGroundCraters * slope;
 }
 
@@ -3332,18 +3371,24 @@ float farDetailOctaves(float footprint) {
   return clamp(log2(6.2831853 / MAP_WIDTH * 1000.0 * uGroundRadius / footprint), 0.0, MAX_DETAIL_OCTAVES);
 }
 
-float mottleSeenFromAfar(vec3 up, float footprint) {
-  if (!groundMottledFromAfar()) return 0.0;
-  return (1.0 - uGroundCraters) * DETAIL_ALBEDO * detailNoise(up * MAP_WIDTH / 6.2831853, farDetailOctaves(footprint));
+float mottleOf(float detail) {
+  return (1.0 - uGroundCraters) * DETAIL_ALBEDO * detail;
 }
 
-vec3 bumpsSeenFromAfar(vec3 up, float footprint) {
+float mottleSeenFromAfar(vec3 up, float footprint) {
+  if (!groundMottledFromAfar()) return 0.0;
+  return mottleOf(detailNoise(up * MAP_WIDTH / 6.2831853, farDetailOctaves(footprint)));
+}
+
+vec3 bumpsSeenFromAfar(vec3 up, float footprint, out float mottle) {
   float octaves = farDetailOctaves(footprint);
+  mottle = 0.0;
   if (!groundMottledFromAfar() || octaves <= 0.0) return vec3(0.0);
   vec3 eastward = normalize(cross(vec3(0.0, 0.0, 1.0), up));
   vec3 northward = cross(up, eastward);
   vec3 inTexels = up * MAP_WIDTH / 6.2831853;
   float here = detailNoise(inTexels, octaves);
+  mottle = mottleOf(here);
   float towardEast = detailNoise(inTexels + FAR_BUMP_PROBE_TEXELS * eastward, octaves);
   float towardNorth = detailNoise(inTexels + FAR_BUMP_PROBE_TEXELS * northward, octaves);
   return uBodyMap[uGround].z * (1.0 - uGroundCraters) * ((towardEast - here) * eastward + (towardNorth - here) * northward) / FAR_BUMP_PROBE_TEXELS;
@@ -3356,13 +3401,13 @@ float freshCraterLight(vec3 offset, float footprint) {
   for (int octave = firstCraterOctave(uGroundRadius); octave <= CRATER_LAST_OCTAVE; octave++) {
     float shown = craterFade(craterCellMetres(octave), footprint, CRATER_CELLS_PER_FOOTPRINT_SEEN);
     if (shown <= 0.0) break;
-    light += shown * cratersAt(uGroundAnchor, onSphere, octave).w;
+    light += shown * freshLightAt(uGroundAnchor, onSphere, octave);
   }
   return uGroundCraters * light;
 }
 
-vec3 slopeFinerThanMesh(vec3 offset, float footprint, float meshSpacing, float ownMeshShare) {
-  vec3 slope = craterSlopeFinerThanMesh(offset, footprint, meshSpacing, ownMeshShare);
+vec3 slopeFinerThanMesh(vec3 offset, float footprint, float meshSpacing, float ownMeshShare, out float craterLight) {
+  vec3 slope = craterSlopeFinerThanMesh(offset, footprint, meshSpacing, ownMeshShare, craterLight);
   int coarsestMissing = max(0, int(floor(log2(ANCHOR_METRES / (8.0 * meshSpacing)))));
   int finestSeen = min(GROUND_OCTAVES - 1, int(ceil(log2(ANCHOR_METRES / (2.0 * footprint)))) - 2);
   float noiseRoughness = uGroundRoughness * (1.0 - NOISE_TRADED_FOR_CRATERS * uGroundCraters);
@@ -3868,13 +3913,17 @@ vec3 otherSunsInSky(vec3 ray, vec3 upHere) {
   return sky;
 }
 
-vec3 shadeGround(vec3 up, vec3 offset, vec3 normal, bool water, float t, float footprint, vec3 ray, vec3 sun, vec3 upHere, float sunVisible) {
+float drySurfaceGain(vec3 up, vec3 offset, float footprint) {
+  return (1.0 + freshCraterLight(offset, footprint)) * (1.0 + mottleSeenFromAfar(up, footprint));
+}
+
+vec3 shadeGround(vec3 up, vec3 offset, vec3 normal, bool water, float surfaceGain, float t, float footprint, vec3 ray, vec3 sun, vec3 upHere, float sunVisible) {
   bool invented = groundInvented();
   vec2 uv = groundUv(up);
   vec4 painted = invented ? inventedPaint(uv, footprint / (1000.0 * uGroundRadius)) : smoothMapTexel(uBodyColour, uv, groundLayer());
   vec3 albedo = invented || water ? painted.rgb : sharpEdged(painted.rgb, uv, groundLayer(), up, footprint / (1000.0 * uGroundRadius));
   if (invented) albedo *= 1.0 + inventedMottle(offset, footprint);
-  else if (!water) albedo *= (1.0 + freshCraterLight(offset, footprint)) * (1.0 + mottleSeenFromAfar(up, footprint));
+  else if (!water) albedo *= surfaceGain;
   vec3 seaAlbedo = invented ? INVENTED_OCEAN : OCEAN_ALBEDO;
   if (freshWater.x >= 0.0) seaAlbedo = mix(seaAlbedo, freshWater, smoothstep(0.0, RIVER_MEETS_SEA_METRES, riverLevel));
   albedo *= 1.0 + GROUND_GRAIN * grainAt(offset, footprint);
@@ -4201,21 +4250,18 @@ layout(location = 2) in float aWet;
 layout(location = 3) in vec3 aTowardParent;
 layout(location = 4) in vec3 aParentNormal;
 uniform vec3 uPatchFromCamera;
-uniform vec3 uPatchCentreKm;
 uniform vec3 uMorph;
 uniform vec3 uLocalRight;
 uniform vec3 uLocalUp;
 uniform vec3 uLocalForward;
 uniform vec2 uTanHalf;
-uniform vec4 uDetailTint;
+uniform vec3 uDetailTint;
 ${DETAIL_PLACING}
 const float ROCK_GRAIN_CELLS = 2.5;
 out vec4 vDetail;
-out vec4 vTint;
-out vec2 vUv;
+out vec3 vTint;
 out vec3 vFromCamera;
 out vec3 vNormal;
-out vec3 vUpward;
 out float vWet;
 out float vOwnMeshShare;
 void main() {
@@ -4225,21 +4271,19 @@ void main() {
   vec3 normal = mix(aParentNormal, aNormal, detail);
   vWet = aWet;
   vDetail = vec4(0.0);
-  vTint = vec4(1.0, 1.0, 1.0, 0.0);
+  vTint = vec3(1.0);
   if (uDetailShape.x > 0.5) {
     float climb;
     normal = aNormal;
     position = placeDetail(uPatchFromCamera, normal, climb);
     vWet = 0.0;
     vDetail = vec4(aPosition * ROCK_GRAIN_CELLS + 64.0 * aSeed, uDetailShape.x);
-    vTint = vec4(uDetailTint.rgb * (0.75 + 0.5 * detailRandom(7.0)) * mix(0.6, 1.0, climb), uDetailTint.a);
+    vTint = uDetailTint * (0.75 + 0.5 * detailRandom(7.0)) * mix(0.6, 1.0, climb);
   }
   vec3 fromCamera = uPatchFromCamera + position;
   vec3 seen = vec3(dot(fromCamera, uLocalRight), dot(fromCamera, uLocalUp), dot(fromCamera, uLocalForward));
-  vUv = vec2(0.0);
   vFromCamera = fromCamera;
   vNormal = normal;
-  vUpward = uPatchCentreKm + position / 1000.0;
   float depth = log2(max(seen.z, ${NEAREST_SEEN_METRES} * 0.5) / ${NEAREST_SEEN_METRES}) / log2(${FARTHEST_SEEN_METRES.toFixed(1)} / ${NEAREST_SEEN_METRES});
   gl_Position = vec4(seen.x / uTanHalf.x, seen.y / uTanHalf.y, (2.0 * depth - 1.0) * seen.z, seen.z);
 }`;
@@ -4317,9 +4361,6 @@ void main() {
 }`;
 
 const SUN_ON_GROUND = `
-in vec3 vFromCamera;
-in vec3 vNormal;
-in vec3 vUpward;
 uniform highp sampler2DArrayShadow uShadowMaps;
 uniform vec3 uShadowRight;
 uniform vec3 uShadowUp;
@@ -4349,21 +4390,104 @@ float sunVisibleAt(vec3 fromCamera, vec3 normal) {
   return 1.0;
 }`;
 
+const GROUND_SURFACE = `
+const uint GROUND_KIND = 0u;
+const uint WATER_KIND = 1u;
+const uint ROCK_KIND = 2u;
+const uint GRASS_KIND = 3u;
+const float BRIGHTEST_DETAIL_TINT = 1.5;
+const float TINT_STEPS = 1023.0;
+
+vec2 signAwayFromZero(vec2 v) {
+  return vec2(v.x < 0.0 ? -1.0 : 1.0, v.y < 0.0 ? -1.0 : 1.0);
+}
+
+uint packedDirection(vec3 direction) {
+  vec3 folded = direction / (abs(direction.x) + abs(direction.y) + abs(direction.z));
+  return packSnorm2x16(folded.z >= 0.0 ? folded.xy : (1.0 - abs(folded.yx)) * signAwayFromZero(folded.xy));
+}
+
+vec3 unpackedDirection(uint bits) {
+  vec2 folded = unpackSnorm2x16(bits);
+  float z = 1.0 - abs(folded.x) - abs(folded.y);
+  return normalize(vec3(z >= 0.0 ? folded : (1.0 - abs(folded.yx)) * signAwayFromZero(folded), z));
+}
+
+uint packedKindAndTint(uint kind, vec3 tint) {
+  uvec3 steps = uvec3(clamp(tint / BRIGHTEST_DETAIL_TINT, 0.0, 1.0) * TINT_STEPS + 0.5);
+  return kind | steps.r << 2 | steps.g << 12 | steps.b << 22;
+}
+
+uint unpackedKind(uint bits) {
+  return bits & 3u;
+}
+
+vec3 unpackedTint(uint bits) {
+  return vec3(uvec3(bits >> 2, bits >> 12, bits >> 22) & 1023u) / TINT_STEPS * BRIGHTEST_DETAIL_TINT;
+}
+
+uint packedMeshFineness(float spacing, float ownMeshShare) {
+  return packHalf2x16(vec2(log2(spacing), ownMeshShare));
+}
+
+vec2 unpackedMeshFineness(uint bits) {
+  vec2 fineness = unpackHalf2x16(bits);
+  return vec2(exp2(fineness.x), fineness.y);
+}`;
+
 export const PATCH_FRAGMENT = `#version 300 es
-${EYE_SHARED}
-${SUN_ON_GROUND}
+precision highp float;
+precision highp int;
+precision highp sampler3D;
+${GROUND_SURFACE}
+in vec3 vFromCamera;
+in vec3 vNormal;
 in float vWet;
 in vec4 vDetail;
-in vec4 vTint;
+in vec3 vTint;
 in float vOwnMeshShare;
-uniform vec4 uRockShadow;
 uniform float uPatchSpacing;
+uniform vec3 uDetailUp;
+uniform sampler3D uGroundDetail;
+layout(location = 0) out uvec4 outSurface;
+
+const float ROCK_GRAIN = 0.16;
+
+vec3 rockSlope(vec3 place) {
+  vec3 coarse = textureLod(uGroundDetail, place / ${GROUND_DETAIL_PERIOD_CELLS}.0, 0.0).rgb * 2.0 - 1.0;
+  vec3 fine = textureLod(uGroundDetail, place * 3.7 / ${GROUND_DETAIL_PERIOD_CELLS}.0, 0.0).rgb * 2.0 - 1.0;
+  return (coarse + fine) * ${GROUND_DETAIL_SLOPE_RANGE.toFixed(1)};
+}
+
+vec3 grainyRock(vec3 normal) {
+  vec3 slope = ROCK_GRAIN * rockSlope(vDetail.xyz);
+  return normalize(normal - (slope - uDetailUp * dot(slope, uDetailUp)));
+}
+
+void main() {
+  vec3 normal = normalize(vNormal);
+  bool rock = abs(vDetail.w - 1.0) < 0.5;
+  bool grass = vDetail.w > 1.5;
+  uint kind = rock ? ROCK_KIND : grass ? GRASS_KIND : vWet > 0.5 ? WATER_KIND : GROUND_KIND;
+  uint perKind = rock ? packedDirection(grainyRock(normal)) : packedMeshFineness(uPatchSpacing, vOwnMeshShare);
+  outSurface = uvec4(floatBitsToUint(length(vFromCamera)), packedDirection(normal), perKind, packedKindAndTint(kind, vTint));
+}`;
+
+export const GROUND_LIGHT_FRAGMENT = `#version 300 es
+${EYE_SHARED}
+${SUN_ON_GROUND}
+${GROUND_SURFACE}
+uniform highp usampler2D uGroundSurfaces;
+uniform vec3 uLocalRight;
+uniform vec3 uLocalUp;
+uniform vec3 uLocalForward;
+uniform vec4 uRockShadow;
+uniform float uRockGreyness;
 uniform vec4 uSeaWaves[${SEA_WAVES_DRAWN}];
 uniform vec3 uSea;
 
 const float ROCK_SHADOW_FADES_FROM = 0.8;
 const float ROCK_SHADOW_NORMAL_OFFSET_TEXELS = 0.75;
-const float ROCK_GRAIN = 0.16;
 const float TAU = 6.2831853;
 const float SEA_FLATTEST_LOOK = 0.02;
 
@@ -4380,7 +4504,7 @@ float sunPastRocks(vec3 fromCamera, vec3 normal) {
   return mix(lit * 0.25, 1.0, smoothstep(ROCK_SHADOW_FADES_FROM, SHADOW_MAP_EDGE, outward));
 }
 
-vec3 seaNormal(vec3 up, float footprint) {
+vec3 seaNormal(vec3 fromCamera, vec3 up, float footprint) {
   vec3 tilt = vec3(0.0);
   float bandsUnseen = uSea.z;
   for (int k = 0; k < ${SEA_WAVES_DRAWN}; k++) {
@@ -4390,31 +4514,41 @@ vec3 seaNormal(vec3 up, float footprint) {
     float shown = octaveFade(wavelength, footprint);
     bandsUnseen += 1.0 - shown;
     if (shown <= 0.0) continue;
-    tilt += shown * uSea.x * cos(uSeaWaves[k].w + dot(vFromCamera, perMetre)) * perMetre / wavenumber;
+    tilt += shown * uSea.x * cos(uSeaWaves[k].w + dot(fromCamera, perMetre)) * perMetre / wavenumber;
   }
   waterShininess = 2.0 / (uSea.y * bandsUnseen) - 2.0;
   return normalize(up - (tilt - up * dot(tilt, up)));
 }
 
-vec3 rockSlope(vec3 place) {
-  vec3 coarse = textureLod(uGroundDetail, place / ${GROUND_DETAIL_PERIOD_CELLS}.0, 0.0).rgb * 2.0 - 1.0;
-  vec3 fine = textureLod(uGroundDetail, place * 3.7 / ${GROUND_DETAIL_PERIOD_CELLS}.0, 0.0).rgb * 2.0 - 1.0;
-  return (coarse + fine) * ${GROUND_DETAIL_SLOPE_RANGE.toFixed(1)};
-}
-
 void main() {
-  float distance = length(vFromCamera);
-  vec3 ray = vFromCamera / distance;
+  uvec4 seen = texelFetch(uGroundSurfaces, ivec2(gl_FragCoord.xy), 0);
+  vec2 ndc = vUv * 2.0 - 1.0;
+  vec3 ray = normalize(uLocalForward + uLocalRight * ndc.x * uTanHalf.x + uLocalUp * ndc.y * uTanHalf.y);
+  float distance = uintBitsToFloat(seen.x);
+  vec3 fromCamera = ray * distance;
+  vec3 meshNormal = unpackedDirection(seen.y);
+  uint kind = unpackedKind(seen.w);
+  bool water = kind == WATER_KIND;
+  surfaceTint = vec4(unpackedTint(seen.w), kind == ROCK_KIND ? uRockGreyness : 0.0);
   vec3 sun = groundLocal(uBodySun[uGround].xyz);
-  vec3 up = normalize(vUpward);
-  bool water = vWet > 0.5;
+  vec3 up = normalize(uGroundCamera + fromCamera / 1000.0);
+  vec3 offset = uGroundFromAnchor + fromCamera;
   float footprint = max(distance * uPixelAngle, ${NEAREST_SEEN_METRES});
-  bool rock = abs(vDetail.w - 1.0) < 0.5;
-  surfaceTint = vTint;
-  vec3 slope = rock ? ROCK_GRAIN * rockSlope(vDetail.xyz) : water || vDetail.w > 1.5 ? vec3(0.0) : slopeFinerThanMesh(uGroundFromAnchor + vFromCamera, footprint, uPatchSpacing, vOwnMeshShare) + bumpsSeenFromAfar(up, footprint);
-  vec3 normal = water ? seaNormal(up, footprint / max(abs(dot(ray, up)), SEA_FLATTEST_LOOK)) : normalize(normalize(vNormal) - (slope - up * dot(slope, up)));
-  float sunVisible = sunVisibleAt(vFromCamera, normalize(vNormal)) * sunPastRocks(vFromCamera, normalize(vNormal));
-  vec3 lit = shadeGround(up, uGroundFromAnchor + vFromCamera, normal, water, distance / 1000.0, footprint, ray, sun, normalize(uGroundCamera), sunVisible);
+  vec3 normal = meshNormal;
+  float surfaceGain = 1.0;
+  if (water) normal = seaNormal(fromCamera, up, footprint / max(abs(dot(ray, up)), SEA_FLATTEST_LOOK));
+  else if (kind == GROUND_KIND) {
+    vec2 fineness = unpackedMeshFineness(seen.z);
+    float craterLight, mottle;
+    vec3 slope = slopeFinerThanMesh(offset, footprint, fineness.x, fineness.y, craterLight) + bumpsSeenFromAfar(up, footprint, mottle);
+    normal = normalize(meshNormal - (slope - up * dot(slope, up)));
+    surfaceGain = (1.0 + craterLight) * (1.0 + mottle);
+  } else {
+    if (kind == ROCK_KIND) normal = unpackedDirection(seen.z);
+    surfaceGain = drySurfaceGain(up, offset, footprint);
+  }
+  float sunVisible = sunVisibleAt(fromCamera, meshNormal) * sunPastRocks(fromCamera, meshNormal);
+  vec3 lit = shadeGround(up, offset, normal, water, surfaceGain, distance / 1000.0, footprint, ray, sun, normalize(uGroundCamera), sunVisible);
   outColour = vec4(lit, GROUND_HIT + distance / 1000.0);
 }`;
 
@@ -4454,6 +4588,9 @@ void main() {
 export const RIVER_FRAGMENT = `#version 300 es
 ${EYE_SHARED}
 ${SUN_ON_GROUND}
+in vec3 vFromCamera;
+in vec3 vNormal;
+in vec3 vUpward;
 in vec4 vFlow;
 in float vPixel;
 uniform float uMolten;
@@ -4502,7 +4639,7 @@ void main() {
     heat = mix(LAVA_MEAN_HEAT * (0.4 + 0.6 * smoothstep(0.0, 0.4, inwards)), heat, octaveFade(6.4, footprint));
     surfaceTint = vec4(vec3(0.35), 0.8);
     groundGlowHidden = true;
-    vec3 lit = shadeGround(up, offset, up, false, km, footprint, ray, sun, upHere, sunVisible);
+    vec3 lit = shadeGround(up, offset, up, false, drySurfaceGain(up, offset, footprint), km, footprint, ray, sun, upHere, sunVisible);
     float groundKelvin = inventedPaint(groundUv(up), footprint / (1000.0 * uGroundRadius)).a * HOTTEST_GROUND_KELVIN;
     float hottest = max(LEAST_FLOWING_LAVA_KELVIN, groundKelvin * LAVA_VEIN_KELVIN_SHARE);
     vec3 glow = thermalGlow(uGround, hottest * mix(FLOWING_CRUST_KELVIN_SHARE, 1.0, clamp(heat, 0.0, 1.0)));
@@ -4516,13 +4653,13 @@ void main() {
     float streaks = flowing(FOAM_CELL, 1.6, FOAM_STRETCH, 0.0).w * flowing(6.4, 1.6, FOAM_STRETCH, 0.0).w;
     freshWater = RIVER_ALBEDO * (1.0 + 1.5 * octaveFade(FOAM_CELL / FOAM_STRETCH, footprint) * (streaks - 0.25));
     riverLevel = vFlow.w;
-    colour = shadeGround(up, offset, normal, true, km, footprint, ray, sun, upHere, sunVisible);
+    colour = shadeGround(up, offset, normal, true, 1.0, km, footprint, ray, sun, upHere, sunVisible);
   }
   if (!sharpEdged) {
     float covered = min(1.0, vFlow.z / vPixel) * smoothstep(-1.0, 0.5, pixelsFromEdge);
     surfaceTint = vec4(1.0, 1.0, 1.0, 0.0);
     groundGlowHidden = false;
-    colour = mix(shadeGround(up, offset, up, false, km, footprint, ray, sun, upHere, sunVisible), colour, covered);
+    colour = mix(shadeGround(up, offset, up, false, drySurfaceGain(up, offset, footprint), km, footprint, ray, sun, upHere, sunVisible), colour, covered);
   }
   outColour = vec4(colour, GROUND_HIT + km);
   gl_FragDepth = log2(max(DRAWN_NEARER / gl_FragCoord.w, ${NEAREST_SEEN_METRES} * 0.5) / ${NEAREST_SEEN_METRES}) / log2(${FARTHEST_SEEN_METRES.toFixed(1)} / ${NEAREST_SEEN_METRES});

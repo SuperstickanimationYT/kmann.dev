@@ -576,15 +576,18 @@ function eclipsersOf(body, bodies) {
   if (body.kind === 'star') return [];
   const sunDistance = body.sunDistanceAu * KM_PER_AU;
   const sunRadius = Math.sin(body.sunAngularRadius);
-  return bodies
-    .filter((other) => other !== body && other.kind !== 'star' && other.kind !== 'mirror')
-    .map((other) => {
-      const offsetKm = subtract(other.fromSunKm, body.fromSunKm);
-      const along = dot(offsetKm, body.sunward);
-      const across = Math.hypot(...subtract(offsetKm, scale(body.sunward, along)));
-      return { offsetKm, radiusKm: other.radiusKm, reddens: Boolean(other.reddensEclipses), along, across };
-    })
-    .filter(({ along, across, radiusKm }) => along > 0 && along < sunDistance && across < body.radiusKm + radiusKm + along * sunRadius)
+  const [placeX, placeY, placeZ] = body.fromSunKm;
+  const [sunX, sunY, sunZ] = body.sunward;
+  const between = [];
+  for (const other of bodies) {
+    if (other === body || other.kind === 'star' || other.kind === 'mirror') continue;
+    const [x, y, z] = [other.fromSunKm[0] - placeX, other.fromSunKm[1] - placeY, other.fromSunKm[2] - placeZ];
+    const along = x * sunX + y * sunY + z * sunZ;
+    if (along <= 0 || along >= sunDistance) continue;
+    const across = Math.hypot(x - sunX * along, y - sunY * along, z - sunZ * along);
+    if (across < body.radiusKm + other.radiusKm + along * sunRadius) between.push({ offsetKm: [x, y, z], radiusKm: other.radiusKm, reddens: Boolean(other.reddensEclipses), along });
+  }
+  return between
     .sort((a, b) => b.radiusKm / b.along - a.radiusKm / a.along)
     .slice(0, ECLIPSERS_PER_BODY)
     .map(({ offsetKm, radiusKm, reddens }) => ({ offsetKm, radiusKm, reddens }));
