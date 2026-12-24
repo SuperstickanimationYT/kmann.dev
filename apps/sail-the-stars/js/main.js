@@ -953,6 +953,10 @@ function faceDirection(direction, up = game.ship.up) {
   aimView();
 }
 
+function pointShipWhereLooking() {
+  if (!agency.aboard()) faceDirection(game.basis.forward);
+}
+
 function turnHead(yaw, pitch) {
   const clamp = (value, limit) => Math.max(-limit, Math.min(limit, value));
   game.head = { yaw: clamp(game.head.yaw + yaw, SHIP.headYawLimit), pitch: clamp(game.head.pitch + pitch, SHIP.headPitchLimit) };
@@ -2600,7 +2604,7 @@ const fingers = createTwoFingerGesture({
     else zoomBy(factor);
   },
   rollBy(angle) {
-    if (warp || aim || glide || intro || menu) return;
+    if (warp || aim || glide || intro || menu || agency.aboard()) return;
     game.ship = turn(game.ship, 'forward', -angle);
     aimView();
   },
@@ -2702,7 +2706,7 @@ window.addEventListener('keydown', (event) => {
   else if (event.code === 'KeyT' && game.mode.rocket) agency.toggleSas();
   else if (event.code === 'KeyK' && game.mode.rocket) useTelescope();
   else if (event.code === 'KeyJ' && game.mode.interstellar) jump();
-  else if (event.code === 'KeyC') faceDirection(game.basis.forward);
+  else if (event.code === 'KeyC') pointShipWhereLooking();
   else if (event.code === 'KeyM' && game.mode.interstellar) toggleAtlas();
   else if (event.code === 'Comma' && game.mode.solarSystem) changeTime(game.mode.rocket ? slowerForward : slower);
   else if (event.code === 'Period' && game.mode.solarSystem) changeTime(game.mode.rocket ? fasterForward : faster);
@@ -2925,7 +2929,7 @@ window.addEventListener('resize', showPanelState);
 new ResizeObserver(() => stage.style.setProperty('--dock-height', `${dock.offsetHeight}px`)).observe(dock);
 showPanelState();
 showDockTips(dock, $('[data-tip]'));
-document.querySelectorAll('[data-align]').forEach((button) => button.addEventListener('click', () => faceDirection(game.basis.forward)));
+document.querySelectorAll('[data-align]').forEach((button) => button.addEventListener('click', pointShipWhereLooking));
 modeSelect.addEventListener('change', modeChosen);
 $('[data-select-form]').addEventListener('submit', (event) => {
   event.preventDefault();
