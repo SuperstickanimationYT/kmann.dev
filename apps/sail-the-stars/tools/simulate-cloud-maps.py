@@ -1,6 +1,7 @@
-"""Simulate weather on Earth-like planets and save the cloud maps Sail the Stars reuses on made-up worlds.
+"""Simulate weather on Earth-like planets and save the cloud maps Sail the Stars reuses on made-up worlds,
+both as they are and with north and south swapped.
 
-Usage: python tools/simulate-cloud-maps.py [--only MAP]   (needs numpy, scipy and Pillow; about ten minutes)
+Usage: python tools/simulate-cloud-maps.py [--only MAP]   (needs numpy, scipy and Pillow; about five minutes)
 
   1. A two-layer quasi-geostrophic model on the sphere, like Marshall & Molteni 1993, spins up jets, lows,
      highs and fronts from a warm equator and cold poles.
@@ -20,7 +21,7 @@ import numpy as np
 from PIL import Image
 from scipy.ndimage import gaussian_filter, map_coordinates
 
-MAPS = 10
+MAPS = 5
 WORKERS = 5
 OUT = Path(__file__).resolve().parent.parent / 'data' / 'clouds'
 COVER_SIZE = (2048, 1024)

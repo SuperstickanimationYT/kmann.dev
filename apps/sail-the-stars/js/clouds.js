@@ -1,7 +1,8 @@
 const MS_PER_DAY = 86400000;
 const CLOUD_LAP_DAYS = 40;
 
-export const SIMULATED_CLOUD_MAPS = 10;
+const SAVED_CLOUD_MAPS = 5;
+export const SIMULATED_CLOUD_MAPS = 2 * SAVED_CLOUD_MAPS;
 
 export const cloudTurn = (ms) => 2 * Math.PI * ((ms / (CLOUD_LAP_DAYS * MS_PER_DAY)) % 1);
 
@@ -10,9 +11,10 @@ const cloudImage = async (name, [width, height]) => {
   return createImageBitmap(await response.blob(), { colorSpaceConversion: 'none', resizeWidth: width, resizeHeight: height, resizeQuality: 'high' });
 };
 
-function coverBesideTops(cover, tops, [width, height]) {
+function coverBesideTops(cover, tops, [width, height], hemispheresSwapped) {
   const canvas = new OffscreenCanvas(width, height);
   const context = canvas.getContext('2d');
+  if (hemispheresSwapped) context.setTransform(1, 0, 0, -1, 0, height);
   context.globalCompositeOperation = 'lighter';
   for (const [image, colour] of [[cover, '#ff0000'], [tops, '#00ff00']]) {
     const tinted = new OffscreenCanvas(width, height);
@@ -35,8 +37,9 @@ export function loadCloudMapsOf(bodies, size, onLoaded, onFailed) {
   const wanted = bodies.map(({ invented }) => invented?.cloudMap).filter((layer) => layer !== undefined && !requested.has(layer));
   for (const layer of new Set(wanted)) {
     requested.add(layer);
-    Promise.all([cloudImage(`cover-${layer}`, size), cloudImage(`tops-${layer}`, size)])
-      .then(([cover, tops]) => onLoaded(layer, coverBesideTops(cover, tops, size)))
+    const saved = layer % SAVED_CLOUD_MAPS;
+    Promise.all([cloudImage(`cover-${saved}`, size), cloudImage(`tops-${saved}`, size)])
+      .then(([cover, tops]) => onLoaded(layer, coverBesideTops(cover, tops, size, layer >= SAVED_CLOUD_MAPS)))
       .catch(onFailed);
   }
 }
