@@ -3,6 +3,7 @@ import { MODEL_ATTRIBUTES, MODEL_FLOATS, SURFACE } from './model-builder.js';
 import { modelNamed } from './spacecraft-models.js';
 import { createExhaustView } from './rocket-exhaust.js';
 import { createGlowView, GLOW_REACH_METRES } from './reentry-glow.js';
+import { createSprayView } from './spray-view.js';
 import { FARTHEST_SEEN_METRES, FULLSCREEN_VERTEX, NEAREST_SEEN_METRES } from './shaders.js';
 import { cross, dot, normalize, scale, subtract } from './vectors.js';
 
@@ -15,6 +16,7 @@ const FILL = { sunlit: 0.09, eclipsed: 0.03, landed: 0.04 };
 const BOUNCE_SHARE = 0.3;
 const DUSTY_SHARE = { inAir: 0.28, airless: 0.12 };
 const SKY_SHARE = 0.5;
+const SPRAY_ALBEDO = 0.8;
 const SUN_SETS_BETWEEN = [-0.03, 0.03];
 const TWILIGHT_SINE = 0.1;
 const SPACE_LIGHT = { skyColour: [0, 0, 0], skyUp: [0, 0, 1] };
@@ -247,6 +249,7 @@ export function createCraftView(gl, emptyVao) {
   const buffers = new Map();
   const exhaustView = createExhaustView(gl, emptyVao);
   const glowView = createGlowView(gl, emptyVao);
+  const sprayView = createSprayView(gl, emptyVao);
 
   function programsReady() {
     programs ??= {
@@ -317,7 +320,9 @@ export function createCraftView(gl, emptyVao) {
         const spot = inAxes([view.basis.right, view.basis.up, view.basis.forward], seen.offsetKm).map((km) => km * 1000);
         const distance = Math.hypot(...spot);
         if ((seen.body.radiusKm * 1000 * 2) / distance / view.pixelAngle < SMALLEST_SHOWN_PIXELS) return null;
-        const radiusMetres = modelNamed(seen.body.model).radiusMetres + Math.max(seen.body.exhaust?.reachMetres ?? 0, seen.body.glow ? GLOW_REACH_METRES : 0);
+        const modelMetres = seen.body.model ? modelNamed(seen.body.model).radiusMetres : 0;
+        const sprayMetres = (seen.sprays ?? []).map((spray) => spray.reachM + 1000 * Math.hypot(...subtract(spray.offsetKm, seen.offsetKm)));
+        const radiusMetres = Math.max(modelMetres + Math.max(seen.body.exhaust?.reachMetres ?? 0, seen.body.glow ? GLOW_REACH_METRES : 0), ...sprayMetres);
         if (spot[2] < -radiusMetres) return null;
         const box = pixelBox(spot, radiusMetres, view, width, height);
         return box[2] > 0 && box[3] > 0 ? { ...seen, spot, distance, radiusMetres, box } : null;
@@ -341,11 +346,14 @@ export function createCraftView(gl, emptyVao) {
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LESS);
+      gl.activeTexture(gl.TEXTURE0 + DEPTH_UNIT);
+      gl.bindTexture(gl.TEXTURE_2D, groundDepth);
       gl.useProgram(program.program);
-      drawModel(program, seen, bodies, ground, groundDepth, view, light);
+      if (seen.body.model) drawModel(program, seen, bodies, ground, groundDepth, view, light);
       const glowingPoints = { toCamera: toCameraOf(axesOf(seen.body), view), offset: seen.spot, planes: planesOf(seen), view, groundOn: Boolean(groundDepth), depthUnit: DEPTH_UNIT };
       if (seen.body.exhaust) exhaustView.draw(seen.body.exhaust, glowingPoints);
       if (seen.body.glow) glowView.draw(seen.body.glow, glowingPoints);
+      for (const spray of seen.sprays ?? []) sprayView.draw(spray, sprayColour(seen, bodies, ground, light), glowingPoints);
       gl.disable(gl.DEPTH_TEST);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, resolved.framebuffer);
@@ -363,6 +371,13 @@ export function createCraftView(gl, emptyVao) {
       gl.disable(gl.BLEND);
       gl.disable(gl.SCISSOR_TEST);
     }
+  }
+
+  function sprayColour(seen, bodies, ground, light) {
+    const { body: parent } = bodies.find((other) => other.body.name === seen.body.parent);
+    const { direct, skyColour } = groundLight(seen, parent, ground);
+    const shone = light.map((value, k) => SPRAY_ALBEDO * (value * seen.body.sunlitShare * direct + skyColour[k]) + value * FILL.landed);
+    return shone.map((value) => Math.min(1, value) ** (1 / 2.2));
   }
 
   function drawModel(program, seen, bodies, ground, groundDepth, view, light) {
@@ -390,8 +405,6 @@ export function createCraftView(gl, emptyVao) {
       uGroundOn: groundDepth ? 1 : 0,
       uDust: body.landed ? [...squared(parentSeen.body.tint), ground?.settings.air ? DUSTY_SHARE.inAir : DUSTY_SHARE.airless] : [0, 0, 0, 0],
     });
-    gl.activeTexture(gl.TEXTURE0 + DEPTH_UNIT);
-    gl.bindTexture(gl.TEXTURE_2D, groundDepth);
     gl.uniform1i(program.uniforms.uGroundDepth, DEPTH_UNIT);
     const { vao, count } = buffersOf(body.model);
     gl.bindVertexArray(vao);

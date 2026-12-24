@@ -1591,6 +1591,14 @@ function lowestDistanceKm(holder, offsetKm) {
   return holder.radiusKm + (Math.max(height, waterLevel) + EYE_HEIGHT_METRES) / 1000;
 }
 
+function overWater(body, offsetKm) {
+  const ground = groundFor(body);
+  if (!ground || ground.rivers?.molten) return false;
+  const frame = groundFrame(toBodyLocal(body, offsetKm), body.radiusKm);
+  const { height, waterLevel } = groundHeightMetres(ground, frame.up, frame.anchor, frame.surfaceOffset, COLLISION_FOOTPRINT_METRES, riversUnder(body, ground, frame.up));
+  return waterLevel > height;
+}
+
 const groundUnderKm = (body, offsetKm) => (groundFor(body) ? lowestDistanceKm(body, offsetKm) : body.radiusKm);
 
 function followSolarSystem() {
@@ -1673,7 +1681,7 @@ function groundInView() {
   const seen = { body, settings, cameraLocalKm, frame, aboveGroundKm, blend: blend * blend * (3 - 2 * blend) };
   const { tanHalf, pixelAngle } = eyeView();
   const standing = solarCraft.filter((craft) => craft.landed && craft.parent === body.name && Math.hypot(...subtract(craft.localKm, cameraLocalKm)) < STANDING_SHADOWS_WITHIN_KM);
-  return { ...seen, standing, ...groundPatches.visible(seen, { basis: { right: toBodyLocal(body, game.basis.right), up: toBodyLocal(body, game.basis.up), forward: toBodyLocal(body, game.basis.forward) }, tanHalf, pixelAngle, sun: toBodyLocal(body, sunwardSeen(body)) }) };
+  return { ...seen, standing, splashes: agency.splashesOn(body), ...groundPatches.visible(seen, { basis: { right: toBodyLocal(body, game.basis.right), up: toBodyLocal(body, game.basis.up), forward: toBodyLocal(body, game.basis.forward) }, tanHalf, pixelAngle, sun: toBodyLocal(body, sunwardSeen(body)) }) };
 }
 
 function bodiesInView() {
@@ -2854,6 +2862,7 @@ const agency = createSpaceAgency({
   guideScene,
   letGo,
   lowestDistanceKm,
+  overWater,
   setRotatingWith,
   setTray,
   showStatus,

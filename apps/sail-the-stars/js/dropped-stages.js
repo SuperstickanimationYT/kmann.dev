@@ -51,7 +51,7 @@ export function stepDropped(stage, { near, airOf, solidGroundKm, ...flight }) {
   const touchKm = (body, positionKm) => solidGroundKm(body, positionKm) + lowestReachM(stage.solid, basis, normalize(positionKm)) / 1000;
   const rules = near ? { groundKm: touchKm, drag: { airOf, craft: { noseward: basis.forward, ...stage.shape } } } : { groundKm: ({ radiusKm }) => radiusKm, groundWatchShare: 1 };
   const moved = flown(stage.state, { ...flight, ...rules, pushKmS2: NO_PUSH });
-  return moved.landed ? null : { ...stage, basis, state: moved.state };
+  return { ...stage, basis, state: moved.state, landedMs: moved.landed ? moved.ms : null };
 }
 
 export const originKm = ({ state, solid, basis }) => add(state.positionKm, scale(centreOffsetKm(solid, basis), -1));

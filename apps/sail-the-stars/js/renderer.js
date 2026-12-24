@@ -25,6 +25,7 @@ import { speculationShown } from './speculation.js';
 import { createCraftView } from './craft-view.js';
 import { createAuroraView } from './auroras.js';
 import { createSea } from './sea-waves.js';
+import { splashUniforms } from './splash.js';
 import { createPlumeView } from './enceladus-plumes.js';
 import { MAP_SLOTS } from './map-slots.js';
 import { createMotionBlur } from './motion-blur.js';
@@ -1802,6 +1803,10 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     const sea = seaView.uniforms(ground.cameraLocalKm, seaSeconds);
     setUniforms(gl, groundLightProgram, { uSea: sea.uSea, uGrassTint: GRASS_TINT, uRockTint: ground.settings.rocks?.tint ?? NO_TINT, uRockGreyness: ground.settings.rocks?.greyness ?? 0 });
     setArray(gl, groundLightProgram, 'uSeaWaves', sea.waves, 4);
+    const splashes = splashUniforms(ground.splashes, ground.cameraLocalKm);
+    setUniforms(gl, groundLightProgram, { uSplashes: { int: splashes.count } });
+    setArray(gl, groundLightProgram, 'uSplashPlaces', splashes.places, 4);
+    setArray(gl, groundLightProgram, 'uSplashWaves', splashes.waves, 4);
     bindSeen(groundLightProgram, 'uGroundSurfaces', GROUND_SURFACES_UNIT, surfaces.texture);
     drawFullscreen();
   }

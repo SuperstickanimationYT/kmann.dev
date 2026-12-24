@@ -1,5 +1,5 @@
 {
-  "bytes": 9075047,
+  "bytes": 9089640,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -193,6 +193,8 @@
     "js/spacecraft-paths.js",
     "js/spacecraft.js",
     "js/speculation.js",
+    "js/splash.js",
+    "js/spray-view.js",
     "js/star-gatherer.js",
     "js/star-surface.js",
     "js/star-worker.js",
