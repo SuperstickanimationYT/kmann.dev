@@ -10,7 +10,7 @@ and averaged into CELL_PC cells as it arrives. Fetched slices are remembered in 
 interrupted download picks up where it stopped.
 
 ZGR23 extinction is turned into V-band extinction by Edenhofer et al.'s factor V_PER_ZGR23.
-data/dust/mapped-dust.webp: a lossless grey atlas of Z layers, ATLAS_COLUMNS across, lowest Z first,
+data/dust/mapped-dust.webp: a nearly lossless grey atlas of Z layers, ATLAS_COLUMNS across, lowest Z first,
 each layer with X running right and Y running down. Each grey codes the natural log of V magnitudes
 per parsec linearly between logLowest and logLowest + logSpan in mapped-dust.json; cells thinner
 than LOWEST_KEPT, or outside the map, get the lowest code.
@@ -39,6 +39,7 @@ REACH_PC = 1250
 V_PER_ZGR23 = 2.8
 LOWEST_KEPT = 1e-5
 CODES = 255
+ATLAS_QUALITY = 90
 ATLAS_COLUMNS = 10
 SOURCE_PER_CELL = CELL_PC // SOURCE_PC
 CELLS = SOURCE_SIDE // SOURCE_PER_CELL
@@ -118,7 +119,7 @@ def main(folder):
     sums, counts = streamed_sums(folder)
     codes, log_lowest, log_span = coded_cells(sums, counts)
     OUT.mkdir(exist_ok=True)
-    atlas_of(codes).save(OUT / 'mapped-dust.webp', lossless=True, method=6)
+    atlas_of(codes).save(OUT / 'mapped-dust.webp', quality=ATLAS_QUALITY, method=6)
     shape = {'cells': [CELLS, CELLS, LAYERS], 'atlasColumns': ATLAS_COLUMNS, 'cellPc': CELL_PC, 'reachPc': REACH_PC, 'logLowest': round(log_lowest, 5), 'logSpan': round(log_span, 5)}
     (OUT / 'mapped-dust.json').write_text(json.dumps(shape, indent=2) + '\n')
     print(shape)
