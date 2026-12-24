@@ -196,6 +196,21 @@ function placeYoungMap({ catalogue, shareOfYoung }, { axisU, axisV }, { sightlin
   return { reach: YOUNG_MAP_REACH_PC, size, pixelPc, values: surface, share: shareOfYoung, unit: (shareOfYoung * peak) / (totalWeight * pixelPc * pixelPc) };
 }
 
+function armPathInDisk(skyOffsetsArcsec, { axisU, axisV }, { sightline, skyNormal, distancePc }) {
+  const { east, north } = skyAxes(sightline);
+  const centre = sightline.map((s) => s * distancePc);
+  let turned = 0;
+  let before = null;
+  return skyOffsetsArcsec.map(([eastward, northward]) => {
+    const direction = normalize(sightline.map((s, i) => s + (eastward * east[i] + northward * north[i]) * ARCSEC));
+    const offset = velocityFromHeliocentric(diskPointToward(direction, centre, skyNormal));
+    const azimuth = Math.atan2(dot(offset, axisV), dot(offset, axisU));
+    if (before !== null) turned += Math.round((before - azimuth) / (2 * Math.PI));
+    before = azimuth;
+    return { radius: Math.hypot(...offset), azimuth: azimuth + 2 * Math.PI * turned };
+  });
+}
+
 function placeStructure(structure, { normal, scaleLength, scaleHeight, reach, diskAxes, regionSetting }) {
   const spin = normal.map((value) => (structure.turnsAgainstNormal ? -value : value));
   const across = Math.abs(spin[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
@@ -207,7 +222,8 @@ function placeStructure(structure, { normal, scaleLength, scaleHeight, reach, di
   const densest = Math.max(...Array.from({ length: PROFILE_STEPS }, (_, i) => gasProfile((i + 0.5) * step)));
   const rings = structure.rings.map((ring) => placeRing(ring, diskAxes));
   const youngMap = structure.starFormingRegions ? placeYoungMap(structure.starFormingRegions, { axisU, axisV }, regionSetting) : null;
-  const armMap = structure.arms.style ? traceArmMap(structure.arms, { scaleLength, reach, seed: structure.arms.seed }) : null;
+  const measuredPaths = structure.arms.measuredArcsec?.map((path) => armPathInDisk(path, { axisU, axisV }, regionSetting));
+  const armMap = structure.arms.style ? traceArmMap(structure.arms, { scaleLength, reach, seed: structure.arms.seed, measuredPaths }) : null;
   return {
     axisU,
     axisV,
