@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WDR Paper Computer &mdash; kmann314</title>
+<meta name="description" content="Write and run programs for the WDR Paper Computer, the 1983 teaching computer made of paper and matches. Runs the original language and a version with relative jumps.">
+<link rel="icon" href="../../assets/img/mark.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="../../assets/css/site.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div>
+    <h1>WDR Paper Computer</h1>
+    <p>Online interpreter</p>
+  </div>
+  <nav class="top-actions">
+    <button type="button" class="save-offline" data-save-offline hidden></button>
+    <a class="all-projects" href="../../">All projects</a>
+  </nav>
+</header>
+
+<main class="workspace" data-workspace>
+  <div class="rail" role="group" aria-label="Language version">
+    <button type="button" data-version="original"><span class="rail-icon">5</span>Original</button>
+    <button type="button" data-version="kmann314"><span class="rail-icon">&plusmn;5</span>kmann314</button>
+  </div>
+
+  <section class="pane editor-pane" data-editor-pane aria-label="Program">
+    <div class="pane-bar">
+      <button type="button" class="tab is-open" popovertarget="programs" title="Your programs" data-programs-button><span data-open-program></span></button>
+      <div class="pane-actions">
+        <button type="button" class="outlined" data-step>Step</button>
+        <button type="button" class="outlined visualize" data-visualize>Visualize</button>
+        <button type="button" class="run" data-run title="Run (Ctrl+Enter)"><span>Run</span></button>
+      </div>
+    </div>
+    <div class="programs" id="programs" popover data-programs>
+      <label>Name <input type="text" maxlength="60" autocomplete="off" data-program-name></label>
+      <div class="program-actions">
+        <button type="button" class="outlined" data-new-program>New program</button>
+        <button type="button" class="outlined" data-delete-program>Delete</button>
+      </div>
+      <div class="program-list" data-program-list></div>
+      <p>Programs save as you type, in this browser only. Clearing its site data deletes them, so keep a backup file.</p>
+      <div class="program-actions">
+        <button type="button" class="outlined" data-back-up>Back up to file</button>
+        <button type="button" class="outlined" data-restore>Restore from file</button>
+        <input type="file" accept=".json,application/json" aria-label="Backup file" hidden data-backup-file>
+      </div>
+      <p class="backup-notice" role="status" data-backup-notice></p>
+    </div>
+    <p class="save-warning" role="alert" hidden data-save-warning>This browser isn't saving your programs. Back them up to a file before you leave.</p>
+    <div class="scroller" data-scroller>
+      <div class="sheet">
+        <div class="rows" data-rows aria-hidden="true"></div>
+        <textarea data-source aria-label="Program source" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off"></textarea>
+      </div>
+    </div>
+  </section>
+
+  <div class="splitter" data-splitter role="separator" tabindex="0" aria-label="Resize the panes" aria-orientation="vertical" aria-valuemin="25" aria-valuemax="75" aria-valuenow="50"></div>
+
+  <section class="pane output-pane" data-output-pane aria-label="Results">
+    <div class="pane-bar">
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab" role="tab" id="output-tab" data-tab="output" aria-controls="output-panel" aria-selected="true">Output</button>
+        <button type="button" class="tab" role="tab" id="instructions-tab" data-tab="instructions" aria-controls="instructions-panel" aria-selected="false">Instructions</button>
+      </div>
+      <div class="pane-actions">
+        <button type="button" class="outlined" data-reset>Reset</button>
+      </div>
+    </div>
+
+    <div class="panel" id="output-panel" role="tabpanel" aria-labelledby="output-tab">
+      <div class="status">
+        <p class="message" role="status" data-message></p>
+        <p class="step-count" data-step-count></p>
+      </div>
+      <table>
+        <thead>
+          <tr><th scope="col">Register</th><th scope="col">Start</th><th scope="col">Now</th><th scope="col">Matches</th></tr>
+        </thead>
+        <tbody data-registers></tbody>
+      </table>
+      <label class="speed">Visualize speed
+        <input type="range" min="0" max="6" step="1" value="2" data-speed>
+        <output data-speed-value></output>
+      </label>
+    </div>
+
+    <div class="panel" id="instructions-panel" role="tabpanel" aria-labelledby="instructions-tab" hidden>
+      <dl class="instructions">
+        <dt><code>inc x</code></dt><dd>Add 1 match to register x.</dd>
+        <dt><code>dec x</code></dt><dd>Remove 1 match from register x. If it is empty, the program ends with an error.</dd>
+        <dt><code>jmp x</code></dt>
+        <dd data-only="original">Jump to line x. The first line is 1.</dd>
+        <dd data-only="kmann314">Jump x lines forward, or backward if x is negative. <code>jmp 1</code> goes to the next line, <code>jmp -1</code> to the line before, and <code>jmp 0</code> stays put forever.</dd>
+        <dt><code>isz x</code></dt><dd>Skip the next line if register x has 0 matches.</dd>
+        <dt><code>stp</code></dt><dd>End the program.</dd>
+      </dl>
+      <p>Text after <code>#</code> is a comment. Blank lines and comment lines get no line number, so jumps and skips ignore them.</p>
+      <p data-only="kmann314">Relative jumps keep working when you paste a block of code into another program. The editor shows the line each jump lands on.</p>
+      <p>You have 4 registers. Name a higher one in your program, up to 64, and it appears in the output.</p>
+      <p>Wolfgang Back and Ulrich Rohde made the paper computer for the German TV programme WDR Computerclub in 1983. You ran it by hand, with a pen on the current line and matches in the registers.</p>
+    </div>
+  </section>
+</main>
+
+<script type="module" src="js/main.js"></script>
+<script type="module" src="../../assets/js/offline.js"></script>
+</body>
+</html>

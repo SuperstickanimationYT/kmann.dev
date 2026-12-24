@@ -1,0 +1,20 @@
+{
+  "bytes": 54319,
+  "files": [
+    "./",
+    "index.html",
+    "js/editor.js",
+    "js/language.js",
+    "js/machine.js",
+    "js/main.js",
+    "js/program-menu.js",
+    "js/registers.js",
+    "js/splitter.js",
+    "js/store.js",
+    "manifest.webmanifest",
+    "style.css",
+    "../../assets/img/mark.svg",
+    "../../assets/css/site.css",
+    "../../assets/js/offline.js"
+  ]
+}
