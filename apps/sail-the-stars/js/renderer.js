@@ -1,4 +1,4 @@
-import { compileVariantForTarget, createByteTarget, createContext, createFullFloatTarget, createPrograms, createSurfaceTarget, createTarget, setUniforms, startProgram } from './gl.js';
+import { compileVariantForTarget, createByteTarget, createContext, createFullFloatTarget, createPrograms, createMaterialTarget, createSurfaceTarget, createTarget, setUniforms, startProgram, withStencil } from './gl.js';
 import { createInventedGround } from './invented-ground.js';
 import { SIMULATED_CLOUD_MAPS } from './clouds.js';
 import {
@@ -11,10 +11,10 @@ import { ARM_MAP_SIZE } from './galaxy-arms.js';
 import { createRandom } from './random.js';
 import { planckNanomaggies } from './warp.js';
 import {
-  BODIES_FRAGMENT, CAMERA_BODIES_FRAGMENT, CAMERA_STAR_FRAGMENT, CAMERA_STAR_VERTEX, CLOUD_BAKED_OCTAVES, CLOUD_BILLOWS_FRAGMENT, CLOUD_FRAGMENT, CLOUD_MAP_SIZE, CLOUD_NEARBY_FRAGMENT, CLOUD_NEARBY_WIDTH, DEVELOP_FRAGMENT, EARTH_CLOUDS, LAYERS_PER_MAP,
+  BODIES_FRAGMENT, CAMERA_BODIES_FRAGMENT, CAMERA_STAR_FRAGMENT, CAMERA_STAR_VERTEX, CLOUD_BAKED_OCTAVES, CLOUD_BILLOWS_FRAGMENT, CLOUD_FRAGMENT, CLOUD_KEPT_FRAGMENT, HAZE_FRAGMENT, HAZE_LOWEST_SCALES, CLOUD_MAP_SIZE, CLOUD_NEARBY_FRAGMENT, CLOUD_NEARBY_WIDTH, DEVELOP_FRAGMENT, EARTH_CLOUDS, LAYERS_PER_MAP,
   EYE_FRAGMENT, EYE_STAR_FRAGMENT, EYE_STAR_VERTEX, FULLSCREEN_VERTEX,
   GROUND_DETAIL_PERIOD_CELLS, GROUND_DETAIL_SLOPE_RANGE, GIANT_CELLS_FRAGMENT, GROUND_SKY_FRAGMENT, FILL_STAR_TRAIL, LATTICE_PERIOD, DISK_FADE_RADIUS_PIXELS, MAX_BODIES, MAX_HAZY, MAX_GALAXIES, MAX_NEBULAE, NOISE_SIZE, OTHER_SUNS_PER_BODY,
-  GROUND_LIGHT_FRAGMENT, PATCH_FRAGMENT, PATCH_VERTEX, RIVER_FRAGMENT, RIVER_VERTEX, SAMPLE_FRAGMENT, SAMPLE_LOG_FLOOR, SAMPLE_LOG_SPAN, ROCK_SHADOW_LAYER, SHADOW_CASCADES, SHADOW_FRAGMENT, SHADOW_VERTEX,
+  GROUND_KEPT_FRAGMENT, GROUND_LIGHT_FRAGMENT, GROUND_MATERIAL_FRAGMENT, PATCH_FRAGMENT, PATCH_VERTEX, RIVER_FRAGMENT, RIVER_VERTEX, SAMPLE_FRAGMENT, SAMPLE_LOG_FLOOR, SAMPLE_LOG_SPAN, ROCK_SHADOW_LAYER, SHADOW_CASCADES, SHADOW_FRAGMENT, SHADOW_VERTEX,
   SKY_FRAGMENT, SKY_FROM_CUBE_FRAGMENT, STAR_FACE_FRAGMENT, SURFACES_FRAGMENT, INVENTED_SURFACES_FRAGMENT, TABLE_HEIGHT, TABLE_ROWS, TABLE_WIDTH,
   FAINTEST_PHOTO_STAR, METER_FRAGMENT, UNRESOLVED_FARTHEST, UNRESOLVED_NEAREST, UNRESOLVED_STEPS,
   SIMULATED_CLOUD_SIZE, DUST_CLOUD_PC, DUST_OCTAVE_SHRINK,
@@ -46,7 +46,7 @@ import { apparentMagnitude, KM_PER_PC, longestRadiusKm, narrowAxis, SATURN_RING_
 import { lattice, mapCoordinates, PATCH_FLOATS, patchIndices } from './terrain.js';
 import { nebulaLight, nebulaRadius, STAR_FLOATS } from './stars.js';
 import { DISPLAY_GAMMA } from './exoplanets.js';
-import { cross, dot, normalize } from './vectors.js';
+import { cross, dot, normalize, scale, subtract } from './vectors.js';
 
 const NANOMAGGIES_PER_LIGHT_AT_PC = 1.169e9;
 const NOISE_SEED = 1;
@@ -255,6 +255,16 @@ const BODY_HEIGHT_UNIT = 6;
 const BODY_MAP_SIZE = [1024, 512];
 const GROUND_VIEW_UNIT = 7;
 const GROUND_SURFACES_UNIT = 7;
+const GROUND_MATERIAL_UNITS = { detail: 11, albedo: 12 };
+const KEPT_STENCIL = 1;
+const HAZE_UNITS = { light: 12, clear: 13 };
+const HAZE_SCREEN_SHARE = 1 / 4;
+const HAZE_PASS_OUTPUTS = 2;
+const EDGE_PIXELS_AROUND_BODY = 2;
+const WIDEST_BOXED_ANGLE = 1.4;
+const REFRESHED_TILE_ORDER = [0, 3, 1, 2];
+const SUN_TURN_KEEPING_MATERIAL = 0.002;
+const CLOUD_DRIFT_KEEPING_KM = 0.02;
 const SHADOW_MAP_UNIT = 8;
 const NO_MORPH = [0, 0, 1];
 const GROUND_DETAIL_UNIT = 9;
@@ -288,6 +298,7 @@ const SHADOWS_COARSENED_BY = 0.15;
 const TUFTS_THINNED_AT_REACH_SHARE = 0.7;
 const FEWEST_TUFTS_SHARE = 0.15;
 const GRASS_TINT = [1.05, 1.15, 0.85];
+const NO_TINT = [1, 1, 1];
 const NO_DETAIL = [0, 0, 0, 0];
 const RIVER_CYCLE_SECONDS = 1024;
 const BODY_KIND_CODES = { rocky: 0, clouded: 1, giant: 2, star: 3, ocean: 4, hazy: 5, mirror: 7 };
@@ -375,11 +386,10 @@ function hazeUniforms(shown) {
   };
 }
 
+const toBodyLocal = ({ meridian, north }, vector) => [dot(vector, meridian), dot(vector, cross(north, meridian)), dot(vector, north)];
+
 function bodyLocalBasis(body, { right, up, forward }) {
-  const { meridian, north } = body;
-  const east = [north[1] * meridian[2] - north[2] * meridian[1], north[2] * meridian[0] - north[0] * meridian[2], north[0] * meridian[1] - north[1] * meridian[0]];
-  const local = (v) => [meridian, east, north].map((axis) => v[0] * axis[0] + v[1] * axis[1] + v[2] * axis[2]);
-  return { uLocalRight: local(right), uLocalUp: local(up), uLocalForward: local(forward) };
+  return { uLocalRight: toBodyLocal(body, right), uLocalUp: toBodyLocal(body, up), uLocalForward: toBodyLocal(body, forward) };
 }
 
 function groundDetailTexels() {
@@ -573,10 +583,14 @@ const PROGRAM_SOURCES = {
   skyProgram: [FULLSCREEN_VERTEX, SKY_FRAGMENT],
   skyFromCubeProgram: [FULLSCREEN_VERTEX, SKY_FROM_CUBE_FRAGMENT],
   groundSkyProgram: [FULLSCREEN_VERTEX, GROUND_SKY_FRAGMENT],
+  cloudKeptProgram: [FULLSCREEN_VERTEX, CLOUD_KEPT_FRAGMENT],
   cloudProgram: [FULLSCREEN_VERTEX, CLOUD_FRAGMENT],
+  hazeProgram: [FULLSCREEN_VERTEX, HAZE_FRAGMENT],
   cloudNearbyProgram: [FULLSCREEN_VERTEX, CLOUD_NEARBY_FRAGMENT],
   cloudBillowsProgram: [FULLSCREEN_VERTEX, CLOUD_BILLOWS_FRAGMENT],
   patchProgram: [PATCH_VERTEX, PATCH_FRAGMENT],
+  groundKeptProgram: [FULLSCREEN_VERTEX, GROUND_KEPT_FRAGMENT],
+  groundMaterialProgram: [FULLSCREEN_VERTEX, GROUND_MATERIAL_FRAGMENT],
   groundLightProgram: [FULLSCREEN_VERTEX, GROUND_LIGHT_FRAGMENT],
   riverProgram: [RIVER_VERTEX, RIVER_FRAGMENT],
   shadowProgram: [SHADOW_VERTEX, SHADOW_FRAGMENT],
@@ -598,10 +612,11 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   const blackHoleView = createBlackHoleView(gl, emptyVao, { latticeUnit: LATTICE_UNIT });
   const inventedGround = createInventedGround(gl, { emptyVao, latticeUnit: LATTICE_UNIT, colourUnit: INVENTED_COLOUR_UNIT, landUnit: INVENTED_LAND_UNIT, heightUnit: BODY_HEIGHT_UNIT, heightLayerOf: (name) => mapSlotOf(name), heightRangeOf: (slot) => mapRanges[slot] });
   const {
-    skyProgram, skyFromCubeProgram, eyeProgram, surfacesProgram, inventedSurfacesProgram, bodiesProgram, groundSkyProgram, cloudProgram, cloudNearbyProgram, cloudBillowsProgram, patchProgram, groundLightProgram, riverProgram, shadowProgram,
+    skyProgram, skyFromCubeProgram, eyeProgram, surfacesProgram, inventedSurfacesProgram, bodiesProgram, groundSkyProgram, cloudKeptProgram, cloudProgram, hazeProgram, cloudNearbyProgram, cloudBillowsProgram, patchProgram, groundKeptProgram, groundMaterialProgram, groundLightProgram, riverProgram, shadowProgram,
     eyeStarProgram, cameraStarProgram, cameraBodiesProgram, developProgram, sampleProgram, meterProgram,
   } = await createPrograms(gl, PROGRAM_SOURCES, showProgress, {
-    cloudProgram: (program) => compileVariantForTarget(gl, program, CLOUD_PASS_OUTPUTS, emptyVao),
+    cloudProgram: (program) => compileVariantForTarget(gl, program, createTarget(gl, 1, 1, CLOUD_PASS_OUTPUTS), emptyVao),
+    groundMaterialProgram: (program) => compileVariantForTarget(gl, program, createMaterialTarget(gl, 1, 1), emptyVao),
   });
   let shadowMaps = null;
   const groundDetailTexture = (() => {
@@ -631,8 +646,11 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   let inventedSurfacesTarget = null;
   let cloudBillows = null;
   let cloudTargets = [];
+  let hazeTarget = null;
   let cloudFrame = 0;
   let previousCloudView = null;
+  let materialFrame = 0;
+  let previousMaterialView = null;
   let riverSeconds = 0;
   const seaView = createSea();
   let seaSeconds = 0;
@@ -1297,6 +1315,34 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     return bodiesSeenTargets;
   }
 
+  function screenBoxAround({ body, offsetKm }, { basis, tanHalf, pixelAngle }) {
+    const distance = Math.hypot(...offsetKm);
+    const reach = Math.asin(Math.min(1, longestRadiusKm(body) / distance)) + EDGE_PIXELS_AROUND_BODY * pixelAngle;
+    const ahead = dot(offsetKm, basis.forward) / distance;
+    const offAxis = Math.acos(Math.max(-1, Math.min(1, ahead)));
+    if (offAxis - reach > Math.atan(Math.hypot(...tanHalf))) return null;
+    const { width, height } = canvas;
+    if (offAxis + reach > WIDEST_BOXED_ANGLE) return [0, 0, width, height];
+    const spread = Math.tan(offAxis + reach) - Math.tan(offAxis);
+    const spanOn = (axis, tan, size) => {
+      const middle = dot(offsetKm, axis) / (ahead * distance);
+      const [from, to] = [middle - spread, middle + spread].map((edge) => Math.max(0, Math.min(size, (edge / tan * 0.5 + 0.5) * size)));
+      return [Math.floor(from), Math.ceil(to)];
+    };
+    const [left, right] = spanOn(basis.right, tanHalf[0], width);
+    const [bottom, top] = spanOn(basis.up, tanHalf[1], height);
+    return right > left && top > bottom ? [left, bottom, right - left, top - bottom] : null;
+  }
+
+  function drawOnlyAround(bodies, view) {
+    gl.enable(gl.SCISSOR_TEST);
+    for (const box of bodies.map((entry) => screenBoxAround(entry, view)).filter(Boolean)) {
+      gl.scissor(...box);
+      drawFullscreen();
+    }
+    gl.disable(gl.SCISSOR_TEST);
+  }
+
   function inventedSurfacesTargetFitting() {
     const { width, height } = canvas;
     if (inventedSurfacesTarget?.width === width && inventedSurfacesTarget.height === height) return inventedSurfacesTarget;
@@ -1312,15 +1358,22 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     const target = createTarget(gl, width, height);
     const depth = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, depth);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT32F, width, height);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH32F_STENCIL8, width, height);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.TEXTURE_2D, depth, 0);
     const surfaces = createSurfaceTarget(gl, width, height, depth);
-    groundTarget = { ...target, depth, surfaces, destroy: () => {
+    const materials = [0, 1].map(() => {
+      const material = createMaterialTarget(gl, width, height);
+      startAroundGround(material, depth);
+      return material;
+    });
+    previousMaterialView = null;
+    groundTarget = { ...target, depth, surfaces, materials, destroy: () => {
       target.destroy();
       surfaces.destroy();
+      materials.forEach((material) => material.destroy());
       gl.deleteTexture(depth);
     } };
     return groundTarget;
@@ -1421,7 +1474,6 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
         uPixelAngle: pixelAngle,
         uDetailShape: [grass ? 2 : 1, reachMetres, grass ? 1 : rocks.flatness, 0],
         uDetailUp: tile.up,
-        uDetailTint: grass ? GRASS_TINT : rocks.tint,
       });
       gl.bindVertexArray(vao);
       gl.drawElementsInstanced(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_SHORT, 0, shown);
@@ -1610,22 +1662,44 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     const wanted = [width, height].map((size) => Math.ceil(size * CLOUD_RESOLUTION_SHARE));
     if (cloudTargets[0]?.width === wanted[0] && cloudTargets[0].height === wanted[1]) return cloudTargets;
     cloudTargets.forEach((target) => target.destroy());
-    cloudTargets = [0, 1].map(() => createTarget(gl, ...wanted, CLOUD_PASS_OUTPUTS));
+    cloudTargets = [0, 1].map(() => withStencil(gl, createTarget(gl, ...wanted, CLOUD_PASS_OUTPUTS)));
     previousCloudView = null;
     return cloudTargets;
   }
 
   function cloudHistoryUniforms(ground) {
     const previous = previousCloudView?.body === ground.body.name ? previousCloudView : null;
-    if (!previous) return { uCloudHistoryOn: 0 };
+    if (!previous) return null;
     return {
       uCloudHistoryOn: 1,
       uPreviousLocalRight: previous.local.uLocalRight,
       uPreviousLocalUp: previous.local.uLocalUp,
       uPreviousLocalForward: previous.local.uLocalForward,
-      uPreviousGroundCamera: previous.camera,
+      uPreviousShiftKm: subtract(ground.cameraLocalKm, previous.camera),
       uPreviousTanHalf: previous.tanHalf,
     };
+  }
+
+  function bindCloudHistory(program, history, groundView) {
+    gl.useProgram(program.program);
+    bindSeen(program, 'uGroundView', GROUND_VIEW_UNIT, groundView.textures[0]);
+    bindSeen(program, 'uCloudHistory', CLOUD_HISTORY_UNIT, history.textures[0]);
+    bindSeen(program, 'uCloudHistoryDepth', CLOUD_HISTORY_DEPTH_UNIT, history.textures[1]);
+  }
+
+  function cloudsHeldStill({ body }) {
+    const { cloudTurn, sunLocal } = previousCloudView;
+    const drift = Math.abs((body.cloudTurn ?? 0) - cloudTurn) * body.radiusKm;
+    return drift < CLOUD_DRIFT_KEEPING_KM && Math.hypot(...subtract(toBodyLocal(body, body.sunward), sunLocal)) < SUN_TURN_KEEPING_MATERIAL;
+  }
+
+  function keepPastClouds(history, historyUniforms, view, ground, groundView) {
+    bindCloudHistory(cloudKeptProgram, history, groundView);
+    setUniforms(gl, cloudKeptProgram, { ...viewUniforms(view), ...bodyLocalBasis(ground.body, view.basis), ...historyUniforms, uRefreshedTile: { int: REFRESHED_TILE_ORDER[cloudFrame % REFRESHED_TILE_ORDER.length] } });
+    gl.stencilFunc(gl.ALWAYS, KEPT_STENCIL, KEPT_STENCIL);
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+    drawFullscreen();
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
   }
 
   function drawClouds(view, bodies, ground, groundView) {
@@ -1635,24 +1709,20 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     const history = targets[(cloudFrame + 1) % 2];
     gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
     gl.viewport(0, 0, target.width, target.height);
-    gl.useProgram(cloudProgram.program);
-    setUniforms(gl, cloudProgram, { ...viewUniforms(view), ...cloudHistoryUniforms(ground), uCloudFrame: cloudFrame });
-    gl.activeTexture(gl.TEXTURE0 + GROUND_VIEW_UNIT);
-    gl.bindTexture(gl.TEXTURE_2D, groundView.textures[0]);
-    gl.activeTexture(gl.TEXTURE0 + CLOUD_HISTORY_UNIT);
-    gl.bindTexture(gl.TEXTURE_2D, history.textures[0]);
-    gl.activeTexture(gl.TEXTURE0 + CLOUD_HISTORY_DEPTH_UNIT);
-    gl.bindTexture(gl.TEXTURE_2D, history.textures[1]);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.uniform1i(cloudProgram.uniforms.uGroundView, GROUND_VIEW_UNIT);
-    gl.uniform1i(cloudProgram.uniforms.uCloudHistory, CLOUD_HISTORY_UNIT);
-    gl.uniform1i(cloudProgram.uniforms.uCloudHistoryDepth, CLOUD_HISTORY_DEPTH_UNIT);
+    gl.clearStencil(0);
+    gl.clear(gl.STENCIL_BUFFER_BIT);
+    gl.enable(gl.STENCIL_TEST);
+    const historyUniforms = cloudHistoryUniforms(ground);
+    if (historyUniforms && cloudsHeldStill(ground)) keepPastClouds(history, historyUniforms, view, ground, groundView);
+    bindCloudHistory(cloudProgram, history, groundView);
+    setUniforms(gl, cloudProgram, { ...viewUniforms(view), uCloudHistoryOn: 0, ...historyUniforms, uCloudFrame: cloudFrame });
     gl.uniform1i(cloudProgram.uniforms.uGroundDetail, GROUND_DETAIL_UNIT);
     gl.uniform1i(cloudProgram.uniforms.uCloudBillows, CLOUD_BILLOWS_UNIT);
     setBodies(cloudProgram, bodies, ground);
-    gl.bindVertexArray(emptyVao);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    previousCloudView = { body: ground.body.name, local: bodyLocalBasis(ground.body, view.basis), camera: [...ground.cameraLocalKm], tanHalf: [...view.tanHalf] };
+    gl.stencilFunc(gl.NOTEQUAL, KEPT_STENCIL, KEPT_STENCIL);
+    drawFullscreen();
+    gl.disable(gl.STENCIL_TEST);
+    previousCloudView = { body: ground.body.name, cloudTurn: ground.body.cloudTurn ?? 0, sunLocal: toBodyLocal(ground.body, ground.body.sunward), local: bodyLocalBasis(ground.body, view.basis), camera: [...ground.cameraLocalKm], tanHalf: [...view.tanHalf] };
     return target;
   }
 
@@ -1669,7 +1739,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
 
   function startAroundGround({ framebuffer }, groundDepth) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, groundDepth, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.TEXTURE_2D, groundDepth, 0);
   }
 
   const aroundGround = (groundDepth, draw) => (groundDepth ? whereDepthIs(CLEAR_OF_GROUND, draw) : draw());
@@ -1677,7 +1747,8 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   function drawGroundSurfaces(surfaces, view, ground) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, surfaces.framebuffer);
     gl.clearDepth(1);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.clearStencil(0);
+    gl.clear(gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
     gl.depthFunc(gl.LESS);
     gl.useProgram(patchProgram.program);
     setUniforms(gl, patchProgram, { ...viewUniforms(view), ...bodyLocalBasis(ground.body, view.basis), uGroundDetail: { int: GROUND_DETAIL_UNIT } });
@@ -1685,10 +1756,51 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     drawPatches(patchProgram, ground.drawn, ground.cameraLocalKm);
   }
 
-  function lightGround(surfaces, view, bodies, ground, shadows) {
+  function keepPastMaterial(past, surfaces, view, ground, sunLocal) {
+    const { body, local, camera, tanHalf, sunLocal: pastSunLocal } = previousMaterialView ?? {};
+    if (body !== ground.body.name || Math.hypot(...subtract(sunLocal, pastSunLocal)) > SUN_TURN_KEEPING_MATERIAL) return;
+    gl.useProgram(groundKeptProgram.program);
+    setUniforms(gl, groundKeptProgram, {
+      ...viewUniforms(view),
+      ...bodyLocalBasis(ground.body, view.basis),
+      uPastShiftMetres: scale(subtract(ground.cameraLocalKm, camera), 1000),
+      uPastLocalRight: local.uLocalRight,
+      uPastLocalUp: local.uLocalUp,
+      uPastLocalForward: local.uLocalForward,
+      uPastTanHalf: tanHalf,
+      uRefreshedTile: { int: REFRESHED_TILE_ORDER[materialFrame % REFRESHED_TILE_ORDER.length] },
+    });
+    bindSeen(groundKeptProgram, 'uGroundSurfaces', GROUND_SURFACES_UNIT, surfaces.texture);
+    bindSeen(groundKeptProgram, 'uPastDetail', GROUND_MATERIAL_UNITS.detail, past.textures[0]);
+    bindSeen(groundKeptProgram, 'uPastAlbedo', GROUND_MATERIAL_UNITS.albedo, past.textures[1]);
+    gl.stencilFunc(gl.ALWAYS, KEPT_STENCIL, KEPT_STENCIL);
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+    drawFullscreen();
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+  }
+
+  function layMaterial({ surfaces, materials }, view, bodies, ground) {
+    materialFrame += 1;
+    const [material, past] = materialFrame % 2 ? materials : [materials[1], materials[0]];
+    const sunLocal = toBodyLocal(ground.body, ground.body.sunward);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, material.framebuffer);
+    gl.enable(gl.STENCIL_TEST);
+    keepPastMaterial(past, surfaces, view, ground, sunLocal);
+    useOnGround(groundMaterialProgram, view, bodies, ground, NO_SHADOWS);
+    bindSeen(groundMaterialProgram, 'uGroundSurfaces', GROUND_SURFACES_UNIT, surfaces.texture);
+    gl.stencilFunc(gl.NOTEQUAL, KEPT_STENCIL, KEPT_STENCIL);
+    drawFullscreen();
+    gl.disable(gl.STENCIL_TEST);
+    previousMaterialView = { body: ground.body.name, sunLocal, local: bodyLocalBasis(ground.body, view.basis), camera: [...ground.cameraLocalKm], tanHalf: [...view.tanHalf] };
+    return material;
+  }
+
+  function lightGround(surfaces, material, view, bodies, ground, shadows) {
     useOnGround(groundLightProgram, view, bodies, ground, shadows);
+    bindSeen(groundLightProgram, 'uMaterialDetail', GROUND_MATERIAL_UNITS.detail, material.textures[0]);
+    bindSeen(groundLightProgram, 'uMaterialAlbedo', GROUND_MATERIAL_UNITS.albedo, material.textures[1]);
     const sea = seaView.uniforms(ground.cameraLocalKm, seaSeconds);
-    setUniforms(gl, groundLightProgram, { uSea: sea.uSea, uRockGreyness: ground.settings.rocks?.greyness ?? 0 });
+    setUniforms(gl, groundLightProgram, { uSea: sea.uSea, uGrassTint: GRASS_TINT, uRockTint: ground.settings.rocks?.tint ?? NO_TINT, uRockGreyness: ground.settings.rocks?.greyness ?? 0 });
     setArray(gl, groundLightProgram, 'uSeaWaves', sea.waves, 4);
     bindSeen(groundLightProgram, 'uGroundSurfaces', GROUND_SURFACES_UNIT, surfaces.texture);
     drawFullscreen();
@@ -1714,8 +1826,11 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.activeTexture(gl.TEXTURE0);
     gl.enable(gl.DEPTH_TEST);
     drawGroundSurfaces(target.surfaces, view, ground);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
-    whereDepthIs(COVERED_BY_GROUND, () => lightGround(target.surfaces, view, bodies, ground, shadows));
+    whereDepthIs(COVERED_BY_GROUND, () => {
+      const material = layMaterial(target, view, bodies, ground);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
+      lightGround(target.surfaces, material, view, bodies, ground, shadows);
+    });
     whereDepthIs(CLEAR_OF_GROUND, () => drawSkyAroundGround(view, bodies, ground));
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LESS);
@@ -1727,6 +1842,30 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.bindVertexArray(null);
     const clouds = ground.settings.clouds ? drawClouds(view, bodies, ground, target) : null;
     return { ground: target.textures[0], depth: target.depth, clouds: clouds?.textures[0] ?? null, cloudDepth: clouds?.textures[1] ?? null };
+  }
+
+  function hazeTargetFitting() {
+    const wanted = [canvas.width, canvas.height].map((size) => Math.ceil(size * HAZE_SCREEN_SHARE));
+    if (hazeTarget?.width === wanted[0] && hazeTarget.height === wanted[1]) return hazeTarget;
+    hazeTarget?.destroy();
+    hazeTarget = createTarget(gl, ...wanted, HAZE_PASS_OUTPUTS);
+    return hazeTarget;
+  }
+
+  function hazeSeenAround({ body, settings, cameraLocalKm, blend }) {
+    const { scaleKm } = settings.air ?? { scaleKm: 0 };
+    return scaleKm > 0 && (blend < 1 || Math.hypot(...cameraLocalKm) - body.radiusKm > HAZE_LOWEST_SCALES * scaleKm);
+  }
+
+  function drawHaze(view, bodies, ground) {
+    const target = hazeTargetFitting();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
+    gl.viewport(0, 0, target.width, target.height);
+    gl.useProgram(hazeProgram.program);
+    setUniforms(gl, hazeProgram, viewUniforms(view));
+    setBodies(hazeProgram, bodies, ground, view.pixelAngle);
+    drawFullscreen();
+    return target;
   }
 
   function motionSeen({ view, cockpit, bodies, ground }) {
@@ -1831,7 +1970,8 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
       if (inventedShown) {
         startAroundGround(inventedSurfaces, coveringGround);
         useEyeView(inventedSurfacesProgram);
-        drawFullscreen();
+        if (warp || lens) drawFullscreen();
+        else drawOnlyAround(bodies.filter(({ body }) => body.invented), view);
       }
       startAroundGround(bodiesSeen.bodies, coveringGround);
       useEyeView(bodiesProgram);
@@ -1840,9 +1980,16 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
       drawFullscreen();
       drawGiantCells(bodies, view, useEyeView);
     });
+    const haze = groundView && hazeSeenAround(ground) ? drawHaze(view, bodies, ground) : null;
+    gl.viewport(0, 0, canvas.width, canvas.height);
     gl.bindFramebuffer(gl.FRAMEBUFFER, motion?.needed ? motionBlur.pictureFitting(canvas.width, canvas.height).framebuffer : null);
     useEyeView(eyeProgram);
     bindSeen(eyeProgram, 'uBodiesSeen', BODIES_SEEN_UNIT, bodiesSeen.bodies.texture);
+    setUniforms(gl, eyeProgram, { uHazeSeen: haze ? 1 : 0 });
+    if (haze) {
+      bindSeen(eyeProgram, 'uHazeLight', HAZE_UNITS.light, haze.textures[0]);
+      bindSeen(eyeProgram, 'uHazeClear', HAZE_UNITS.clear, haze.textures[1]);
+    }
     if (groundView) {
       gl.activeTexture(gl.TEXTURE0 + GROUND_VIEW_UNIT);
       gl.bindTexture(gl.TEXTURE_2D, groundView.ground);

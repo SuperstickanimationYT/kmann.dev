@@ -22,6 +22,7 @@ export const DISK_FADE_RADIUS_PIXELS = { gone: 0.5, whole: 2 };
 export const OTHER_SUNS_PER_BODY = 2;
 export const FILL_STAR_TRAIL = { points: 20, nearestPc: 0.25, coarseStepPc: 4096 };
 export const GROUND_HIT = 2;
+export const HAZE_LOWEST_SCALES = 0.8;
 const STAR_HIT_MARK = 2;
 export const SHUTTER_SHARE = 0.5;
 export const LONGEST_BLUR_PIXELS = 40;
@@ -1342,6 +1343,7 @@ const float POINT_SIGMA_PIXELS = 0.7;
 const float DETAIL_PERSISTENCE = 0.42;
 const float DETAIL_ALBEDO = 0.3;
 const float FAR_BUMP_PROBE_TEXELS = 0.35;
+const float FAR_DETAIL_OCTAVES_SEEN = 4.0;
 const float CLOUD_DETAIL = 0.25;
 const vec3 CLOUD_ALBEDO = vec3(0.95);
 const float OCEAN_GLINT = 0.6;
@@ -3289,6 +3291,7 @@ const float GROUND_GRAIN = 0.35;
 const int GRAIN_COARSEST_OCTAVE = 7;
 const int GRAIN_FINEST_OCTAVE = 12;
 const float GRAIN_PERSISTENCE = 0.75;
+const float GRAIN_SPREAD = sqrt((1.0 - pow(GRAIN_PERSISTENCE, 2.0 * float(GRAIN_FINEST_OCTAVE - GRAIN_COARSEST_OCTAVE + 1))) / (1.0 - GRAIN_PERSISTENCE * GRAIN_PERSISTENCE));
 const int GROUND_OCTAVES = ${GROUND_OCTAVES};
 
 ivec3 octaveCells(int octave) {
@@ -3319,14 +3322,14 @@ float valueOnTurnedLattice(mat3 turn, int octave, vec3 offset, float cell, int s
 float grainAt(vec3 offset, float footprint) {
   float total = 0.0;
   float weight = 1.0;
-  float weightSquares = 0.0;
   for (int octave = GRAIN_COARSEST_OCTAVE; octave <= GRAIN_FINEST_OCTAVE; octave++) {
     float cell = ANCHOR_METRES / float(2 << octave);
-    total += weight * octaveFade(cell, footprint) * (valueOnTurnedLattice(GRAIN_LATTICE_TURNS[octave % 3], octave, offset, cell, 900 + octave) - 0.5);
-    weightSquares += weight * weight;
+    float shown = octaveFade(cell, footprint);
+    if (shown <= 0.0) break;
+    total += weight * shown * (valueOnTurnedLattice(GRAIN_LATTICE_TURNS[octave % 3], octave, offset, cell, 900 + octave) - 0.5);
     weight *= GRAIN_PERSISTENCE;
   }
-  return total / sqrt(weightSquares);
+  return total / GRAIN_SPREAD;
 }
 
 vec3 onGroundSphere(vec3 offset) {
@@ -3368,7 +3371,7 @@ bool groundMottledFromAfar() {
 }
 
 float farDetailOctaves(float footprint) {
-  return clamp(log2(6.2831853 / MAP_WIDTH * 1000.0 * uGroundRadius / footprint), 0.0, MAX_DETAIL_OCTAVES);
+  return clamp(log2(6.2831853 / MAP_WIDTH * 1000.0 * uGroundRadius / footprint), 0.0, FAR_DETAIL_OCTAVES_SEEN);
 }
 
 float mottleOf(float detail) {
@@ -3414,7 +3417,8 @@ vec3 slopeFinerThanMesh(vec3 offset, float footprint, float meshSpacing, float o
   for (int octave = coarsestMissing; octave <= finestSeen; octave++) {
     float cell = ANCHOR_METRES / float(2 << octave);
     float finer = octaveFade(cell, footprint) - meshOctaveFade(cell, meshSpacing, ownMeshShare);
-    slope += max(finer, 0.0) * noiseRoughness * cell * groundDetail(octave, offset, cell, octave).xyz;
+    if (finer <= 0.0) continue;
+    slope += finer * noiseRoughness * cell * groundDetail(octave, offset, cell, octave).xyz;
   }
   return slope;
 }
@@ -3450,7 +3454,7 @@ float cameraAltitudeKm() {
   return uGroundExcess / (sqrt(uGroundRadius * uGroundRadius + uGroundExcess) + uGroundRadius);
 }
 
-const float HAZE_LOWEST_SCALES = 0.8;
+const float HAZE_LOWEST_SCALES = ${HAZE_LOWEST_SCALES.toFixed(1)};
 const float HAZE_FULL_SCALES = 2.8;
 
 float hazeSeenFromAbove() {
@@ -3609,7 +3613,7 @@ float cloudCoverageAt(vec3 up, float blurMetres) {
 }
 
 float cloudRegionalCoverage(float coverage, vec3 offset) {
-  if (uGroundCloudsMapped > 0.5) return coverage;
+  if (uGroundCloudsMapped > 0.5 || coverage * (1.0 + CLOUD_REGION_SWING) < CLOUD_LEAST_COVERAGE) return coverage;
   float region = 0.0;
   for (int i = 0; i < 3; i++) {
     int octave = CLOUD_REGION_OCTAVES[i];
@@ -3623,7 +3627,9 @@ float cloudCells(vec3 offset, float blurMetres, int octaves) {
   for (int i = 0; i < octaves; i++) {
     int octave = CLOUD_CELL_OCTAVES[i];
     float cell = ANCHOR_METRES / float(2 << octave);
-    cells += CLOUD_CELL_WEIGHTS[i] * octaveFade(cell, blurMetres) * (groundDetail(octave, offset, cell, 950 + i).w - 0.5);
+    float shown = octaveFade(cell, blurMetres);
+    if (shown <= 0.0) break;
+    cells += CLOUD_CELL_WEIGHTS[i] * shown * (groundDetail(octave, offset, cell, 950 + i).w - 0.5);
   }
   return 0.5 + CLOUD_CELL_CONTRAST * cells;
 }
@@ -3917,20 +3923,36 @@ float drySurfaceGain(vec3 up, vec3 offset, float footprint) {
   return (1.0 + freshCraterLight(offset, footprint)) * (1.0 + mottleSeenFromAfar(up, footprint));
 }
 
-vec3 shadeGround(vec3 up, vec3 offset, vec3 normal, bool water, float surfaceGain, float t, float footprint, vec3 ray, vec3 sun, vec3 upHere, float sunVisible) {
-  bool invented = groundInvented();
+const float SUN_LIGHTS_GROUND_ABOVE = -0.05;
+const float BRIGHTEST_ALBEDO = 1.5;
+
+struct GroundMaterial {
+  vec3 albedo;
+  float kelvin;
+  float sunThroughClouds;
+};
+
+GroundMaterial groundMaterial(vec3 up, vec3 offset, bool water, float surfaceGain, float footprint, vec3 sun) {
+  float throughClouds = dot(sun, up) > SUN_LIGHTS_GROUND_ABOVE ? sunThroughClouds(up, sun, offset, footprint) : 0.0;
+  if (water) return GroundMaterial(vec3(0.0), 0.0, throughClouds);
   vec2 uv = groundUv(up);
-  vec4 painted = invented ? inventedPaint(uv, footprint / (1000.0 * uGroundRadius)) : smoothMapTexel(uBodyColour, uv, groundLayer());
-  vec3 albedo = invented || water ? painted.rgb : sharpEdged(painted.rgb, uv, groundLayer(), up, footprint / (1000.0 * uGroundRadius));
-  if (invented) albedo *= 1.0 + inventedMottle(offset, footprint);
-  else if (!water) albedo *= surfaceGain;
-  vec3 seaAlbedo = invented ? INVENTED_OCEAN : OCEAN_ALBEDO;
-  if (freshWater.x >= 0.0) seaAlbedo = mix(seaAlbedo, freshWater, smoothstep(0.0, RIVER_MEETS_SEA_METRES, riverLevel));
+  float footprintInRadii = footprint / (1000.0 * uGroundRadius);
+  bool invented = groundInvented();
+  vec4 painted = invented ? inventedPaint(uv, footprintInRadii) : smoothMapTexel(uBodyColour, uv, groundLayer());
+  vec3 albedo = invented ? painted.rgb * (1.0 + inventedMottle(offset, footprint)) : sharpEdged(painted.rgb, uv, groundLayer(), up, footprintInRadii) * surfaceGain;
   albedo *= 1.0 + GROUND_GRAIN * grainAt(offset, footprint);
-  albedo = mix(albedo, vec3(dot(albedo, vec3(0.3, 0.5, 0.2))), surfaceTint.a) * surfaceTint.rgb;
+  float kelvin = painted.a * HOTTEST_GROUND_KELVIN;
+  bool glows = invented && uBodyMap[uGround].z > HOT_PLANET_KELVIN && kelvin > COOLEST_GLOW_KELVIN;
+  return GroundMaterial(albedo, glows ? lavaKelvin(kelvin, offset, footprint) : 0.0, throughClouds);
+}
+
+vec3 lightMaterial(GroundMaterial material, vec3 up, vec3 normal, bool water, float t, float footprint, vec3 ray, vec3 sun, vec3 upHere, float sunVisible) {
+  vec3 seaAlbedo = groundInvented() ? INVENTED_OCEAN : OCEAN_ALBEDO;
+  if (freshWater.x >= 0.0) seaAlbedo = mix(seaAlbedo, freshWater, smoothstep(0.0, RIVER_MEETS_SEA_METRES, riverLevel));
+  vec3 albedo = mix(material.albedo, vec3(dot(material.albedo, vec3(0.3, 0.5, 0.2))), surfaceTint.a) * surfaceTint.rgb;
   vec3 sunlight = sunlightThroughAir(sun, up) * uSunVisible;
   float sunHeight = dot(sun, up);
-  float shadow = sunHeight > -0.05 ? sunVisible * (1.0 - uGroundOvercast) * sunThroughClouds(up, sun, offset, footprint) : 0.0;
+  float shadow = sunHeight > SUN_LIGHTS_GROUND_ABOVE ? sunVisible * (1.0 - uGroundOvercast) * material.sunThroughClouds : 0.0;
   float skyDome = 0.5 + 0.5 * dot(normal, up);
   vec3 ambient = uGroundAir.w > 0.0 ? uGroundAir.rgb * (CLEAR_SKY_LIGHT + OVERCAST_SKY_LIGHT * uGroundOvercast * skyDome) * smoothstep(-0.15, 0.1, sunHeight) * skylightLeft() : vec3(0.0);
   vec3 lit;
@@ -3945,17 +3967,20 @@ vec3 shadeGround(vec3 up, vec3 offset, vec3 normal, bool water, float surfaceGai
   }
   vec3 ownTint = ownSunTint(uGround);
   lit = lit * ownTint + (water ? seaAlbedo : albedo) * otherSunsOnGround(normal, up);
-  if (!water) lit += cityLights(uGround, uv, footprint / (1000.0 * uGroundRadius), dot(-ray, up), sunHeight);
+  if (!water) lit += cityLights(uGround, groundUv(up), footprint / (1000.0 * uGroundRadius), dot(-ray, up), sunHeight);
   if (uGroundAir.w > 0.0) {
     float density = airDensityAlong(ray, t);
     float haze = (1.0 - exp(-t * density / uGroundGlow.w)) * (1.0 - hazeSeenFromAbove());
     lit = mix(lit, skyThrough(density, normalize(ray + upHere * 0.02), sun, upHere) * ownTint, haze);
   }
   lit *= uStarlight;
-  float groundKelvin = painted.a * HOTTEST_GROUND_KELVIN;
-  if (groundGlowHidden || !invented || uBodyMap[uGround].z <= HOT_PLANET_KELVIN || groundKelvin <= COOLEST_GLOW_KELVIN) return lit;
-  vec3 glow = thermalGlow(uGround, lavaKelvin(groundKelvin, offset, footprint));
+  if (groundGlowHidden || material.kelvin <= 0.0) return lit;
+  vec3 glow = thermalGlow(uGround, material.kelvin);
   return (lit + glow) / max(1.0, glow.r);
+}
+
+vec3 shadeGround(vec3 up, vec3 offset, vec3 normal, bool water, float surfaceGain, float t, float footprint, vec3 ray, vec3 sun, vec3 upHere, float sunVisible) {
+  return lightMaterial(groundMaterial(up, offset, water, surfaceGain, footprint, sun), up, normal, water, t, footprint, ray, sun, upHere, sunVisible);
 }
 
 vec4 skyOverGround(vec3 direction) {
@@ -4255,11 +4280,10 @@ uniform vec3 uLocalRight;
 uniform vec3 uLocalUp;
 uniform vec3 uLocalForward;
 uniform vec2 uTanHalf;
-uniform vec3 uDetailTint;
 ${DETAIL_PLACING}
 const float ROCK_GRAIN_CELLS = 2.5;
 out vec4 vDetail;
-out vec3 vTint;
+out float vShade;
 out vec3 vFromCamera;
 out vec3 vNormal;
 out float vWet;
@@ -4271,14 +4295,14 @@ void main() {
   vec3 normal = mix(aParentNormal, aNormal, detail);
   vWet = aWet;
   vDetail = vec4(0.0);
-  vTint = vec3(1.0);
+  vShade = 1.0;
   if (uDetailShape.x > 0.5) {
     float climb;
     normal = aNormal;
     position = placeDetail(uPatchFromCamera, normal, climb);
     vWet = 0.0;
     vDetail = vec4(aPosition * ROCK_GRAIN_CELLS + 64.0 * aSeed, uDetailShape.x);
-    vTint = uDetailTint * (0.75 + 0.5 * detailRandom(7.0)) * mix(0.6, 1.0, climb);
+    vShade = (0.75 + 0.5 * detailRandom(7.0)) * mix(0.6, 1.0, climb);
   }
   vec3 fromCamera = uPatchFromCamera + position;
   vec3 seen = vec3(dot(fromCamera, uLocalRight), dot(fromCamera, uLocalUp), dot(fromCamera, uLocalForward));
@@ -4395,45 +4419,74 @@ const uint GROUND_KIND = 0u;
 const uint WATER_KIND = 1u;
 const uint ROCK_KIND = 2u;
 const uint GRASS_KIND = 3u;
-const float BRIGHTEST_DETAIL_TINT = 1.5;
-const float TINT_STEPS = 1023.0;
+const float BRIGHTEST_SHADE = 1.5;
+const float FARTHEST_LOG_DISTANCE = 31.0;
+const float FINEST_LOG_SPACING = -12.0;
+const float LOG_SPACING_SPAN = 32.0;
+
+uint steps(float share, int bits) {
+  return uint(clamp(share, 0.0, 1.0) * float((1 << bits) - 1) + 0.5);
+}
+
+float shareOf(uint word, int from, int bits) {
+  uint most = uint((1 << bits) - 1);
+  return float((word >> from) & most) / float(most);
+}
 
 vec2 signAwayFromZero(vec2 v) {
   return vec2(v.x < 0.0 ? -1.0 : 1.0, v.y < 0.0 ? -1.0 : 1.0);
 }
 
-uint packedDirection(vec3 direction) {
+uint packedDirection(vec3 direction, int bits) {
   vec3 folded = direction / (abs(direction.x) + abs(direction.y) + abs(direction.z));
-  return packSnorm2x16(folded.z >= 0.0 ? folded.xy : (1.0 - abs(folded.yx)) * signAwayFromZero(folded.xy));
+  vec2 share = 0.5 + 0.5 * (folded.z >= 0.0 ? folded.xy : (1.0 - abs(folded.yx)) * signAwayFromZero(folded.xy));
+  return steps(share.x, bits) | steps(share.y, bits) << bits;
 }
 
-vec3 unpackedDirection(uint bits) {
-  vec2 folded = unpackSnorm2x16(bits);
+vec3 unpackedDirection(uint word, int bits) {
+  vec2 folded = 2.0 * vec2(shareOf(word, 0, bits), shareOf(word, bits, bits)) - 1.0;
   float z = 1.0 - abs(folded.x) - abs(folded.y);
   return normalize(vec3(z >= 0.0 ? folded : (1.0 - abs(folded.yx)) * signAwayFromZero(folded), z));
 }
 
-uint packedKindAndTint(uint kind, vec3 tint) {
-  uvec3 steps = uvec3(clamp(tint / BRIGHTEST_DETAIL_TINT, 0.0, 1.0) * TINT_STEPS + 0.5);
-  return kind | steps.r << 2 | steps.g << 12 | steps.b << 22;
+uvec4 packedSurface(float distance, uint kind, vec3 normal, uint extra) {
+  uint facing = packedDirection(normal, 15);
+  return uvec4(steps(log2(distance / ${NEAREST_SEEN_METRES}) / FARTHEST_LOG_DISTANCE, 16), facing & 0xffffu, facing >> 16 | kind << 14, extra);
 }
 
-uint unpackedKind(uint bits) {
-  return bits & 3u;
+float seenDistance(uvec4 surface) {
+  return ${NEAREST_SEEN_METRES} * exp2(shareOf(surface.x, 0, 16) * FARTHEST_LOG_DISTANCE);
 }
 
-vec3 unpackedTint(uint bits) {
-  return vec3(uvec3(bits >> 2, bits >> 12, bits >> 22) & 1023u) / TINT_STEPS * BRIGHTEST_DETAIL_TINT;
+uint seenKind(uvec4 surface) {
+  return surface.z >> 14;
+}
+
+vec3 seenNormal(uvec4 surface) {
+  return unpackedDirection(surface.y | (surface.z & 0x3fffu) << 16, 15);
 }
 
 uint packedMeshFineness(float spacing, float ownMeshShare) {
-  return packHalf2x16(vec2(log2(spacing), ownMeshShare));
+  return steps((log2(spacing) - FINEST_LOG_SPACING) / LOG_SPACING_SPAN, 10) | steps(ownMeshShare, 6) << 10;
 }
 
-vec2 unpackedMeshFineness(uint bits) {
-  vec2 fineness = unpackHalf2x16(bits);
-  return vec2(exp2(fineness.x), fineness.y);
+vec2 seenMeshFineness(uvec4 surface) {
+  return vec2(exp2(shareOf(surface.w, 0, 10) * LOG_SPACING_SPAN + FINEST_LOG_SPACING), shareOf(surface.w, 10, 6));
+}
+
+uint packedRock(vec3 smoothNormal, float shade) {
+  return packedDirection(smoothNormal, 5) | steps(shade / BRIGHTEST_SHADE, 6) << 10;
+}
+
+vec3 seenSmoothRockNormal(uvec4 surface) {
+  return unpackedDirection(surface.w, 5);
+}
+
+float seenShade(uvec4 surface) {
+  return BRIGHTEST_SHADE * (seenKind(surface) == ROCK_KIND ? shareOf(surface.w, 10, 6) : shareOf(surface.w, 0, 16));
 }`;
+
+export const REFRESHED_TILE_PIXELS = 8;
 
 export const PATCH_FRAGMENT = `#version 300 es
 precision highp float;
@@ -4444,7 +4497,7 @@ in vec3 vFromCamera;
 in vec3 vNormal;
 in float vWet;
 in vec4 vDetail;
-in vec3 vTint;
+in float vShade;
 in float vOwnMeshShare;
 uniform float uPatchSpacing;
 uniform vec3 uDetailUp;
@@ -4469,19 +4522,100 @@ void main() {
   bool rock = abs(vDetail.w - 1.0) < 0.5;
   bool grass = vDetail.w > 1.5;
   uint kind = rock ? ROCK_KIND : grass ? GRASS_KIND : vWet > 0.5 ? WATER_KIND : GROUND_KIND;
-  uint perKind = rock ? packedDirection(grainyRock(normal)) : packedMeshFineness(uPatchSpacing, vOwnMeshShare);
-  outSurface = uvec4(floatBitsToUint(length(vFromCamera)), packedDirection(normal), perKind, packedKindAndTint(kind, vTint));
+  uint extra = rock ? packedRock(normal, vShade) : grass ? steps(vShade / BRIGHTEST_SHADE, 16) : packedMeshFineness(uPatchSpacing, vOwnMeshShare);
+  outSurface = packedSurface(length(vFromCamera), kind, rock ? grainyRock(normal) : normal, extra);
 }`;
 
-export const GROUND_LIGHT_FRAGMENT = `#version 300 es
-${EYE_SHARED}
-${SUN_ON_GROUND}
+const GROUND_SEEN = `
 ${GROUND_SURFACE}
 uniform highp usampler2D uGroundSurfaces;
 uniform vec3 uLocalRight;
 uniform vec3 uLocalUp;
 uniform vec3 uLocalForward;
+
+vec3 localRay() {
+  vec2 ndc = vUv * 2.0 - 1.0;
+  return normalize(uLocalForward + uLocalRight * ndc.x * uTanHalf.x + uLocalUp * ndc.y * uTanHalf.y);
+}
+
+mat2x3 alongGround(vec3 up) {
+  vec3 first = normalize(cross(abs(up.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0), up));
+  return mat2x3(first, cross(up, first));
+}
+
+float footprintAt(float distance) {
+  return max(distance * uPixelAngle, ${NEAREST_SEEN_METRES});
+}`;
+
+export const GROUND_KEPT_FRAGMENT = `#version 300 es
+precision highp float;
+precision highp int;
+in vec2 vUv;
+uniform vec2 uTanHalf;
+uniform float uPixelAngle;
+${GROUND_SEEN}
+uniform sampler2D uPastDetail;
+uniform sampler2D uPastAlbedo;
+uniform vec3 uPastShiftMetres;
+uniform vec3 uPastLocalRight;
+uniform vec3 uPastLocalUp;
+uniform vec3 uPastLocalForward;
+uniform vec2 uPastTanHalf;
+uniform int uRefreshedTile;
+layout(location = 0) out vec4 outDetail;
+layout(location = 1) out vec4 outAlbedo;
+
+const float SAME_PLACE_LOG_DISTANCE = 0.1;
+
+void main() {
+  ivec2 tile = (ivec2(gl_FragCoord.xy) / ${REFRESHED_TILE_PIXELS}) & 1;
+  if (tile.x + 2 * tile.y == uRefreshedTile) discard;
+  float distance = seenDistance(texelFetch(uGroundSurfaces, ivec2(gl_FragCoord.xy), 0));
+  vec3 fromPast = localRay() * distance + uPastShiftMetres;
+  float ahead = dot(fromPast, uPastLocalForward);
+  vec2 pastUv = vec2(dot(fromPast, uPastLocalRight), dot(fromPast, uPastLocalUp)) / (max(ahead, 1e-6) * uPastTanHalf) * 0.5 + 0.5;
+  vec4 detail = textureLod(uPastDetail, pastUv, 0.0);
+  bool outOfView = ahead <= 0.0 || any(lessThan(pastUv, vec2(0.0))) || any(greaterThan(pastUv, vec2(1.0)));
+  if (outOfView || abs(detail.w - log2(length(fromPast))) > SAME_PLACE_LOG_DISTANCE) discard;
+  outDetail = vec4(detail.xyz, log2(distance));
+  outAlbedo = textureLod(uPastAlbedo, pastUv, 0.0);
+}`;
+
+export const GROUND_MATERIAL_FRAGMENT = `#version 300 es
+${EYE_SHARED}
+${GROUND_SEEN}
+layout(location = 1) out vec4 outAlbedo;
+
+void main() {
+  uvec4 seen = texelFetch(uGroundSurfaces, ivec2(gl_FragCoord.xy), 0);
+  float distance = seenDistance(seen);
+  vec3 fromCamera = localRay() * distance;
+  uint kind = seenKind(seen);
+  vec3 up = normalize(uGroundCamera + fromCamera / 1000.0);
+  vec3 offset = uGroundFromAnchor + fromCamera;
+  float footprint = footprintAt(distance);
+  vec2 slope = vec2(0.0);
+  float surfaceGain = 1.0;
+  if (kind == GROUND_KIND) {
+    vec2 fineness = seenMeshFineness(seen);
+    float craterLight, mottle;
+    slope = (slopeFinerThanMesh(offset, footprint, fineness.x, fineness.y, craterLight) + bumpsSeenFromAfar(up, footprint, mottle)) * alongGround(up);
+    surfaceGain = (1.0 + craterLight) * (1.0 + mottle);
+  } else if (kind != WATER_KIND) surfaceGain = drySurfaceGain(up, offset, footprint);
+  GroundMaterial material = groundMaterial(up, offset, kind == WATER_KIND, surfaceGain, footprint, groundLocal(uBodySun[uGround].xyz));
+  outColour = vec4(slope, material.kelvin > 0.0 ? material.kelvin : material.sunThroughClouds, log2(distance));
+  outAlbedo = vec4(material.albedo / BRIGHTEST_ALBEDO, 1.0);
+}`;
+
+export const GROUND_LIGHT_FRAGMENT = `#version 300 es
+${EYE_SHARED}
+${SUN_ON_GROUND}
+${GROUND_SEEN}
+uniform sampler2D uMaterialDetail;
+uniform sampler2D uMaterialAlbedo;
 uniform vec4 uRockShadow;
+uniform vec3 uRockTint;
+uniform vec3 uGrassTint;
 uniform float uRockGreyness;
 uniform vec4 uSeaWaves[${SEA_WAVES_DRAWN}];
 uniform vec3 uSea;
@@ -4521,34 +4655,27 @@ vec3 seaNormal(vec3 fromCamera, vec3 up, float footprint) {
 }
 
 void main() {
-  uvec4 seen = texelFetch(uGroundSurfaces, ivec2(gl_FragCoord.xy), 0);
-  vec2 ndc = vUv * 2.0 - 1.0;
-  vec3 ray = normalize(uLocalForward + uLocalRight * ndc.x * uTanHalf.x + uLocalUp * ndc.y * uTanHalf.y);
-  float distance = uintBitsToFloat(seen.x);
+  ivec2 pixel = ivec2(gl_FragCoord.xy);
+  uvec4 seen = texelFetch(uGroundSurfaces, pixel, 0);
+  vec4 detail = texelFetch(uMaterialDetail, pixel, 0);
+  bool glows = detail.z > 1.0;
+  GroundMaterial material = GroundMaterial(BRIGHTEST_ALBEDO * texelFetch(uMaterialAlbedo, pixel, 0).rgb, glows ? detail.z : 0.0, glows ? 1.0 : detail.z);
+  vec3 ray = localRay();
+  float distance = seenDistance(seen);
   vec3 fromCamera = ray * distance;
-  vec3 meshNormal = unpackedDirection(seen.y);
-  uint kind = unpackedKind(seen.w);
+  uint kind = seenKind(seen);
+  vec3 normal = seenNormal(seen);
+  vec3 meshNormal = kind == ROCK_KIND ? seenSmoothRockNormal(seen) : normal;
   bool water = kind == WATER_KIND;
-  surfaceTint = vec4(unpackedTint(seen.w), kind == ROCK_KIND ? uRockGreyness : 0.0);
+  if (kind == ROCK_KIND) surfaceTint = vec4(uRockTint * seenShade(seen), uRockGreyness);
+  else if (kind == GRASS_KIND) surfaceTint = vec4(uGrassTint * seenShade(seen), 0.0);
   vec3 sun = groundLocal(uBodySun[uGround].xyz);
   vec3 up = normalize(uGroundCamera + fromCamera / 1000.0);
-  vec3 offset = uGroundFromAnchor + fromCamera;
-  float footprint = max(distance * uPixelAngle, ${NEAREST_SEEN_METRES});
-  vec3 normal = meshNormal;
-  float surfaceGain = 1.0;
+  float footprint = footprintAt(distance);
   if (water) normal = seaNormal(fromCamera, up, footprint / max(abs(dot(ray, up)), SEA_FLATTEST_LOOK));
-  else if (kind == GROUND_KIND) {
-    vec2 fineness = unpackedMeshFineness(seen.z);
-    float craterLight, mottle;
-    vec3 slope = slopeFinerThanMesh(offset, footprint, fineness.x, fineness.y, craterLight) + bumpsSeenFromAfar(up, footprint, mottle);
-    normal = normalize(meshNormal - (slope - up * dot(slope, up)));
-    surfaceGain = (1.0 + craterLight) * (1.0 + mottle);
-  } else {
-    if (kind == ROCK_KIND) normal = unpackedDirection(seen.z);
-    surfaceGain = drySurfaceGain(up, offset, footprint);
-  }
+  else if (kind == GROUND_KIND) normal = normalize(meshNormal - alongGround(up) * detail.xy);
   float sunVisible = sunVisibleAt(fromCamera, meshNormal) * sunPastRocks(fromCamera, meshNormal);
-  vec3 lit = shadeGround(up, offset, normal, water, surfaceGain, distance / 1000.0, footprint, ray, sun, normalize(uGroundCamera), sunVisible);
+  vec3 lit = lightMaterial(material, up, normal, water, distance / 1000.0, footprint, ray, sun, normalize(uGroundCamera), sunVisible);
   outColour = vec4(lit, GROUND_HIT + distance / 1000.0);
 }`;
 
@@ -4665,8 +4792,7 @@ void main() {
   gl_FragDepth = log2(max(DRAWN_NEARER / gl_FragCoord.w, ${NEAREST_SEEN_METRES} * 0.5) / ${NEAREST_SEEN_METRES}) / log2(${FARTHEST_SEEN_METRES.toFixed(1)} / ${NEAREST_SEEN_METRES});
 }`;
 
-export const CLOUD_FRAGMENT = `#version 300 es
-${EYE_SHARED}
+const CLOUD_HISTORY = `
 uniform sampler2D uGroundView;
 
 const float UNBLOCKED_KM = 1e9;
@@ -4684,15 +4810,12 @@ float farthestGroundKm() {
 
 uniform sampler2D uCloudHistory;
 uniform sampler2D uCloudHistoryDepth;
-uniform float uCloudHistoryOn;
 uniform vec3 uPreviousLocalRight;
 uniform vec3 uPreviousLocalUp;
 uniform vec3 uPreviousLocalForward;
-uniform vec3 uPreviousGroundCamera;
+uniform vec3 uPreviousShiftKm;
 uniform vec2 uPreviousTanHalf;
-layout(location = 1) out vec4 outCloudDepth;
 
-const float CLOUD_HISTORY_WEIGHT = 0.85;
 const float CLOUD_HISTORY_DEPTH_TOLERANCE = 0.15;
 const float CLOUD_HISTORY_PARALLAX_PIXELS = 6.0;
 
@@ -4702,6 +4825,59 @@ vec2 previousUv(vec3 fromPrevious) {
   return vec2(dot(fromPrevious, uPreviousLocalRight) / (ahead * uPreviousTanHalf.x), dot(fromPrevious, uPreviousLocalUp) / (ahead * uPreviousTanHalf.y)) * 0.5 + 0.5;
 }
 
+bool seenInPrevious(vec3 fromPrevious, out vec2 uv) {
+  uv = previousUv(fromPrevious);
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return false;
+  float expected = length(fromPrevious);
+  float seenBefore = texture(uCloudHistoryDepth, uv).r;
+  bool parallaxShows = seenBefore <= 0.0 || length(uPreviousShiftKm) > CLOUD_HISTORY_PARALLAX_PIXELS * uPixelAngle * min(seenBefore, expected);
+  return !parallaxShows || abs(seenBefore - expected) <= CLOUD_HISTORY_DEPTH_TOLERANCE * expected;
+}`;
+
+export const CLOUD_KEPT_FRAGMENT = `#version 300 es
+precision highp float;
+precision highp int;
+in vec2 vUv;
+uniform vec2 uTanHalf;
+uniform float uPixelAngle;
+uniform vec3 uLocalRight;
+uniform vec3 uLocalUp;
+uniform vec3 uLocalForward;
+uniform int uRefreshedTile;
+const float GROUND_HIT = ${GROUND_HIT.toFixed(1)};
+${CLOUD_HISTORY}
+layout(location = 0) out vec4 outColour;
+layout(location = 1) out vec4 outCloudDepth;
+
+const float STANDING_STILL_KM = 1e-5;
+
+void main() {
+  ivec2 pixel = ivec2(gl_FragCoord.xy);
+  ivec2 tile = (pixel / ${REFRESHED_TILE_PIXELS}) & 1;
+  if (tile.x + 2 * tile.y == uRefreshedTile) discard;
+  vec2 ndc = vUv * 2.0 - 1.0;
+  vec3 ray = normalize(uLocalForward + uLocalRight * ndc.x * uTanHalf.x + uLocalUp * ndc.y * uTanHalf.y);
+  float km = texelFetch(uCloudHistoryDepth, pixel, 0).r;
+  vec2 uv;
+  if (km > 0.0) {
+    if (km > farthestGroundKm() || !seenInPrevious(ray * km + uPreviousShiftKm, uv)) discard;
+  } else {
+    uv = previousUv(ray);
+    bool turned = any(greaterThan(abs(uv - vUv), 0.1 / vec2(textureSize(uCloudHistory, 0))));
+    if (turned || length(uPreviousShiftKm) > STANDING_STILL_KM) discard;
+  }
+  outColour = textureLod(uCloudHistory, uv, 0.0);
+  outCloudDepth = vec4(km, 0.0, 0.0, 1.0);
+}`;
+
+export const CLOUD_FRAGMENT = `#version 300 es
+${EYE_SHARED}
+${CLOUD_HISTORY}
+uniform float uCloudHistoryOn;
+layout(location = 1) out vec4 outCloudDepth;
+
+const float CLOUD_HISTORY_WEIGHT = 0.7;
+
 void main() {
   vec3 ray = groundLocal(viewDirection());
   float depthKm;
@@ -4709,15 +4885,18 @@ void main() {
   outColour = current;
   outCloudDepth = vec4(depthKm, 0.0, 0.0, 1.0);
   if (uCloudHistoryOn < 0.5 || depthKm <= 0.0) return;
-  vec3 fromPrevious = uGroundCamera + ray * depthKm - uPreviousGroundCamera;
-  vec2 uv = previousUv(fromPrevious);
-  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return;
-  float expected = length(fromPrevious);
-  float seenBefore = texture(uCloudHistoryDepth, uv).r;
-  float movedKm = length(uGroundCamera - uPreviousGroundCamera);
-  bool parallaxShows = seenBefore <= 0.0 || movedKm > CLOUD_HISTORY_PARALLAX_PIXELS * uPixelAngle * min(seenBefore, expected);
-  if (parallaxShows && abs(seenBefore - expected) > CLOUD_HISTORY_DEPTH_TOLERANCE * expected) return;
+  vec2 uv;
+  if (!seenInPrevious(ray * depthKm + uPreviousShiftKm, uv)) return;
   outColour = mix(current, texture(uCloudHistory, uv), CLOUD_HISTORY_WEIGHT);
+}`;
+
+export const HAZE_FRAGMENT = `#version 300 es
+${EYE_SHARED}
+layout(location = 1) out vec4 outClear;
+void main() {
+  Haze haze = hazeAround(uGround, viewDirection());
+  outColour = vec4(haze.light, haze.clear.b);
+  outClear = vec4(haze.clear, 1.0);
 }`;
 
 export const EYE_FRAGMENT = `#version 300 es
@@ -4783,11 +4962,34 @@ vec3 sunGlare(vec3 direction) {
   return tint * spread * sunVisibleFromGround(toSun) * uGroundBlend * uSunSeen;
 }
 
+uniform sampler2D uHazeLight;
+uniform sampler2D uHazeClear;
+uniform float uHazeSeen;
+const float HAZE_EDGE = 0.02;
+
+bool hazeChangesAbruptly() {
+  ivec2 last = textureSize(uHazeLight, 0) - 1;
+  ivec2 corner = ivec2(floor(vUv * vec2(last + 1) - 0.5));
+  vec4 least = vec4(1.0);
+  vec4 most = vec4(0.0);
+  for (int i = 0; i < 4; i++) {
+    vec4 lightAndClearness = texelFetch(uHazeLight, clamp(corner + ivec2(i & 1, i >> 1), ivec2(0), last), 0);
+    least = min(least, lightAndClearness);
+    most = max(most, lightAndClearness);
+  }
+  return any(greaterThan(most - least, vec4(HAZE_EDGE)));
+}
+
+Haze smoothHazeAround(vec3 direction) {
+  if (uHazeSeen < 0.5 || hazeChangesAbruptly()) return hazeAround(uGround, direction);
+  return Haze(texture(uHazeLight, vUv).rgb, texture(uHazeClear, vUv).rgb);
+}
+
 Haze hazeAboveGround(vec3 direction) {
   if (uGroundAir.w <= 0.0) return NO_HAZE;
   float share = hazeSeenFromAbove();
   if (share <= 0.0) return NO_HAZE;
-  Haze haze = hazeAround(uGround, direction);
+  Haze haze = smoothHazeAround(direction);
   return Haze(haze.light * share, mix(vec3(1.0), haze.clear, share));
 }
 

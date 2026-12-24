@@ -352,7 +352,7 @@ export function createMotionBlur(gl, emptyVao) {
     if (!now || !before) return null;
     if (turnBetween(before.view.basis, now.view.basis) > CUT_RADIANS) return null;
     const groundShift = now.ground && before.ground?.name === now.ground.name ? subtract(now.ground.cameraLocalKm, before.ground.cameraLocalKm) : null;
-    const moved = movedBodies(before.bodies, now.bodies);
+    const moved = movedBodies(before.bodies, now.bodies).filter(({ body }) => !groundShift || body.name !== now.ground.name);
     return {
       before,
       now,
@@ -367,7 +367,7 @@ export function createMotionBlur(gl, emptyVao) {
     const { picture, velocity, tiles, fastest } = targetsFitting(width, height);
     const { view } = now;
     gl.useProgram(velocityProgram.program);
-    setMovedBodies(groundShift ? moved.filter(({ body }) => body.name !== now.ground.name) : moved);
+    setMovedBodies(moved);
     gl.uniform4fv(velocityProgram.uniforms.uWindows, cockpit.windows);
     gl.uniform2fv(velocityProgram.uniforms.uStruts, cockpit.struts);
     const localBases = groundShift
