@@ -1,5 +1,5 @@
 {
-  "bytes": 11564215,
+  "bytes": 11677907,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -80,6 +80,10 @@
     "data/spacecraft-paths.bin",
     "data/spacecraft-paths.json",
     "data/warp-optics.bin",
+    "fonts/barlow-400-latin.woff2",
+    "fonts/barlow-600-latin.woff2",
+    "fonts/d-din-400.woff2",
+    "fonts/d-din-700.woff2",
     "index.html",
     "js/agency-rules.js",
     "js/air-drag.js",
