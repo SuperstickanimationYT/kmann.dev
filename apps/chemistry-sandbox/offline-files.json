@@ -1,0 +1,15 @@
+{
+  "bytes": 54358,
+  "files": [
+    "./",
+    "app.js",
+    "index.html",
+    "sim.js",
+    "style.css",
+    "manifest.webmanifest",
+    "../../assets/img/mark.svg",
+    "../../assets/css/site.css",
+    "../../assets/css/app.css",
+    "../../assets/js/offline.js"
+  ]
+}
