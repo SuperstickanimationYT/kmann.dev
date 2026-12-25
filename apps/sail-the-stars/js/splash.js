@@ -54,4 +54,4 @@ export function splashUniforms(splashes = [], cameraLocalKm) {
   return { count: splashes.length, places, waves };
 }
 
-export const sprayOf = (splash, { offsetKm, up, ms }) => ({ offsetKm, up, seconds: secondsSince(splash, ms), craterM: splash.craterM, gravityMS2: splash.gravityMS2, seed: splash.seed, reachM: sprayReachM(splash) });
+export const sprayOf = (splash, { offsetKm, up, fixedTo, ms }) => ({ offsetKm, up, fixedTo, seconds: secondsSince(splash, ms), craterM: splash.craterM, gravityMS2: splash.gravityMS2, seed: splash.seed, reachM: sprayReachM(splash) });

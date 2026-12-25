@@ -5,7 +5,7 @@ const UNLIMITED_FUEL_STORAGE_KEY = 'sail-the-stars-unlimited-fuel';
 
 export const CHEATS = [
   { key: 'noGravity', name: 'No gravity', icon: 'icon-no-gravity', about: 'Nothing pulls on the rocket or its dropped stages, so they coast in straight lines. Worlds still circle as usual.' },
-  { key: 'indestructible', name: 'Indestructible', icon: 'icon-indestructible', about: 'Hitting the ground at any speed counts as a safe landing.' },
+  { key: 'indestructible', name: 'Indestructible', icon: 'icon-indestructible', about: 'Nothing on the rocket breaks: not from hitting the ground or a dropped stage, nor from reentry heat.' },
   { key: 'noDrag', name: 'No drag', icon: 'icon-no-drag', about: 'Air no longer slows the rocket, its parachute or its dropped stages.' },
   { key: 'noHeat', name: 'No reentry heat', icon: 'icon-no-heat', about: 'Air no longer heats the rocket, however fast it flies through.' },
   { key: 'daylight', name: '24/7 daylight', icon: 'icon-daylight', about: 'Every planet and moon is lit on the side you see, and wherever you land the sun stands overhead.' },

@@ -110,10 +110,17 @@ export const DEFAULT_DESIGN = {
 export const anglesOf = (copies) => Array.from({ length: copies }, (_, k) => (2 * Math.PI * k) / copies);
 const polar = (radius, angle) => [radius * Math.cos(angle), radius * Math.sin(angle)];
 
-export const copiesAroundRocket = ({ copies, around }) => around?.copies ?? copies;
+export const copiesBuilt = ({ copies, left }) => left?.of ?? copies;
+export const copiesAroundRocket = (entry) => entry.around?.copies ?? copiesBuilt(entry);
+export const inMiddle = ({ copies, left }) => copies === 1 && !left;
 export const copiesInRing = ({ copies, around }) => copies / (around?.copies ?? 1);
 
-export function placesOf({ x, copies, around, angle = 0, facing = angle }) {
+export function placesOf(entry) {
+  const built = placesBuilt({ ...entry, copies: copiesBuilt(entry) });
+  return entry.left ? entry.left.places.map((k) => built[k]) : built;
+}
+
+function placesBuilt({ x, copies, around, angle = 0, facing = angle }) {
   if (!around) return anglesOf(copies).map((turn) => ({ place: polar(x, turn + angle), facing: turn + facing, side: turn + angle }));
   return anglesOf(around.copies).flatMap((side) => {
     const [centreX, centreY] = polar(around.x, side);
@@ -464,10 +471,10 @@ function plateOf({ entry, top, bottom }) {
 }
 
 function endDragAreas(rects, coreRadiusM, plates) {
-  const columns = new Map([['core', rects.filter(({ entry }) => entry.copies === 1)]]);
+  const columns = new Map([['core', rects.filter(({ entry }) => inMiddle(entry))]]);
   for (const rect of rects) {
     const { entry, left } = rect;
-    if (entry.copies < 2 || entry.around || left < coreRadiusM - TOUCHING_M) continue;
+    if (inMiddle(entry) || entry.around || left < coreRadiusM - TOUCHING_M) continue;
     const key = `${entry.x} ${entry.copies}`;
     columns.set(key, [...(columns.get(key) ?? []), rect]);
   }
@@ -488,9 +495,9 @@ export function shapeOf(vehicle) {
   const solids = everyRect.filter(({ entry }) => !isPlate(entry.type));
   const rects = solids.length ? solids : everyRect;
   const lengthM = Math.max(...rects.map(({ top }) => top)) - Math.min(...rects.map(({ bottom }) => bottom));
-  const coreRadiusM = Math.max(...rects.filter(({ entry }) => entry.copies === 1).map(({ right }) => right), 0.5);
+  const coreRadiusM = Math.max(...rects.filter(({ entry }) => inMiddle(entry)).map(({ right }) => right), 0.5);
   const outerM = Math.max(coreRadiusM, ...rects.map(({ right }) => right));
-  return { kg: massKg(vehicle), ...endDragAreas(solids, coreRadiusM, plates), plates, sideAreaM2: solids.length ? lengthM * 2 * outerM : 0, lengthM, coreRadiusM, sideCentreM: sideCentreOf(outsideShrouds(rects)), canopyAtM: canopyAttachOf(rects), shieldedEnds: shieldedEnds(rects), shieldCurveCentresM: shieldCurveCentresM(rects) };
+  return { kg: massKg(vehicle), ...endDragAreas(solids, coreRadiusM, plates), plates, sideAreaM2: solids.length ? lengthM * 2 * outerM : 0, lengthM, coreRadiusM, sideCentreM: sideCentreOf(outsideShrouds(rects)), canopyAtM: canopyAttachOf(rects), shieldedEnds: shieldedEnds(rects), exposed: exposedParts(everyRect), shieldCurveCentresM: shieldCurveCentresM(rects) };
 }
 
 const copiesSeen = (entry) => Math.min(copiesInRing(entry), SIDE_COPIES_SEEN) * Math.min(entry.around?.copies ?? 1, SIDE_COPIES_SEEN);
@@ -504,7 +511,7 @@ function canopyAttachOf(rects) {
 }
 
 function coreEnds(rects) {
-  const core = rects.filter(({ entry }) => entry.copies === 1);
+  const core = rects.filter(({ entry }) => inMiddle(entry));
   if (!core.length) return {};
   return { tail: core.reduce((lowest, rect) => (rect.bottom < lowest.bottom ? rect : lowest)), nose: core.reduce((highest, rect) => (rect.top > highest.top ? rect : highest)) };
 }
@@ -514,6 +521,19 @@ const isShield = (rect) => rect?.entry.type === 'heatShield';
 function shieldedEnds(rects) {
   const ends = coreEnds(rects);
   return ['tail', 'nose'].filter((end) => isShield(ends[end]));
+}
+
+const spans = (outer, inner) => outer.left < inner.left + TOUCHING_M && outer.right > inner.right - TOUCHING_M;
+const idsOf = (rects) => rects.map(({ entry }) => entry.id);
+
+function exposedParts(rects) {
+  const ends = coreEnds(rects);
+  const uncovered = (end, isBeyond) => (isShield(ends[end]) ? [ends[end]] : rects.filter((rect) => !rects.some((other) => isBeyond(other, rect) && spans(other, rect))));
+  return {
+    tail: idsOf(uncovered('tail', (other, rect) => other.bottom < rect.bottom - TOUCHING_M)),
+    nose: idsOf(uncovered('nose', (other, rect) => other.top > rect.top + TOUCHING_M)),
+    side: idsOf(outsideShrouds(rects)),
+  };
 }
 
 function shieldCurveCentresM(rects) {
