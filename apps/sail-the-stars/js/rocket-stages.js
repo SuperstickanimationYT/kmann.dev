@@ -144,13 +144,19 @@ const sameAxis = (a, b) => a.x === b.x && a.copies === b.copies && a.around?.x =
 const crosses = (p, q) => overlap(p.left, p.right, q.left, q.right) && overlap(p.bottom, p.top, q.bottom, q.top);
 const fitsAcross = (inner, outer) => inner.left > outer.left - TOUCHING_M && inner.right < outer.right + TOUCHING_M;
 
-const holdsShroudOf = (separator, part) => !isEngine(part.type) && specOf(part).widthM > specOf(separator).widthM - TOUCHING_M;
+const asWideAs = (separator, part) => specOf(part).widthM > specOf(separator).widthM - TOUCHING_M;
 
 function shroudHeightM(separator, parts) {
+  const above = parts.filter((part) => sameAxis(part, separator) && part.y > rectOf(separator).top - TOUCHING_M && !isEngine(part.type) && asWideAs(separator, part));
+  const shields = above.filter(({ type }) => type === 'heatShield');
+  const pastShields = above.filter((part) => !shields.includes(part));
+  return shroudHeightUpToM(lowestOf(pastShields), separator, parts) || shroudHeightUpToM(lowestOf(shields), separator, parts);
+}
+
+function shroudHeightUpToM(top, separator, parts) {
+  if (!Number.isFinite(top)) return 0;
   const { left, right, top: bottom } = rectOf(separator);
-  const above = parts.filter((part) => sameAxis(part, separator) && part.y > bottom - TOUCHING_M && holdsShroudOf(separator, part));
-  if (!above.length) return 0;
-  const shroud = { left, right, bottom, top: lowestOf(above) };
+  const shroud = { left, right, bottom, top };
   const contents = parts.flatMap((part) => rectsOf(part).filter((rect) => crosses(rect, shroud)).map((rect) => ({ type: part.type, ...rect })));
   if (contents.some((rect) => !fitsAcross(rect, shroud) || SEES_OUT.has(rect.type))) return 0;
   let filledToM = bottom;
