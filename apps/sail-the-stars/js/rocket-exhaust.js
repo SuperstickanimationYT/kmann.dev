@@ -1,4 +1,4 @@
-import { GAS_PLACING, GAS_UNITS, startGasProgram } from './gas-view.js';
+import { GAS_PLACING, GAS_UNITS, gasProgram } from './gas-view.js';
 import { CORE_SHARE, FIELD, FLAME_ENDS_AT, WIDTHS_SEEN, plumeShapeOf, plumeTexels, reachAt } from './plume-field.js';
 import { add, cross, dot, normalize, scale } from './vectors.js';
 
@@ -12,6 +12,13 @@ const CONFINING_STEPS_PER_DOUBLING = 10;
 const COST = { pixels: 520000, steps: 28 };
 const WALL = { spread: 0.09, reachScales: 5.2, risesM: 0.28 };
 const SECONDS_WRAP = 1000;
+const EDDIES_PER_SECOND = 14;
+const EDDIES_PASSED_PER_SECOND = 38;
+const PAST = { seconds: 0.04, count: 26 };
+const PAST_KEPT_SECONDS = PAST.seconds * PAST.count;
+const FEWEST_PIXELS_LONG = 6;
+const FAINTEST_FLOW = 0.004;
+const SECONDS_TO_CHANGE = { plume: { rise: 0.35, fall: 0.35 }, jets: { rise: 0.08, fall: 0.08 } };
 
 const PLUME_FRAGMENT = `#version 300 es
 precision highp float;
@@ -24,7 +31,8 @@ uniform float uLength;
 uniform float uOffsetReach;
 uniform vec4 uEnvelope;
 uniform float uScale;
-uniform float uStrength;
+uniform float uPast[${PAST.count}];
+uniform float uShown;
 uniform float uDensity;
 uniform float uSoot;
 uniform float uSeconds;
@@ -74,7 +82,18 @@ vec2 insideWall(Sight sight) {
   return vec2(max(middle - sqrt(halfway), min(level.x, level.y)), min(middle + sqrt(halfway), max(level.x, level.y)));
 }
 
-float inColumn(vec3 place, out vec3 eddy, out float ragged) {
+float eddiesAlong(float along) {
+  float core = ${CORE_SHARE} * max(uEnvelope.x, uEnvelope.x + uEnvelope.y);
+  return log(1.0 + uEnvelope.w * along / core) * 0.55 / uEnvelope.w;
+}
+
+float flowedAgo(float seconds) {
+  float at = clamp(seconds / ${PAST.seconds.toFixed(2)}, 0.0, ${(PAST.count - 1.001).toFixed(3)});
+  int before = int(at);
+  return mix(uPast[before], uPast[before + 1], fract(at));
+}
+
+float inColumn(vec3 place, out vec3 eddy, out float ragged, out float fades) {
   float along = uTop - place.z;
   if (along <= 0.0) return -12.0;
   float width = halfWidth(along);
@@ -83,8 +102,9 @@ float inColumn(vec3 place, out vec3 eddy, out float ragged) {
   if (dot(across, across) > reach * reach) return -12.0;
   vec2 inLayer = 0.5 + 0.5 * across / reach;
   vec3 cells = vec3(${FIELD.across}, ${FIELD.across}, ${FIELD.along});
-  float core = ${CORE_SHARE} * max(uEnvelope.x, uEnvelope.x + uEnvelope.y);
-  eddy = vec3(across / (width + 0.4 * uOffsetReach) * 0.8, log(1.0 + uEnvelope.w * along / core) * 0.55 / uEnvelope.w);
+  eddy = vec3(across / (width + 0.4 * uOffsetReach) * 0.8, eddiesAlong(along));
+  float nearEnd = 1.0 - smoothstep(0.4, 1.0, along / uLength);
+  fades = nearEnd * nearEnd * (1.0 - smoothstep(0.8, 1.0, length(across) / reach));
   ragged = smoothstep(0.0, 0.25, along / uLength);
   return texture(uField, (vec3(inLayer, sqrt(along / uLength)) * (cells - 1.0) + 0.5) / cells).r;
 }
@@ -98,7 +118,7 @@ float alongWall(vec3 place, out vec3 eddy) {
   float landing = uOffsetReach + halfWidth(uHitAfter);
   float thick = ${WALL.spread} * (uHitAfter + outward) + 0.3 * landing;
   float spread = max(outward, landing);
-  eddy = vec3(away.xy * 4.0 + away.z, log(1.0 + outward / landing) * 5.0 + 0.7 * height / thick);
+  eddy = vec3(away.xy * 4.0 + away.z, eddiesAlong(uHitAfter) + log(1.0 + outward / landing) * 5.0 + 0.7 * height / thick);
   eddy.xy += 0.6 * height / thick;
   return log(uScale * uScale / (${(2 * Math.PI * 1.25 * FLAME_ENDS_AT).toFixed(3)} * spread * thick)) - 0.5 * height * height / (thick * thick) - 0.4 * smoothstep(0.0, landing, landing - outward) - 4.0 * smoothstep(0.55, 1.0, outward / uWallReach);
 }
@@ -114,7 +134,7 @@ void main() {
     return;
   }
   float stride = (span.y - span.x) / uSteps;
-  float flowed = uSeconds * 14.0;
+  float flowed = uSeconds * ${EDDIES_PER_SECOND.toFixed(1)};
   vec3 seen = vec3(0.0);
   float clear = 1.0;
   for (int i = 0; i < int(uSteps); i++) {
@@ -122,7 +142,8 @@ void main() {
     if (uGround.w + dot(place, uGround.xyz) < -0.3) continue;
     vec3 eddy;
     float ragged;
-    float gas = inColumn(place, eddy, ragged);
+    float fades;
+    float gas = inColumn(place, eddy, ragged, fades);
     if (uWallReach > 0.0) {
       vec3 wallEddy;
       float spreading = alongWall(place, wallEddy);
@@ -130,15 +151,18 @@ void main() {
         gas = spreading;
         eddy = wallEddy;
         ragged = 1.0;
+        fades = 1.0;
       }
     }
-    gas += uStrength;
+    float flow = flowedAgo(eddy.z / ${EDDIES_PASSED_PER_SECOND.toFixed(1)});
+    if (flow < ${FAINTEST_FLOW}) continue;
+    gas += log(flow);
     if (gas < -3.5) continue;
     vec2 swirl = swirlsAt(eddy - vec3(0.0, 0.0, flowed));
     gas += ragged * 3.4 * (swirl.r * 0.65 + swirl.g * 0.35 - 0.5);
     float flame = smoothstep(-0.6, 1.6, gas);
     float smoke = uSoot * (1.0 - flame) * smoothstep(-2.4, -0.6, gas);
-    float thickness = uDensity * (flame * exp(0.5 * clamp(gas, 0.0, 9.0)) + uSmokiness * smoke);
+    float thickness = uShown * uDensity * fades * smoothstep(0.0, 0.3, flow) * (flame * exp(0.5 * clamp(gas, 0.0, 9.0)) + uSmokiness * smoke);
     float covered = 1.0 - exp(-thickness * stride);
     float heat = 0.42 + 0.25 * gas + 0.35 * ragged * (swirl.g - 0.5);
     vec3 hot = mix(vec3(0.74, 0.83, 1.0) * (0.35 + 0.5 * clamp(heat, 0.0, 1.0)), mix(fireColour(clamp(heat, 0.0, 1.0)), vec3(1.0, 0.985, 0.93), smoothstep(1.0, 1.75, heat)), uSoot);
@@ -160,14 +184,14 @@ const stepped = (value, steps) => Math.round(value * steps) / steps;
 
 const airShareOf = (confiningPa) => Math.min(1, confiningPa / SEA_LEVEL_PA);
 
-function mainPlume(nozzles, throttle, seaLevels) {
+function mainPlume(nozzles, seaLevels) {
   const confiningPa = 2 ** stepped(Math.log2(seaLevels * SEA_LEVEL_PA + MADE_UP_THINNEST_AIR_PA), CONFINING_STEPS_PER_DOUBLING);
-  return { kind: 'plume', frame: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], throttle, confiningPa, nozzles };
+  return { kind: 'plume', frame: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], confiningPa, nozzles };
 }
 
 function sidewaysJets(push, [podsOutM, podsZ]) {
-  const strength = Math.min(1, Math.hypot(...push));
-  const toward = normalize(push.map((value) => stepped(value / strength, JET_AIM_STEPS)));
+  const length = Math.hypot(...push);
+  const toward = normalize(push.map((value) => stepped(value / length, JET_AIM_STEPS)));
   const frame = sidewaysOf(scale(toward, -1));
   const nozzles = Array.from({ length: PODS }, (_, pod) => {
     const angle = POD_FIRST_ANGLE + (pod * Math.PI) / 2;
@@ -175,18 +199,64 @@ function sidewaysJets(push, [podsOutM, podsZ]) {
     const share = Math.min(1, Math.max(0, dot(outward, toward)) + Math.max(0, toward[2]));
     return { place: inFrame(frame, add(scale(outward, podsOutM), [0, 0, podsZ])), radiusM: MADE_UP_JET.radiusM, thrustN: MADE_UP_JET.thrustN * share };
   }).filter(({ thrustN }) => thrustN > 0.05 * MADE_UP_JET.thrustN);
-  return { kind: 'jets', frame, throttle: strength, confiningPa: MADE_UP_JET.confiningPa, nozzles };
+  return { kind: 'jets', frame, confiningPa: MADE_UP_JET.confiningPa, nozzles };
 }
 
-export function exhaustOf({ pushInModel, groundUpInModel, groundMetres, nozzles, pods, seaLevels }) {
-  const [x, y, z] = pushInModel;
-  const throttle = Math.min(1, Math.max(0, z));
-  const sideways = [-x, -y, -Math.min(0, z)];
-  const flows = [];
-  if (throttle && nozzles.length) flows.push(mainPlume(nozzles, throttle, seaLevels));
-  if (Math.hypot(...sideways) > 1e-3) flows.push(sidewaysJets(sideways, pods));
-  if (!flows.length) return null;
-  return { flows, ground: groundUpInModel ? { up: groundUpInModel, metres: groundMetres } : null, seconds: (performance.now() / 1000) % SECONDS_WRAP };
+const strengthAt = (past, seconds) => {
+  const after = past.findIndex((one) => one.seconds >= seconds);
+  if (after === -1) return past[past.length - 1].strength;
+  if (after === 0) return past[0].seconds === seconds ? past[0].strength : 0;
+  const [from, to] = [past[after - 1], past[after]];
+  return from.strength + ((to.strength - from.strength) * (seconds - from.seconds)) / Math.max(1e-6, to.seconds - from.seconds);
+};
+
+function createFlow({ rise, fall }) {
+  let past = [];
+
+  function flowOn(wanted, seconds) {
+    const last = past[past.length - 1] ?? { seconds, strength: 0 };
+    const passed = Math.max(0, seconds - last.seconds);
+    const strength = wanted > last.strength ? Math.min(wanted, last.strength + passed / rise) : Math.max(wanted, last.strength - passed / fall);
+    past = [...past.filter((one) => one.seconds > seconds - PAST_KEPT_SECONDS - PAST.seconds), { seconds, strength }];
+    if (past.every((one) => one.strength < FAINTEST_FLOW)) {
+      if (!wanted) past = [];
+      return null;
+    }
+    return Float32Array.from({ length: PAST.count }, (_, k) => strengthAt(past, seconds - k * PAST.seconds));
+  }
+
+  return { flowOn, stop: () => (past = []), stopped: () => !past.length };
+}
+
+export function createExhaust() {
+  const flows = { plume: createFlow(SECONDS_TO_CHANGE.plume), jets: createFlow(SECONDS_TO_CHANGE.jets) };
+  let engines = [];
+  let sideways = null;
+
+  function enginesFlowing(firing, attached) {
+    const stillThere = engines.filter((engine) => attached.includes(engine));
+    if (!firing.length) return stillThere;
+    if (!firing.some((engine) => stillThere.includes(engine))) flows.plume.stop();
+    return firing;
+  }
+
+  function flowing({ pushInModel, groundUpInModel, groundMetres, firing, attached, nozzlesOf, pods, seaLevels }) {
+    const seconds = performance.now() / 1000;
+    const [x, y, z] = pushInModel;
+    engines = enginesFlowing(firing, attached);
+    const jetsPush = [-x, -y, -Math.min(0, z)];
+    const jetsWanted = Math.min(1, Math.hypot(...jetsPush));
+    if (jetsWanted > 1e-3) sideways = jetsPush;
+    const plumePast = engines.length ? flows.plume.flowOn(firing.length ? Math.min(1, Math.max(0, z)) : 0, seconds) : null;
+    const jetsPast = sideways ? flows.jets.flowOn(jetsWanted, seconds) : null;
+    const shown = [];
+    if (plumePast) shown.push({ ...mainPlume(nozzlesOf(engines), seaLevels), past: plumePast });
+    if (jetsPast) shown.push({ ...sidewaysJets(sideways, pods), past: jetsPast });
+    if (!shown.length) return null;
+    return { flows: shown, ground: groundUpInModel ? { up: groundUpInModel, metres: groundMetres } : null, seconds: seconds % SECONDS_WRAP };
+  }
+
+  return { flowing, stopped: () => Object.values(flows).every((flow) => flow.stopped()) };
 }
 
 function wallOf(shape, flow, ground) {
@@ -195,7 +265,7 @@ function wallOf(shape, flow, ground) {
   if (towardGround < 0.15) return null;
   const start = [...shape.middle, shape.topZ];
   const after = Math.max(0, (ground.metres + dot(start, ground.up)) / towardGround);
-  const reachM = WALL.reachScales * shape.scaleM * Math.sqrt(flow.throttle) - 0.5 * after;
+  const reachM = WALL.reachScales * shape.scaleM * Math.sqrt(Math.max(...flow.past)) - 0.5 * after;
   return reachM > 0 ? { after, hit: add(start, [0, 0, -after]), reachM } : null;
 }
 
@@ -210,7 +280,7 @@ function cornersOf({ middle, topZ, lengthM, ...shape }, wall, ground) {
 }
 
 export function createExhaustView(gl) {
-  const program = startGasProgram(gl, PLUME_FRAGMENT);
+  const program = gasProgram(gl, PLUME_FRAGMENT);
   const fields = new Map();
 
   function fieldOf({ kind, nozzles, confiningPa }) {
@@ -228,12 +298,12 @@ export function createExhaustView(gl) {
     return fields.get(kind);
   }
 
-  function gasesOf({ flows, ground, seconds }, { toCamera, spot, smoke }) {
+  function gasesOf({ flows, ground, seconds }, { toCamera, spot, smoke, pixelAngle }) {
     const cameraAxes = [0, 1, 2].map((axis) => toCamera.slice(axis * 3, axis * 3 + 3));
     const inCamera = (vector) => vector.map((value, axis) => scale(cameraAxes[axis], value)).reduce(add);
     return flows.map((flow) => {
       const { shape, texture } = fieldOf(flow);
-      const { frame, throttle, confiningPa, kind } = flow;
+      const { frame, past, confiningPa, kind } = flow;
       const nearby = ground && { ...ground, up: inFrame(frame, ground.up) };
       const wall = wallOf(shape, flow, nearby);
       const frameInCamera = frame.map(inCamera);
@@ -253,7 +323,8 @@ export function createExhaustView(gl) {
           uOffsetReach: shape.offsetM,
           uEnvelope: [shape.envelope.radiusM, shape.envelope.growthM, shape.envelope.slope, shape.envelope.spread],
           uScale: shape.scaleM,
-          uStrength: Math.log(throttle),
+          uPast: { floats: past },
+          uShown: Math.min(1, shape.lengthM / Math.hypot(...spot) / pixelAngle / FEWEST_PIXELS_LONG),
           uDensity: kind === 'jets' ? MADE_UP_JET.density : 0.45 * air ** 1.2,
           uSoot: kind === 'jets' ? 0 : Math.min(1, 0.12 + air ** 0.35),
           uSeconds: seconds,
@@ -268,5 +339,5 @@ export function createExhaustView(gl) {
     });
   }
 
-  return { gasesOf };
+  return { gasesOf, programs: [program] };
 }

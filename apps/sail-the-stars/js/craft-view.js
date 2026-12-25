@@ -5,7 +5,7 @@ import { createExhaustView } from './rocket-exhaust.js';
 import { createGlowView, GLOW_REACH_METRES } from './reentry-glow.js';
 import { createSprayView } from './spray-view.js';
 import { createBlastView } from './blast-view.js';
-import { boxHoldingBoth, createGasView, gasBox } from './gas-view.js';
+import { createGasView } from './gas-view.js';
 import { FARTHEST_SEEN_METRES, FULLSCREEN_VERTEX, NEAREST_SEEN_METRES } from './shaders.js';
 import { mayHideSun } from './sun-sight.js';
 import { cross, dot, normalize, scale, subtract } from './vectors.js';
@@ -324,27 +324,58 @@ export function createCraftView(gl, emptyVao, gasNoise) {
     return [left, bottom, right - left, top - bottom];
   }
 
-  function inView(craft, view, { bodies, ground, light, width, height }) {
+  function inView(craft, view, { width, height }) {
     return craft
       .map((seen) => {
         const spot = inAxes([view.basis.right, view.basis.up, view.basis.forward], seen.offsetKm).map((km) => km * 1000);
         const distance = Math.hypot(...spot);
         if ((seen.body.radiusKm * 1000 * 2) / distance / view.pixelAngle < SMALLEST_SHOWN_PIXELS) return null;
         const modelMetres = seen.body.model ? modelNamed(seen.body.model).radiusMetres : 0;
-        const sprayMetres = [...(seen.sprays ?? []), ...(seen.blasts ?? [])].map((flung) => flung.reachM + 1000 * Math.hypot(...subtract(flung.offsetKm, seen.offsetKm)));
+        const sprayMetres = (seen.sprays ?? []).map((flung) => flung.reachM + 1000 * Math.hypot(...subtract(flung.offsetKm, seen.offsetKm)));
         const radiusMetres = Math.max(modelMetres + (seen.body.glow ? GLOW_REACH_METRES : 0), ...sprayMetres);
-        const exhaust = seen.body.exhaust ? exhaustView.gasesOf(seen.body.exhaust, { toCamera: toCameraOf(axesOf(seen.body), view), spot, smoke: sprayColour(seen, bodies, ground, light) }) : [];
-        const boxes = [spot[2] >= -radiusMetres && pixelBox(spot, radiusMetres, view, width, height), exhaust.length && gasBox(exhaust, view, width, height)].filter((one) => one && one[2] > 0 && one[3] > 0);
-        if (!boxes.length) return null;
-        const box = boxes.reduce(boxHoldingBoth);
-        return { ...seen, spot, distance, radiusMetres, box, exhaust };
+        if (spot[2] < -radiusMetres) return null;
+        const box = pixelBox(spot, radiusMetres, view, width, height);
+        return box[2] > 0 && box[3] > 0 ? { ...seen, spot, distance, radiusMetres, box } : null;
       })
       .filter(Boolean)
       .sort((a, b) => b.distance - a.distance);
   }
 
-  function draw({ craft, bodies, ground, groundDepth, view, width, height, light, drawInto, cloudsBefore }) {
-    const shown = inView(craft, view, { bodies, ground, light, width, height }).filter((seen) => !bodies.some((other) => coveredBy(seen.offsetKm, other) && !(seen.body.landed && other.body.name === seen.body.parent)));
+  function draw(scene) {
+    const { bodies } = scene;
+    const uncovered = scene.craft.filter((seen) => !bodies.some((other) => coveredBy(seen.offsetKm, other) && !(seen.body.landed && other.body.name === seen.body.parent)));
+    const solids = inView(uncovered.filter(({ body, sprays }) => body.model || sprays?.length), scene.view, scene);
+    drawSolids(solids, scene);
+    drawGases(uncovered, solids.filter(({ body }) => body.model), scene);
+  }
+
+  function drawGases(craft, solids, { bodies, ground, groundDepth, view, width, height, light, drawInto, cloudsBefore }) {
+    if (craft.some(({ body }) => 'exhaust' in body)) gasView.prepare([...exhaustView.programs, ...blastView.programs]);
+    const smokeOf = (seen) => sprayColour(seen, bodies, ground, light);
+    const flames = craft.filter(({ body }) => body.exhaust).flatMap((seen) => {
+      const spot = scale(inAxes([view.basis.right, view.basis.up, view.basis.forward], seen.offsetKm), 1000);
+      return exhaustView.gasesOf(seen.body.exhaust, { toCamera: toCameraOf(axesOf(seen.body), view), spot, smoke: smokeOf(seen), pixelAngle: view.pixelAngle }).map((gas) => ({ ...gas, offsetKm: seen.offsetKm }));
+    });
+    const flung = craft.flatMap((seen) => (seen.blasts ?? []).map((blast) => ({ blast, smoke: smokeOf(seen), sunward: seen.body.sunward })));
+    if (!flames.length && !flung.length) return;
+    const toCameraFrom = (body) => toCameraOf(axesOf(body), view);
+    const planes = solids.map(planesOf);
+    gasView.draw(
+      { fireballs: flung.length ? blastView.gasOf(flung, view, toCameraFrom) : null, flames, drawSparks: (hiding) => blastView.drawSparks(flung, view, toCameraFrom, hiding) },
+      {
+        view,
+        width,
+        height,
+        groundDepth,
+        drawInto,
+        cloudsBefore,
+        solids: solids.map((seen) => (shared) => drawModelDepth(seen, view, shared)),
+        planes: [Math.min(...planes.map(([near]) => near), 1), Math.max(...planes.map(([, far]) => far), 2)],
+      },
+    );
+  }
+
+  function drawSolids(shown, { bodies, ground, groundDepth, view, width, height, light, drawInto, cloudsBefore }) {
     if (!shown.length) return;
     const { craft: program, composite } = programsReady();
     const { framebuffer, resolved } = targetFitting(width, height);
@@ -366,10 +397,6 @@ export function createCraftView(gl, emptyVao, gasNoise) {
       if (seen.body.glow) glowView.draw(seen.body.glow, glowingPoints);
       const fixedTo = (body) => ({ ...glowingPoints, toCamera: toCameraOf(axesOf(body), view) });
       for (const spray of seen.sprays ?? []) sprayView.draw(spray, sprayColour(seen, bodies, ground, light), fixedTo(spray.fixedTo));
-      const blasts = seen.blasts ?? [];
-      const fireballs = blasts.map((blast) => blastView.gasOf(blast, { toCamera: toCameraOf(axesOf(blast.fixedTo), view), view, smoke: sprayColour(seen, bodies, ground, light), sunward: seen.body.sunward }));
-      gasView.draw([...seen.exhaust, ...fireballs], { framebuffer, box: seen.box, width, height, view, planes: planesOf(seen), groundDepth, drawCraftDepth: seen.body.model ? () => drawModelDepth(seen, view) : null });
-      for (const blast of blasts) blastView.drawSparks(blast, fixedTo(blast.fixedTo));
       gl.disable(gl.DEPTH_TEST);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, resolved.framebuffer);
@@ -407,10 +434,10 @@ export function createCraftView(gl, emptyVao, gasNoise) {
     return shone.map((value) => Math.min(1, value) ** (1 / 2.2));
   }
 
-  function drawModelDepth({ body, spot, ...seen }, view) {
+  function drawModelDepth({ body, spot }, view, planes) {
     const { solid } = programsReady();
     gl.useProgram(solid.program);
-    setUniforms(gl, solid, { uToCamera: toCameraOf(axesOf(body), view), uOffset: spot, uTanHalf: view.tanHalf, uPlanes: planesOf(seen), uPanelTurn: panelTurn(inAxes(axesOf(body), body.sunward)) });
+    setUniforms(gl, solid, { uToCamera: toCameraOf(axesOf(body), view), uOffset: spot, uTanHalf: view.tanHalf, uPlanes: planes, uPanelTurn: panelTurn(inAxes(axesOf(body), body.sunward)) });
     const { vao, count } = buffersOf(body.model);
     gl.bindVertexArray(vao);
     gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);

@@ -72,6 +72,9 @@ export function setUniforms(gl, { uniforms }, values) {
     if (typeof value === 'number') gl.uniform1f(location, value);
     else if (value.int !== undefined) gl.uniform1i(location, value.int);
     else if (value.uint !== undefined) gl.uniform1ui(location, value.uint);
+    else if (value.floats) gl.uniform1fv(location, value.floats);
+    else if (value.vec3s) gl.uniform3fv(location, value.vec3s.flat());
+    else if (value.vec4s) gl.uniform4fv(location, value.vec4s.flat());
     else if (value.length === 2) gl.uniform2fv(location, value);
     else if (value.length === 3) gl.uniform3fv(location, value);
     else if (value.length === 4) gl.uniform4fv(location, value);

@@ -1,12 +1,15 @@
-import { createProgram, setUniforms } from './gl.js';
-import { GAS_PLACING, startGasProgram } from './gas-view.js';
-import { HIDDEN_BY_GROUND } from './glowing-points.js';
+import { setUniforms } from './gl.js';
+import { MOST_BLASTS } from './blasts.js';
+import { GAS_PLACING, HIDING, gasProgram } from './gas-view.js';
 import { add, dot, normalize, scale } from './vectors.js';
 
 const SPARKS = 260;
 const QUAD_CORNERS = 4;
-const COST = { pixels: 230000, steps: 22 };
-const REACH_RADII = 1.5;
+const COST = { pixels: 130000, steps: 18 };
+const FINER_SHARE = 0.4;
+const MOST_STEPS = 110;
+const REACH_RADII = 1.35;
+const SMALLEST_BALL_M = 0.01;
 const BILLOWS_PER_RADIUS = 2.1;
 const SUN_SHARE_OF_LIGHT_AIM = 0.6;
 
@@ -18,7 +21,6 @@ uniform vec3 uCentre;
 uniform vec3 uUp;
 uniform mat3 uToCamera;
 uniform vec2 uTanHalf;
-uniform vec2 uPlanes;
 uniform float uPixelAngle;
 uniform float uSeconds;
 uniform float uBurnSeconds;
@@ -55,8 +57,7 @@ void main() {
   vColour = vec4(colour, 1.0) * max(left, 0.0) * min(1.0, pixels * pixels / 2.25);
   vCorner = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0;
   vec2 cornerAt = seen.xy + vCorner * 0.5 * max(pixels, 1.5) * uPixelAngle * seen.z;
-  float depth = (uPlanes.y * (seen.z - uPlanes.x)) / (uPlanes.y - uPlanes.x);
-  gl_Position = left > 0.0 && seen.z > 0.0 ? vec4(cornerAt / uTanHalf, 2.0 * depth - seen.z, seen.z) : vec4(2.0, 2.0, 2.0, 1.0);
+  gl_Position = left > 0.0 && seen.z > 0.0 ? vec4(cornerAt / uTanHalf, 0.0, seen.z) : vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 
 const SPARKS_FRAGMENT = `#version 300 es
@@ -65,155 +66,211 @@ in float vSeenZ;
 in vec4 vColour;
 in vec2 vCorner;
 out vec4 outColour;
-${HIDDEN_BY_GROUND}
+${HIDING}
 void main() {
   float soft = max(0.0, 1.0 - dot(vCorner, vCorner));
-  if (soft <= 0.0 || behindGround()) discard;
+  if (soft <= 0.0 || vSeenZ > hiddenBeyond(gl_FragCoord.xy)) discard;
   outColour = vColour * soft * vec4(1.0, 1.0, 1.0, 0.7);
 }`;
 
 const FIREBALL_FRAGMENT = `#version 300 es
 precision highp float;
-out vec4 outColour;
+layout(location = 0) out vec4 outColour;
+layout(location = 1) out float outVeil;
 ${GAS_PLACING}
-uniform vec3 uUp;
-uniform vec3 uLightAim;
-uniform float uShare;
-uniform float uRadius;
-uniform float uFire;
-uniform float uAir;
-uniform float uSeed;
-uniform vec3 uSmoke;
+uniform int uBalls;
+uniform vec4 uPlace[${MOST_BLASTS}];
+uniform vec4 uBurning[${MOST_BLASTS}];
+uniform vec4 uKind[${MOST_BLASTS}];
+uniform vec3 uUp[${MOST_BLASTS}];
+uniform vec3 uLightAim[${MOST_BLASTS}];
+uniform vec3 uSmoke[${MOST_BLASTS}];
 
-vec3 billowCells(vec3 place) {
-  return place * ${BILLOWS_PER_RADIUS.toFixed(1)} + vec3(uSeed * 8.0, uSeed * 5.0, uSeed * 3.0) - uUp * uShare * 0.7;
+vec2 insideBall(Sight sight, vec4 ball) {
+  vec3 toMiddle = ball.xyz - sight.from;
+  float middle = dot(toMiddle, sight.toward);
+  float radius = ball.w * ${REACH_RADII.toFixed(2)};
+  float halfway = radius * radius - dot(toMiddle, toMiddle) + middle * middle;
+  if (halfway < 0.0) return vec2(1e9, -1e9);
+  vec2 span = middle + vec2(-1.0, 1.0) * sqrt(halfway);
+  span = vec2(max(span.x, 0.0), min(span.y, sight.farthest));
+  return span.y > span.x ? span : vec2(1e9, -1e9);
 }
 
-float finerBillows(vec3 cells, vec2 large) {
-  vec2 small = swirlsAt(cells * 3.7 + large.r * 1.3 - uUp * uShare * 1.1);
-  vec2 fine = swirlsAt(cells * 11.3 + small.r - uUp * uShare * 1.7);
+vec3 billowCells(int ball, vec3 place) {
+  return place * ${BILLOWS_PER_RADIUS.toFixed(1)} + uKind[ball].x * vec3(8.0, 5.0, 3.0) - uUp[ball] * uBurning[ball].x * 0.7;
+}
+
+float finerBillows(int ball, vec3 cells, vec2 large) {
+  vec3 rolling = uUp[ball] * uBurning[ball].x;
+  vec2 small = swirlsAt(cells * 3.7 + large.r * 1.3 - rolling * 1.1);
+  vec2 fine = swirlsAt(cells * 11.3 + small.r - rolling * 1.7);
   return 0.14 * small.r + 0.07 * small.g + 0.04 * fine.r + 0.02 * fine.g;
 }
 
-float depthInside(vec3 place, float billows) {
-  float up = dot(place, uUp);
-  vec3 level = place - uUp * up;
-  float flattened = up < 0.0 ? mix(1.0, 1.35, uAir * smoothstep(0.2, 1.4, uShare)) : 1.0;
-  return 0.78 - length(level + uUp * up * flattened) + 1.5 * (billows - 0.5);
+float depthInside(int ball, vec3 place, float billows) {
+  float up = dot(place, uUp[ball]);
+  float flattened = up < 0.0 ? uKind[ball].z : 1.0;
+  return 0.78 - length(place + uUp[ball] * up * (flattened - 1.0)) + 1.5 * (billows - 0.5);
+}
+
+vec3 colourAt(int ball, vec3 place, float billows, float inside) {
+  float share = uBurning[ball].x;
+  float fire = uBurning[ball].y;
+  float heat = fire * (1.25 - 1.15 * share - 0.45 * length(place) + 1.3 * (0.5 - billows) + 0.35 * inside);
+  float glow = smoothstep(-0.05, 0.25, heat);
+  vec3 burning = fireColour(clamp(heat, 0.0, 1.0));
+  if (glow >= 1.0) return burning;
+  vec3 towardLight = place + uLightAim[ball] * 0.28;
+  float shaded = max(0.0, depthInside(ball, towardLight, swirlsAt(billowCells(ball, towardLight)).r));
+  float lit = (0.3 + 0.95 * exp(-3.2 * shaded)) * (0.45 + 1.1 * billows);
+  vec3 smoke = uSmoke[ball] * mix(0.85, 0.45, fire) * lit + fire * vec3(0.5, 0.16, 0.04) * max(0.0, 1.0 - 1.3 * share);
+  return mix(smoke, burning, glow);
 }
 
 void main() {
-  float grown = 1.0 - exp(-4.0 * uShare);
-  float size = uRadius * grown * (1.0 + 0.3 * uShare * uAir);
   Sight sight = sightHere();
-  sight.from -= uUp * uAir * uRadius * 0.5 * uShare;
-  sight.from /= size;
-  float farthest = sight.farthest / size;
-  vec2 span = insideBall(sight, ${REACH_RADII.toFixed(1)});
-  span = vec2(max(span.x, 0.0), min(span.y, farthest));
-  if (span.y <= span.x) {
-    outColour = vec4(0.0);
-    return;
+  vec2 spans[${MOST_BLASTS}];
+  int crossed = 0;
+  for (int ball = 0; ball < uBalls; ball++) {
+    spans[ball] = insideBall(sight, uPlace[ball]);
+    if (spans[ball].y > spans[ball].x) crossed++;
   }
-  float stride = (span.y - span.x) / uSteps;
-  float smokeLeft = uAir * (1.0 - smoothstep(0.9, 2.5, uShare));
-  float gasLeft = 1.0 - smoothstep(0.2, 1.0, uShare);
-  float thickness = 16.0 * max(smokeLeft, gasLeft * mix(0.35, 1.0, uAir)) * smoothstep(0.0, 0.04, uShare);
-  float thinning = 0.75 * smoothstep(0.7, 2.5, uShare);
+  float finer = max(${FINER_SHARE} / uSteps, float(crossed) / float(${MOST_STEPS}));
+  float along = 1e9;
+  float ends = -1e9;
+  for (int ball = 0; ball < uBalls; ball++) {
+    vec2 span = spans[ball];
+    if (span.y < span.x) continue;
+    span.x += sight.jitter * finer * (span.y - span.x);
+    spans[ball] = span;
+    along = min(along, span.x);
+    ends = max(ends, span.y);
+  }
+  outVeil = 1e9;
   vec3 seen = vec3(0.0);
   float clear = 1.0;
-  float finer = 0.4 * stride;
-  float along = span.x + sight.jitter * finer;
-  for (int i = 0; i < 2 * int(uSteps) && along < span.y; i++) {
-    vec3 place = sight.from + sight.toward * along;
-    vec3 cells = billowCells(place);
-    vec2 large = swirlsAt(cells);
-    float billows = 0.47 * large.r + 0.26 * large.g + 0.135;
-    float coarsely = depthInside(place, billows);
-    along += coarsely < -0.17 - stride ? stride : finer;
-    if (coarsely < -0.17) continue;
-    billows += finerBillows(cells, large) - 0.135;
-    float inside = depthInside(place, billows) - thinning * (1.0 - billows);
-    if (inside <= 0.0) continue;
-    float covered = 1.0 - exp(-thickness * smoothstep(0.0, 0.3, inside) * finer);
-    float heat = uFire * (1.25 - 1.15 * uShare - 0.45 * length(place) + 1.3 * (0.5 - billows) + 0.35 * inside);
-    float glow = smoothstep(-0.05, 0.25, heat);
-    vec3 colour = fireColour(clamp(heat, 0.0, 1.0));
-    if (glow < 1.0) {
-      vec3 towardLight = place + uLightAim * 0.28;
-      float shaded = max(0.0, depthInside(towardLight, swirlsAt(billowCells(towardLight)).r));
-      float lit = (0.3 + 0.95 * exp(-3.2 * shaded)) * (0.45 + 1.1 * billows);
-      vec3 smoke = uSmoke * mix(0.85, 0.45, uFire) * lit + uFire * vec3(0.5, 0.16, 0.04) * max(0.0, 1.0 - 1.3 * uShare);
-      colour = mix(smoke, colour, glow);
+  int stepsTaken = 0;
+  while (stepsTaken < ${MOST_STEPS + MOST_BLASTS} && along < ends) {
+    stepsTaken++;
+    float stride = 1e9;
+    float blocking = 0.0;
+    vec3 shining = vec3(0.0);
+    for (int ball = 0; ball < uBalls; ball++) {
+      vec2 span = spans[ball];
+      if (along >= span.y) continue;
+      if (along < span.x) {
+        stride = min(stride, span.x - along + 1e-3 * uPlace[ball].w);
+        continue;
+      }
+      float size = uPlace[ball].w;
+      float coarser = (span.y - span.x) * max(finer, 1.0 / uSteps);
+      vec3 place = (sight.from + sight.toward * along - uPlace[ball].xyz) / size;
+      vec3 cells = billowCells(ball, place);
+      vec2 large = swirlsAt(cells);
+      float billows = 0.47 * large.r + 0.26 * large.g + 0.135;
+      float roughly = depthInside(ball, place, billows);
+      stride = min(stride, roughly < -0.17 - coarser / size ? coarser : finer * (span.y - span.x));
+      if (roughly < -0.17) continue;
+      billows += finerBillows(ball, cells, large) - 0.135;
+      float inside = depthInside(ball, place, billows) - uBurning[ball].w * (1.0 - billows);
+      if (inside <= 0.0) continue;
+      float thickness = uBurning[ball].z * smoothstep(0.0, 0.3, inside) / size;
+      blocking += thickness;
+      shining += thickness * colourAt(ball, place, billows, inside);
     }
-    seen += clear * covered * colour;
-    clear *= 1.0 - covered;
-    if (clear < 0.02) break;
+    if (blocking > 0.0) {
+      float covered = 1.0 - exp(-blocking * stride);
+      seen += clear * covered * shining / blocking;
+      clear *= 1.0 - covered;
+      if (clear < 0.5) outVeil = min(outVeil, along / sight.perDepth);
+      if (clear < 0.02) break;
+    }
+    along += stride;
   }
   outColour = vec4(seen, 1.0 - clear);
 }`;
 
-export function createBlastView(gl, emptyVao) {
-  const fireball = startGasProgram(gl, FIREBALL_FRAGMENT);
-  let sparks = null;
+const smoothStep = (from, to, value) => {
+  const share = Math.min(1, Math.max(0, (value - from) / (to - from)));
+  return share * share * (3 - 2 * share);
+};
 
-  function gasOf(blast, { toCamera, view, smoke, sunward }) {
-    const { offsetKm, radiusM, air, seconds, burnSeconds } = blast;
+function ballOf({ blast, smoke, sunward }, view, inFrame) {
+  const { offsetKm, up, radiusM, air, fire, seed, seconds, burnSeconds } = blast;
+  const share = seconds / burnSeconds;
+  const sizeM = Math.max(SMALLEST_BALL_M, radiusM * (1 - Math.exp(-4 * share)) * (1 + 0.3 * share * air));
+  const upInCamera = normalize(inView(up, view));
+  const spot = add(scale(inView(offsetKm, view), 1000), scale(upInCamera, 0.5 * radiusM * share * air));
+  const lightAim = add(scale(normalize(inView(sunward, view)), SUN_SHARE_OF_LIGHT_AIM), scale(upInCamera, 1 - SUN_SHARE_OF_LIGHT_AIM));
+  const smokeLeft = air * (1 - smoothStep(0.9, 2.5, share));
+  const gasLeft = (1 - smoothStep(0.2, 1, share)) * (0.35 + 0.65 * air);
+  const reachM = REACH_RADII * sizeM;
+  const sides = [-reachM, reachM];
+  return {
+    corners: sides.flatMap((x) => sides.flatMap((y) => sides.map((z) => add(spot, [x, y, z])))),
+    place: [...inFrame(spot), sizeM],
+    burning: [share, fire, 16 * Math.max(smokeLeft, gasLeft) * smoothStep(0, 0.04, share), 0.75 * smoothStep(0.7, 2.5, share)],
+    kind: [seed, air, 1 + 0.35 * air * smoothStep(0.2, 1.4, share), 0],
+    up: inFrame(upInCamera),
+    lightAim: normalize(inFrame(lightAim)),
+    smoke,
+  };
+}
+
+export function createBlastView(gl, emptyVao) {
+  const fireball = gasProgram(gl, FIREBALL_FRAGMENT, { veils: true });
+  const sparksProgram = gasProgram(gl, SPARKS_FRAGMENT, { vertex: SPARKS_VERTEX });
+
+  function gasOf(flung, view, toCameraFrom) {
+    const nearest = flung.reduce((best, one) => (Math.hypot(...one.blast.offsetKm) < Math.hypot(...best.blast.offsetKm) ? one : best));
+    const toCamera = toCameraFrom(nearest.blast.fixedTo);
     const axes = [0, 1, 2].map((axis) => toCamera.slice(axis * 3, axis * 3 + 3));
-    const spot = scale(inView(offsetKm, view), 1000);
-    const upInCamera = normalize(inView(blast.up, view));
-    const inBody = (vector) => axes.map((axis) => dot(axis, vector));
-    const share = seconds / burnSeconds;
-    const reachM = radiusM * (REACH_RADII * (1 + 0.3 * share * air) + 0.5 * share * air);
-    const sides = [-reachM, reachM];
-    const lightAim = add(scale(normalize(inView(sunward, view)), SUN_SHARE_OF_LIGHT_AIM), scale(upInCamera, 1 - SUN_SHARE_OF_LIGHT_AIM));
+    const balls = flung.slice(-MOST_BLASTS).map((one) => ballOf(one, view, (vector) => axes.map((axis) => dot(axis, vector))));
+    const each = (read) => balls.map(read);
     return {
       program: fireball,
       cost: COST,
-      corners: sides.flatMap((x) => sides.flatMap((y) => sides.map((z) => add(spot, [x, y, z])))),
+      offsetKm: nearest.blast.offsetKm,
+      corners: balls.flatMap(({ corners }) => corners),
       uniforms: {
-        uOffset: spot,
+        uOffset: [0, 0, 0],
         uToCamera: toCamera,
-        uUp: inBody(upInCamera),
-        uLightAim: normalize(inBody(lightAim)),
-        uShare: share,
-        uRadius: radiusM,
-        uFire: blast.fire,
-        uAir: air,
-        uSeed: blast.seed,
-        uSmoke: smoke,
+        uBalls: { int: balls.length },
+        uPlace: { vec4s: each(({ place }) => place) },
+        uBurning: { vec4s: each(({ burning }) => burning) },
+        uKind: { vec4s: each(({ kind }) => kind) },
+        uUp: { vec3s: each(({ up }) => up) },
+        uLightAim: { vec3s: each(({ lightAim }) => lightAim) },
+        uSmoke: { vec3s: each(({ smoke }) => smoke) },
       },
     };
   }
 
-  function drawSparks(blast, { toCamera, planes, view, groundOn, depthUnit }) {
-    sparks ??= createProgram(gl, SPARKS_VERTEX, SPARKS_FRAGMENT);
+  function drawSparks(flung, view, toCameraFrom, hiding) {
+    const sparks = sparksProgram.finish();
     gl.useProgram(sparks.program);
-    setUniforms(gl, sparks, {
-      uCentre: scale(inView(blast.offsetKm, view), 1000),
-      uUp: normalize(inView(blast.up, view)),
-      uToCamera: toCamera,
-      uTanHalf: view.tanHalf,
-      uPlanes: planes,
-      uPixelAngle: view.pixelAngle,
-      uSeconds: blast.seconds,
-      uBurnSeconds: blast.burnSeconds,
-      uRadius: blast.radiusM,
-      uGravity: blast.gravityMS2,
-      uSparks: blast.sparksMS,
-      uOnGround: blast.onGround ? 1 : 0,
-      uSeed: blast.seed,
-      uGroundOn: groundOn ? 1 : 0,
-      uGroundDepth: { int: depthUnit },
-    });
-    gl.depthMask(false);
+    setUniforms(gl, sparks, { ...hiding, uTanHalf: view.tanHalf, uPixelAngle: view.pixelAngle });
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.bindVertexArray(emptyVao);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, QUAD_CORNERS, SPARKS);
+    for (const { blast } of flung) {
+      setUniforms(gl, sparks, {
+        uCentre: scale(inView(blast.offsetKm, view), 1000),
+        uUp: normalize(inView(blast.up, view)),
+        uToCamera: toCameraFrom(blast.fixedTo),
+        uSeconds: blast.seconds,
+        uBurnSeconds: blast.burnSeconds,
+        uRadius: blast.radiusM,
+        uGravity: blast.gravityMS2,
+        uSparks: blast.sparksMS,
+        uOnGround: blast.onGround ? 1 : 0,
+        uSeed: blast.seed,
+      });
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, QUAD_CORNERS, SPARKS);
+    }
     gl.disable(gl.BLEND);
-    gl.depthMask(true);
   }
 
-  return { gasOf, drawSparks };
+  return { gasOf, drawSparks, programs: [fireball, sparksProgram] };
 }
