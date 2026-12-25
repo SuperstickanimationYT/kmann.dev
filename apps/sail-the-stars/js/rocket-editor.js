@@ -1,7 +1,7 @@
-import { paintPart, partBox } from './part-art.js';
+import { paintPart, paintShroud, partBox } from './part-art.js';
 import { formatMoney, MADE_UP_PRICES_M } from './launch-cost.js';
 import { PART_NAMES } from './part-names.js';
-import { activatedByStaging, assemble, centresRightOfAxis, copiesInRing, DEFAULT_DESIGN, engineAt, isEngine, partContents, PARTS, rectAt, rectOf, rectsOf, resizable, rounded, settled, specOf, SQUARE_M, STANDARD_GRAVITY, stageSummaries, SYMMETRIES, tankLengthNear, touching } from './rocket-stages.js';
+import { activatedByStaging, assemble, centresRightOfAxis, copiesInRing, DEFAULT_DESIGN, engineAt, isEngine, partContents, PARTS, rectAt, rectOf, rectsOf, resizable, restingYOn, rounded, settled, shroudRectsOf, specOf, SQUARE_M, STANDARD_GRAVITY, stageSummaries, SYMMETRIES, tankLengthNear, touching, withShrouds } from './rocket-stages.js';
 
 const PART_GROUPS = [
   { name: 'Command', types: ['capsule', 'reactionWheel'] },
@@ -90,9 +90,11 @@ function snapped({ type, lengthM }, { copies, aroundBooster }, rawX, rawY, other
   const axisX = around?.x ?? 0;
   const xs = [0];
   const ys = [0];
-  for (const rect of others.flatMap(rectsOf)) {
-    for (const x of [(rect.left + rect.right) / 2, rect.right + widthM / 2, rect.left - widthM / 2]) xs.push(x - axisX, axisX - x);
-    ys.push(rect.top, rect.bottom - heightM, rect.bottom, rect.top - heightM);
+  for (const other of others) {
+    for (const rect of rectsOf(other)) {
+      for (const x of [(rect.left + rect.right) / 2, rect.right + widthM / 2, rect.left - widthM / 2]) xs.push(x - axisX, axisX - x);
+      ys.push(rect.top, restingYOn(other, type), rect.bottom - heightM, rect.bottom, rect.top - heightM);
+    }
   }
   const reach = SNAP_PIXELS * metresPerPixel;
   const across = nearest(Math.abs(Math.abs(rawX) - axisX), xs.filter((x) => x >= 0), reach, SNAP_STEP_M.across);
@@ -256,6 +258,20 @@ export function createRocketEditor(panel, { costOf, lockOn, unlock }) {
     }
   }
 
+  function drawShrouds(context, parts) {
+    for (const part of withShrouds(parts)) {
+      for (const { left, right, top, bottom } of shroudRectsOf(part).map(onScreen)) {
+        paintShroud(context, partBox(left, top, right - left, bottom - top));
+        if (part.copies > 1) paintShroud(context, partBox(2 * view.originX - right, top, right - left, bottom - top));
+      }
+    }
+  }
+
+  function partsAfterDrop() {
+    const moving = new Set(drag.group ?? [drag.from]);
+    return [...design.parts.filter((part) => !moving.has(part)), ...drag.place.ghosts];
+  }
+
   function zoomAbout(x, y, factor) {
     frameView();
     const scale = Math.min(MOST_PIXELS_PER_M, Math.max(FEWEST_PIXELS_PER_M, view.scale * factor));
@@ -354,6 +370,7 @@ export function createRocketEditor(panel, { costOf, lockOn, unlock }) {
       context.globalAlpha = 1;
       shown.push(...ghosts);
     }
+    drawShrouds(context, drag?.place && !drag.place.problem ? partsAfterDrop() : parts);
     drawCopyLabels(context, shown);
     const tank = lone() && (resize?.preview?.replaced.get(lone()) ?? lone());
     if (tank && resizable(tank.type) && !drag?.place) drawHandle(context, handleOf(tank));
@@ -594,8 +611,9 @@ export function createRocketEditor(panel, { costOf, lockOn, unlock }) {
   }
 
   function stackOnTop(type) {
-    const middle = design.parts.filter(({ x }) => x === 0).map(rectOf);
-    const placed = { type, x: 0, y: rounded(Math.max(0, ...middle.map(({ top }) => top))), copies: 1 };
+    const middle = design.parts.filter(({ x }) => x === 0);
+    const highest = middle.reduce((best, part) => (best && rectOf(best).top >= rectOf(part).top ? best : part), null);
+    const placed = { type, x: 0, y: highest ? Math.max(0, restingYOn(highest, type)) : 0, copies: 1 };
     const problem = problemWith(placed, design.parts);
     if (problem) {
       note.textContent = problem;
@@ -641,9 +659,10 @@ export function createRocketEditor(panel, { costOf, lockOn, unlock }) {
   }
 
   function linkedTo(start, joins = () => true) {
+    const asBuilt = new Map(withShrouds(design.parts).map((built, k) => [design.parts[k], built]));
     const group = [start];
     for (let k = 0; k < group.length; k++) {
-      for (const part of design.parts) if (joins(part) && !group.includes(part) && touching(part, group[k])) group.push(part);
+      for (const part of design.parts) if (joins(part) && !group.includes(part) && touching(asBuilt.get(part), asBuilt.get(group[k]))) group.push(part);
     }
     return group;
   }

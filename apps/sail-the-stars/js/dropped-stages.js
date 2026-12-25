@@ -11,8 +11,10 @@ const TUMBLE_SHARE_OF_PUSH = 0.5;
 const BESIDE_AXIS_M = 0.1;
 const NO_PUSH = [0, 0, 0];
 
-function awayFromRocket([x, y, z], rocketCentreZ, basis) {
-  if (Math.hypot(x, y) > BESIDE_AXIS_M) return normalize(add(scale(basis.up, x), scale(basis.right, y)));
+const slidesOutOfShroud = (parts) => parts.some(({ shroudM }) => shroudM) && !parts.some(({ type }) => type === 'sideSeparator');
+
+function awayFromRocket(parts, [x, y, z], rocketCentreZ, basis) {
+  if (Math.hypot(x, y) > BESIDE_AXIS_M && !slidesOutOfShroud(parts)) return normalize(add(scale(basis.up, x), scale(basis.right, y)));
   return scale(basis.forward, z < rocketCentreZ ? -1 : 1);
 }
 
@@ -27,7 +29,7 @@ function tumbleOf(away, basis, reachM) {
 export function dropAway(entries, { state, basis, bottomM, rocketCentreZ }) {
   return connectedPieces(entries).map((parts) => {
     const { kg, momentsKgM2, ownAxis, solid } = rigidOf(parts, bottomM);
-    const away = awayFromRocket(solid.centreM, rocketCentreZ, basis);
+    const away = awayFromRocket(parts, solid.centreM, rocketCentreZ, basis);
     return {
       model: modelOfParts(parts, bottomM),
       state: { ...state, positionKm: add(state.positionKm, centreOffsetKm(solid, basis)), velocityKmS: add(state.velocityKmS, scale(away, PUSHED_AWAY_KM_S)) },

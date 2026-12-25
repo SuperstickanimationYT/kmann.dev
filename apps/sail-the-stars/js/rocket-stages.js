@@ -89,13 +89,14 @@ export function specOf({ type, lengthM }) {
 }
 
 const stack = (parts) => {
-  let y = 0;
-  return parts.map((part) => {
-    const placed = { x: 0, y, copies: 1, ...part };
-    y = rounded(y + specOf(placed).heightM);
-    return placed;
-  });
+  const placed = [];
+  for (const part of parts) placed.push({ x: 0, y: placed.length ? restingYOn(placed.at(-1), part.type) : 0, copies: 1, ...part });
+  return placed;
 };
+
+const SEES_OUT = new Set(['solarPanel', 'antenna', 'telescope']);
+const shortOfWholeSquaresM = (heightM) => rounded(Math.ceil((heightM - TOUCHING_M) / SQUARE_M) * SQUARE_M - heightM);
+export const restingYOn = (below, type) => rounded(below.y + specOf(below).heightM + (below.type === 'separator' ? shortOfWholeSquaresM(PARTS[type].heightM) : 0));
 
 const tankOf = (tall) => ({ type: 'tank', lengthM: rounded(tall * SQUARE_M) });
 
@@ -137,7 +138,44 @@ export const rectOf = (entry) => rectsOf(entry)[0];
 
 const overlap = (a0, a1, b0, b1) => Math.min(a1, b1) - Math.max(a0, b0) > TOUCHING_M;
 
-const anyPair = (a, b, passes) => rectsOf(a).some((p) => rectsOf(b).some((q) => passes(p, q)));
+const anyPair = (rectsA, rectsB, passes) => rectsA.some((p) => rectsB.some((q) => passes(p, q)));
+const isThin = (gapM) => gapM < SQUARE_M - TOUCHING_M;
+const sameAxis = (a, b) => a.x === b.x && a.copies === b.copies && a.around?.x === b.around?.x && a.around?.copies === b.around?.copies;
+const crosses = (p, q) => overlap(p.left, p.right, q.left, q.right) && overlap(p.bottom, p.top, q.bottom, q.top);
+const fitsAcross = (inner, outer) => inner.left > outer.left - TOUCHING_M && inner.right < outer.right + TOUCHING_M;
+
+const asWideAs = (separator, part) => specOf(part).widthM > specOf(separator).widthM - TOUCHING_M;
+
+function shroudHeightM(separator, parts) {
+  const above = parts.filter((part) => sameAxis(part, separator) && part.y > rectOf(separator).top - TOUCHING_M && !isEngine(part.type) && asWideAs(separator, part));
+  const shields = above.filter(({ type }) => type === 'heatShield');
+  const pastShields = above.filter((part) => !shields.includes(part));
+  return shroudHeightUpToM(lowestOf(pastShields), separator, parts) || shroudHeightUpToM(lowestOf(shields), separator, parts);
+}
+
+function shroudHeightUpToM(top, separator, parts) {
+  if (!Number.isFinite(top)) return 0;
+  const { left, right, top: bottom } = rectOf(separator);
+  const shroud = { left, right, bottom, top };
+  const contents = parts.flatMap((part) => rectsOf(part).filter((rect) => crosses(rect, shroud)).map((rect) => ({ type: part.type, ...rect })));
+  if (contents.some((rect) => !fitsAcross(rect, shroud) || SEES_OUT.has(rect.type))) return 0;
+  let filledToM = bottom;
+  for (const rect of contents.sort((a, b) => a.bottom - b.bottom)) {
+    if (!isThin(rect.bottom - filledToM)) return 0;
+    filledToM = Math.max(filledToM, rect.top);
+  }
+  return isThin(shroud.top - filledToM) && shroud.top - bottom > TOUCHING_M ? rounded(shroud.top - bottom) : 0;
+}
+
+export function withShrouds(parts) {
+  return parts.map((part) => {
+    const shroudM = part.type === 'separator' ? shroudHeightM(part, parts) : 0;
+    return shroudM ? { ...part, shroudM } : part;
+  });
+}
+
+export const shroudRectsOf = (entry) => (entry.shroudM ? rectsOf(entry).map((rect) => ({ ...rect, bottom: rect.top, top: rect.top + entry.shroudM })) : []);
+const inShroudOf = (separator, entry) => anyPair(rectsOf(entry), shroudRectsOf(separator), (rect, shroud) => crosses(rect, shroud) && fitsAcross(rect, shroud));
 
 function rectsTouch(p, q) {
   const stacked = (Math.abs(p.top - q.bottom) < TOUCHING_M || Math.abs(q.top - p.bottom) < TOUCHING_M) && overlap(p.left, p.right, q.left, q.right);
@@ -147,9 +185,11 @@ function rectsTouch(p, q) {
 
 export const partContents = (part) => JSON.stringify([part.type, part.x, part.y, part.copies, part.around?.x, part.around?.copies, specOf(part).heightM]);
 
-export const touching = (a, b) => anyPair(a, b, rectsTouch);
+const surfacesOf = (entry) => [...rectsOf(entry), ...shroudRectsOf(entry)];
 
-const rests = (upper, lower) => anyPair(upper, lower, (p, q) => Math.abs(p.bottom - q.top) < TOUCHING_M && overlap(p.left, p.right, q.left, q.right));
+export const touching = (a, b) => anyPair(surfacesOf(a), surfacesOf(b), rectsTouch);
+
+const rests = (upper, lower) => anyPair(rectsOf(upper), rectsOf(lower), (p, q) => Math.abs(p.bottom - q.top) < TOUCHING_M && overlap(p.left, p.right, q.left, q.right));
 
 export const activatedByStaging = (type) => Boolean(PARTS[type].separates) || type === 'parachute';
 
@@ -189,11 +229,12 @@ export function settled(design) {
 }
 
 export function assemble(design) {
-  const entries = design.parts.map((part, id) => ({ ...part, id, fuelKg: (specOf(part).fuelKg ?? 0) * part.copies, strandedKg: 0, rcsKg: fullRcsKg(part) }));
+  const entries = withShrouds(design.parts).map((part, id) => ({ ...part, id, fuelKg: (specOf(part).fuelKg ?? 0) * part.copies, strandedKg: 0, rcsKg: fullRcsKg(part) }));
   const links = entries.map((entry) => entries.filter((other) => other !== entry && touching(entry, other)).map(({ id }) => id));
+  const shroudedBy = entries.map((entry) => entries.filter((other) => inShroudOf(other, entry)).map(({ id }) => id));
   const capsule = entries.find(({ type }) => type === 'capsule');
   const root = capsule ? capsule.id : entries.reduce((top, entry) => (rectOf(entry).top > rectOf(top).top ? entry : top)).id;
-  const vehicle = { entries, links, root, attached: new Set(entries.map(({ id }) => id)), stages: [], nextStage: 0 };
+  const vehicle = { entries, links, shroudedBy, root, attached: new Set(entries.map(({ id }) => id)), stages: [], nextStage: 0 };
   vehicle.attached = reachable(vehicle, root, () => true);
   vehicle.stages = stagesFrom(design.stages, design.parts) ?? autoStages(vehicle);
   return vehicle;
@@ -229,7 +270,8 @@ function sections(vehicle) {
   return found;
 }
 
-const nozzleFree = (vehicle, engine) => !vehicle.links[engine.id].some((id) => vehicle.attached.has(id) && rests(engine, vehicle.entries[id]));
+const shrouded = (vehicle, { id }) => vehicle.shroudedBy[id].some((separator) => vehicle.attached.has(separator));
+const nozzleFree = (vehicle, engine) => !shrouded(vehicle, engine) && !vehicle.links[engine.id].some((id) => vehicle.attached.has(id) && rests(engine, vehicle.entries[id]));
 
 export const massKg = (vehicle) => attachedEntries(vehicle).reduce((sum, entry) => sum + specOf(entry).kg * entry.copies + entry.fuelKg + entry.strandedKg + entry.rcsKg, 0);
 
@@ -318,8 +360,10 @@ function nextSeparators(vehicle) {
   const depth = graphDepths(vehicle);
   const separators = attachedEntries(vehicle).filter((entry) => PARTS[entry.type].separates && depth.has(entry.id));
   if (!separators.length) return [];
-  const deepest = Math.max(...separators.map(({ id }) => depth.get(id)));
-  return separators.filter(({ id }) => depth.get(id) === deepest);
+  const mostDepth = Math.max(...separators.map(({ id }) => depth.get(id)));
+  const deepest = separators.filter(({ id }) => depth.get(id) === mostDepth);
+  const underStages = deepest.filter(({ shroudM }) => shroudM);
+  return underStages.length ? underStages : deepest;
 }
 
 function fireSeparators(vehicle, separators) {
@@ -435,15 +479,18 @@ function endDragAreas(rects, coreRadiusM, plates) {
   }, { noseDragAreaM2: edgesM2, tailDragAreaM2: edgesM2 });
 }
 
+const withShroudOn = ({ shroudM = 0 }, rect) => ({ ...rect, top: rect.top + shroudM });
+const outsideShrouds = (rects) => rects.filter(({ entry }) => !rects.some(({ entry: other }) => inShroudOf(other, entry)));
+
 export function shapeOf(vehicle) {
-  const everyRect = attachedEntries(vehicle).map((entry) => ({ entry, ...rectOf(entry) }));
+  const everyRect = attachedEntries(vehicle).map((entry) => ({ entry, ...withShroudOn(entry, rectOf(entry)) }));
   const plates = everyRect.filter(({ entry }) => isPlate(entry.type)).map(plateOf);
   const solids = everyRect.filter(({ entry }) => !isPlate(entry.type));
   const rects = solids.length ? solids : everyRect;
   const lengthM = Math.max(...rects.map(({ top }) => top)) - Math.min(...rects.map(({ bottom }) => bottom));
   const coreRadiusM = Math.max(...rects.filter(({ entry }) => entry.copies === 1).map(({ right }) => right), 0.5);
   const outerM = Math.max(coreRadiusM, ...rects.map(({ right }) => right));
-  return { kg: massKg(vehicle), ...endDragAreas(solids, coreRadiusM, plates), plates, sideAreaM2: solids.length ? lengthM * 2 * outerM : 0, lengthM, coreRadiusM, sideCentreM: sideCentreOf(rects), canopyAtM: canopyAttachOf(rects), shieldedEnds: shieldedEnds(rects), shieldCurveCentresM: shieldCurveCentresM(rects) };
+  return { kg: massKg(vehicle), ...endDragAreas(solids, coreRadiusM, plates), plates, sideAreaM2: solids.length ? lengthM * 2 * outerM : 0, lengthM, coreRadiusM, sideCentreM: sideCentreOf(outsideShrouds(rects)), canopyAtM: canopyAttachOf(rects), shieldedEnds: shieldedEnds(rects), shieldCurveCentresM: shieldCurveCentresM(rects) };
 }
 
 const copiesSeen = (entry) => Math.min(copiesInRing(entry), SIDE_COPIES_SEEN) * Math.min(entry.around?.copies ?? 1, SIDE_COPIES_SEEN);
