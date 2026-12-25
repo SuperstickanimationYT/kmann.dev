@@ -1,5 +1,6 @@
 import { add, cross, dot, normalize, rotateBasis, scale, subtract } from './vectors.js';
 import { farthestAlong, FRICTION, inBasis, spinFrom } from './rigid-bodies.js';
+import { speedLeftMS } from './part-strength.js';
 
 const CORNER_LEANS_DEGREES = [2, 10, 25, 45, 65, 80, 88, 92, 100, 115, 135, 155, 170, 178];
 const CORNERS_AROUND = 16;
@@ -17,6 +18,8 @@ const REST_SPEED_RANGE_MS = [1e-4, 0.05];
 const REST_AFTER_SECONDS = 1;
 const LEFT_GROUND_ABOVE_M = 0.5;
 const ROLLING_RESISTANCE_M = 0.15;
+const SHARES_HIT_FROM = 0.5;
+const MADE_UP_SCRAPING_HITS_LIKE = 0.1;
 const TINY = 1e-12;
 
 export function cornersOf({ cylinders, centreM }) {
@@ -90,17 +93,19 @@ function pushedBy({ velocityMS, spin }, { way, spinPer, perKg }, impulse) {
 }
 
 function touchesOf(body, rocket, seconds) {
-  const { patch, corners, centreInModelM } = rocket;
+  const { patch, corners, centreInModelM, cushionJPerKg = 0 } = rocket;
   const axis = body.basis.forward;
   const touches = [];
   for (const corner of corners) {
     const leverM = inBasis(body.basis, subtract(corner, centreInModelM));
     const { normal, gapM } = groundUnder(patch, add(body.centreM, leverM));
-    const closingMS = -dot(speedAt(body, leverM), normal);
+    const movingMS = speedAt(body, leverM);
+    const closingMS = -dot(movingMS, normal);
     if (gapM > TOUCHING_WITHIN_M + Math.max(0, closingMS) * seconds) continue;
     const across = normalize(cross(normal, patch.north));
     const [press, rubEast, rubNorth] = [normal, across, cross(normal, across)].map((way) => pushAlong(way, leverM, rocket, axis));
-    touches.push({ corner, gapM, closingMS, press, rubEast, rubNorth });
+    const scrapingMS = Math.hypot(...add(movingMS, scale(normal, closingMS)));
+    touches.push({ corner, normal, gapM, closingMS, hittingMS: Math.hypot(speedLeftMS(Math.max(0, closingMS), cushionJPerKg), MADE_UP_SCRAPING_HITS_LIKE * scrapingMS), press, rubEast, rubNorth });
   }
   return touches;
 }
@@ -143,6 +148,22 @@ function pressAndRub(body, { gapM, press, rubEast, rubNorth }, seconds) {
   rubNorth.impulse = north * held;
 }
 
+function breakingHit(touches, { strengthsMS }) {
+  if (!strengthsMS || !touches.length) return null;
+  const hardest = touches.reduce((worst, touch) => (touch.hittingMS > worst.hittingMS ? touch : worst));
+  const sharing = touches.filter(({ hittingMS }) => hittingMS > SHARES_HIT_FROM * hardest.hittingMS).map(({ corner }) => corner);
+  return hardest.hittingMS > Math.max(...sharing.map((corner) => strengthsMS.get(corner))) ? { corners: sharing, hitMS: hardest.hittingMS, normal: hardest.normal } : null;
+}
+
+export function afterBreaking({ velocityMS, spin }, { hitMS, normal }, leftMS) {
+  const kept = leftMS / hitMS;
+  const sinking = scale(normal, Math.min(0, dot(velocityMS, normal)));
+  const sliding = subtract(velocityMS, sinking);
+  const slidingMS = Math.hypot(...sliding);
+  const rubbed = slidingMS > TINY ? Math.max(0, 1 - (FRICTION * (1 - kept) * Math.hypot(...velocityMS)) / slidingMS) : 0;
+  return { velocityMS: add(scale(sinking, kept), scale(sliding, rubbed)), spin: scale(spin, kept) };
+}
+
 export function movedOnGround(start, rocket, { pushMS2, pullMS2 }, seconds) {
   const steps = Math.min(MOST_STEPS, Math.ceil(seconds / STEP_SECONDS));
   const stepSeconds = Math.min(STEP_SECONDS, seconds / steps);
@@ -151,9 +172,13 @@ export function movedOnGround(start, rocket, { pushMS2, pullMS2 }, seconds) {
   const kick = scale(subtract(pushMS2, scale(up, pullMS2)), stepSeconds);
   let hitMS = 0;
   let clearanceM = Infinity;
+  let broke = null;
+  let stepped = 0;
   for (let step = 0; step < steps; step++) {
     body.velocityMS = add(body.velocityMS, kick);
     const touches = touchesOf(body, rocket, stepSeconds);
+    broke = breakingHit(touches, rocket);
+    if (broke) break;
     hitMS = Math.max(hitMS, ...touches.map(({ closingMS }) => closingMS));
     keepPressing(body, touches, rocket);
     for (let round = 0; round < SOLVER_ROUNDS; round++) {
@@ -167,12 +192,14 @@ export function movedOnGround(start, rocket, { pushMS2, pullMS2 }, seconds) {
     const sunkM = -Math.min(0, ...touches.map(({ gapM }) => gapM)) - SUNK_ALLOWED_M;
     if (sunkM > 0) body.centreM = add(body.centreM, scale(up, RAISED_PER_STEP * sunkM));
     clearanceM = touches.length ? 0 : Infinity;
+    stepped++;
   }
+  if (broke) return { ...body, hitMS: broke.hitMS, broke, secondsLeft: seconds * (1 - stepped / steps), atRest: false, leftGround: false };
   if (clearanceM) clearanceM = Math.min(...rocket.corners.map((corner) => groundUnder(rocket.patch, add(body.centreM, inBasis(body.basis, subtract(corner, rocket.centreInModelM)))).gapM));
   const [slowest, fastest] = REST_SPEED_RANGE_MS;
   const still = Math.hypot(...body.velocityMS) + Math.hypot(...body.spin) * rocket.reachM < Math.min(fastest, Math.max(slowest, REST_SPEED_PER_PULL_SECONDS * pullMS2));
   body.stillSeconds = still ? start.stillSeconds + steps * stepSeconds : 0;
-  return { ...body, hitMS, atRest: body.stillSeconds >= REST_AFTER_SECONDS, leftGround: clearanceM > LEFT_GROUND_ABOVE_M };
+  return { ...body, hitMS, broke: null, secondsLeft: 0, atRest: body.stillSeconds >= REST_AFTER_SECONDS, leftGround: clearanceM > LEFT_GROUND_ABOVE_M };
 }
 
 export const startingStill = () => ({ velocityMS: [0, 0, 0], spin: [0, 0, 0], stillSeconds: 0, lastTouches: new Map(), resisted: [0, 0, 0] });

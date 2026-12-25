@@ -1,8 +1,9 @@
 import { flown } from './rocket.js';
 import { modelOfParts } from './rocket-model.js';
-import { connectedPieces, dragShapeOf, rigidOf } from './rocket-pieces.js';
-import { centreOffsetKm, lowestReachM } from './rigid-bodies.js';
-import { add, cross, dot, normalize, rotateBasis, scale } from './vectors.js';
+import { connectedPieces, dragShapeOf, piecesOf, rigidOf } from './rocket-pieces.js';
+import { spotOf } from './wreckage.js';
+import { centreOffsetKm, inBasis, lowestReachM } from './rigid-bodies.js';
+import { add, cross, dot, normalize, rotateBasis, scale, subtract } from './vectors.js';
 
 export const SOLID_WITHIN_KM = 5;
 const PUSHED_AWAY_KM_S = 0.0015;
@@ -26,20 +27,36 @@ function tumbleOf(away, basis, reachM) {
   return scale(axis, Math.min(slowest + Math.random() * (fastest - slowest), (TUMBLE_SHARE_OF_PUSH * PUSHED_AWAY_KM_S * 1000) / reachM));
 }
 
-export function dropAway(entries, { state, basis, bottomM, rocketCentreZ }) {
+function pieceOf(parts, { state, basis, bottomM }) {
+  const { kg, momentsKgM2, ownAxis, solid } = rigidOf(parts, bottomM);
+  return {
+    parts,
+    bottomM,
+    model: modelOfParts(parts, bottomM),
+    state: { ...state, positionKm: add(state.positionKm, centreOffsetKm(solid, basis)) },
+    basis: { ...basis },
+    spin: [0, 0, 0],
+    shape: dragShapeOf(parts, ownAxis),
+    kg,
+    momentsKgM2,
+    solid,
+    grounded: null,
+  };
+}
+
+export function dropAway(entries, { rocketCentreZ, ...from }) {
   return connectedPieces(entries).map((parts) => {
-    const { kg, momentsKgM2, ownAxis, solid } = rigidOf(parts, bottomM);
-    const away = awayFromRocket(parts, solid.centreM, rocketCentreZ, basis);
-    return {
-      model: modelOfParts(parts, bottomM),
-      state: { ...state, positionKm: add(state.positionKm, centreOffsetKm(solid, basis)), velocityKmS: add(state.velocityKmS, scale(away, PUSHED_AWAY_KM_S)) },
-      basis: { ...basis },
-      spin: tumbleOf(away, basis, solid.reachM),
-      shape: dragShapeOf(parts, ownAxis),
-      kg,
-      momentsKgM2,
-      solid,
-    };
+    const piece = pieceOf(parts, from);
+    const away = awayFromRocket(parts, piece.solid.centreM, rocketCentreZ, from.basis);
+    return { ...piece, state: { ...piece.state, velocityKmS: add(piece.state.velocityKmS, scale(away, PUSHED_AWAY_KM_S)) }, spin: tumbleOf(away, from.basis, piece.solid.reachM) };
+  });
+}
+
+export function breakAway(pieces, { spin, centreM, ...from }) {
+  return pieces.map((parts) => {
+    const piece = pieceOf(parts, from);
+    const leverKm = scale(inBasis(from.basis, subtract(piece.solid.centreM, centreM)), 0.001);
+    return { ...piece, state: { ...piece.state, velocityKmS: add(piece.state.velocityKmS, cross(spin, leverKm)) }, spin };
   });
 }
 
@@ -54,6 +71,13 @@ export function stepDropped(stage, { near, airOf, solidGroundKm, ...flight }) {
   const rules = near ? { groundKm: touchKm, drag: { airOf, craft: { noseward: basis.forward, ...stage.shape } } } : { groundKm: ({ radiusKm }) => radiusKm, groundWatchShare: 1 };
   const moved = flown(stage.state, { ...flight, ...rules, pushKmS2: NO_PUSH });
   return { ...stage, basis, state: moved.state, landedMs: moved.landed ? moved.ms : null };
+}
+
+export function brokenUp(stage, lostSpots) {
+  const isLost = (part) => lostSpots.has(spotOf(part));
+  const { basis, bottomM, spin, solid } = stage;
+  const left = breakAway(piecesOf(stage.parts.filter((part) => !isLost(part))), { state: { ...stage.state, positionKm: originKm(stage) }, basis, bottomM, spin, centreM: solid.centreM });
+  return { lost: stage.parts.filter(isLost), left };
 }
 
 export const originKm = ({ state, solid, basis }) => add(state.positionKm, scale(centreOffsetKm(solid, basis), -1));

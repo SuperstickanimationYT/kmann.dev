@@ -142,7 +142,7 @@ const BUILT_FACING_OUTWARD = { legs: legsAt, solarPanel: solarPanelsAt, fins: fi
 const zOf = (y, bottomM) => y - bottomM - FEET_BELOW_ORIGIN_M;
 
 export function modelOfParts(parts, bottomM) {
-  const name = `rocket ${bottomM} ${JSON.stringify(parts.map(({ type, x, y, copies, around, lengthM, shroudM, angle, facing }) => [type, x, y, copies, around, lengthM, shroudM, angle, facing]))}`;
+  const name = `rocket ${bottomM} ${JSON.stringify(parts.map(({ type, x, y, copies, left, around, lengthM, shroudM, angle, facing }) => [type, x, y, copies, left, around, lengthM, shroudM, angle, facing]))}`;
   addModel(name, (b) => {
     for (const part of parts) {
       const facingOutward = BUILT_FACING_OUTWARD[part.type];

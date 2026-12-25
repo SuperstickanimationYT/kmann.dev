@@ -4,6 +4,7 @@ import { modelNamed } from './spacecraft-models.js';
 import { createExhaustView } from './rocket-exhaust.js';
 import { createGlowView, GLOW_REACH_METRES } from './reentry-glow.js';
 import { createSprayView } from './spray-view.js';
+import { createBlastView } from './blast-view.js';
 import { FARTHEST_SEEN_METRES, FULLSCREEN_VERTEX, NEAREST_SEEN_METRES } from './shaders.js';
 import { cross, dot, normalize, scale, subtract } from './vectors.js';
 
@@ -253,6 +254,7 @@ export function createCraftView(gl, emptyVao) {
   const exhaustView = createExhaustView(gl, emptyVao);
   const glowView = createGlowView(gl, emptyVao);
   const sprayView = createSprayView(gl, emptyVao);
+  const blastView = createBlastView(gl, emptyVao);
 
   function programsReady() {
     programs ??= {
@@ -324,7 +326,7 @@ export function createCraftView(gl, emptyVao) {
         const distance = Math.hypot(...spot);
         if ((seen.body.radiusKm * 1000 * 2) / distance / view.pixelAngle < SMALLEST_SHOWN_PIXELS) return null;
         const modelMetres = seen.body.model ? modelNamed(seen.body.model).radiusMetres : 0;
-        const sprayMetres = (seen.sprays ?? []).map((spray) => spray.reachM + 1000 * Math.hypot(...subtract(spray.offsetKm, seen.offsetKm)));
+        const sprayMetres = [...(seen.sprays ?? []), ...(seen.blasts ?? [])].map((flung) => flung.reachM + 1000 * Math.hypot(...subtract(flung.offsetKm, seen.offsetKm)));
         const radiusMetres = Math.max(modelMetres + Math.max(seen.body.exhaust?.reachMetres ?? 0, seen.body.glow ? GLOW_REACH_METRES : 0), ...sprayMetres);
         if (spot[2] < -radiusMetres) return null;
         const box = pixelBox(spot, radiusMetres, view, width, height);
@@ -357,6 +359,7 @@ export function createCraftView(gl, emptyVao) {
       if (seen.body.exhaust) exhaustView.draw(seen.body.exhaust, glowingPoints);
       if (seen.body.glow) glowView.draw(seen.body.glow, glowingPoints);
       for (const spray of seen.sprays ?? []) sprayView.draw(spray, sprayColour(seen, bodies, ground, light), glowingPoints);
+      for (const blast of seen.blasts ?? []) blastView.draw(blast, sprayColour(seen, bodies, ground, light), glowingPoints);
       gl.disable(gl.DEPTH_TEST);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, resolved.framebuffer);

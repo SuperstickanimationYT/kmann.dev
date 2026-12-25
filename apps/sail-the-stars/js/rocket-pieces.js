@@ -1,6 +1,6 @@
 import { inertiaOf } from './rocket-attitude.js';
 import { FEET_BELOW_ORIGIN_M } from './rocket-model.js';
-import { attachedEntries, copiesAroundRocket, isPlate, massKg, placesOf, shapeOf, specOf, touching } from './rocket-stages.js';
+import { attachedEntries, copiesAroundRocket, inMiddle, isPlate, massKg, placesOf, shapeOf, specOf, touching } from './rocket-stages.js';
 import { solidOf } from './rigid-bodies.js';
 
 const SAME_M = 0.01;
@@ -13,9 +13,9 @@ const loose = (entries) => {
 
 const placeOf = ({ x, angle }) => [x * Math.cos(angle), x * Math.sin(angle)];
 
-function singles(entry) {
+export function singles(entry) {
   const share = 1 / entry.copies;
-  return placesOf(entry).map(({ place, facing, side }) => ({ ...entry, copies: 1, around: undefined, x: Math.hypot(...place), angle: Math.atan2(place[1], place[0]), facing, side, fuelKg: entry.fuelKg * share, strandedKg: entry.strandedKg * share, rcsKg: entry.rcsKg * share, whole: entry }));
+  return placesOf(entry).map(({ place, facing, side }, k) => ({ ...entry, copies: 1, left: undefined, placeIndex: entry.left?.places[k] ?? k, around: undefined, x: Math.hypot(...place), angle: Math.atan2(place[1], place[0]), facing, side, fuelKg: entry.fuelKg * share, strandedKg: entry.strandedKg * share, rcsKg: entry.rcsKg * share, whole: entry }));
 }
 
 function sidesApart(a, b) {
@@ -23,11 +23,16 @@ function sidesApart(a, b) {
   return Math.min(turn, 2 * Math.PI - turn);
 }
 
-const inMiddle = ({ whole }) => whole.copies === 1;
-const sameSide = (a, b) => inMiddle(a) || inMiddle(b) || sidesApart(a, b) < Math.PI / Math.max(copiesAroundRocket(a.whole), copiesAroundRocket(b.whole));
+const sameSide = (a, b) => inMiddle(a.whole) || inMiddle(b.whole) || sidesApart(a, b) < Math.PI / Math.max(copiesAroundRocket(a.whole), copiesAroundRocket(b.whole));
 
-export function connectedPieces(entries) {
-  const left = new Set(entries.flatMap(singles));
+export const connectedPieces = (entries) => piecesOf(entries.flatMap(singles));
+
+export const kgOfParts = (parts) => massKg(loose(parts));
+
+export const heaviestOf = (pieces) => pieces.reduce((heaviest, piece) => (kgOfParts(piece) > kgOfParts(heaviest) ? piece : heaviest));
+
+export function piecesOf(parts) {
+  const left = new Set(parts);
   const pieces = [];
   while (left.size) {
     const piece = [left.values().next().value];
@@ -51,7 +56,7 @@ function columnsOf(part) {
   return Array.from({ length: PLATE_COLUMNS }, (_, k) => ({ outwardM: (2 * k + 1) * radiusM - widthM / 2, radiusM }));
 }
 
-function cylindersOf(parts, bottomM) {
+export function cylindersOf(parts, bottomM) {
   const cylinders = parts.flatMap((part) => columnsOf(part).map(({ outwardM, radiusM }) => {
     const [x, y] = placeOf(part);
     const bottomZ = part.y - bottomM - FEET_BELOW_ORIGIN_M;

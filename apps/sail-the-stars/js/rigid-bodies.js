@@ -190,7 +190,7 @@ export function collide(descriptions, seconds) {
     const contacts = pairs.flatMap(touchesBetween);
     for (let round = 0; round < SOLVER_ROUNDS; round++) contacts.forEach(pushApart);
     contacts.forEach(easeOverlap);
-    for (const { a, b, closingMS } of contacts) if (closingMS > 0) hits.push({ between: [bodies.indexOf(a), bodies.indexOf(b)], closingMS });
+    for (const { a, b, levers, closingMS } of contacts) if (closingMS > 0) hits.push({ between: [bodies.indexOf(a), bodies.indexOf(b)], leversM: levers, closingMS });
   }
   return hits.length || bodies.some(({ shiftM }) => shiftM.some(Boolean)) ? { moved: bodies.map(({ shiftM, kickMS, spinKick }) => ({ shiftM, kickMS, spinKick })), hits } : null;
 }
