@@ -16,6 +16,7 @@ const WORLD_AXES = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 const CLOUDS_BEFORE_UNIT = 13;
 const SMALLEST_SHOWN_PIXELS = 0.6;
 const NEAREST_PLANE_METRES = 0.05;
+const PLANES_BEYOND_REACH = 1.02;
 const ATTRIBUTE_LOCATIONS = { aPosition: 0, aNormal: 1, aColour: 2, aSurface: 3, aCell: 4, aHinge: 5 };
 const FILL = { sunlit: 0.09, eclipsed: 0.03, landed: 0.04 };
 const BOUNCE_SHARE = 0.3;
@@ -204,7 +205,10 @@ void main() {}`;
 const axesOf = ({ north, meridian }) => [meridian, cross(north, meridian), north];
 const inAxes = (axes, vector) => axes.map((axis) => dot(axis, vector));
 const toCameraOf = (axes, { basis }) => axes.flatMap((axis) => inAxes([basis.right, basis.up, basis.forward], axis));
-const planesOf = ({ distance, radiusMetres }) => [Math.max(NEAREST_PLANE_METRES, distance - radiusMetres * 1.02), distance + radiusMetres * 1.02];
+const planesOf = ({ spot: [, , depth], radiusMetres }) => {
+  const near = Math.max(NEAREST_PLANE_METRES, depth - radiusMetres * PLANES_BEYOND_REACH);
+  return [near, Math.max(2 * near, depth + radiusMetres * PLANES_BEYOND_REACH)];
+};
 const squared = (colour) => colour.map((value) => value ** 2.2);
 
 function panelTurn(sunInModel) {
