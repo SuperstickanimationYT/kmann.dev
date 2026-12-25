@@ -1,5 +1,5 @@
 import { createProgram, setUniforms } from './gl.js';
-import { HIDDEN_BY_GROUND } from './rocket-exhaust.js';
+import { HIDDEN_BY_GROUND } from './glowing-points.js';
 import { JET_STARTS_AFTER, MADE_UP_CROWN_CRATERS, MADE_UP_JET_CRATERS } from './splash.js';
 import { dot, normalize, scale } from './vectors.js';
 

@@ -70,7 +70,7 @@ const DROPPED_NAME = 'Dropped stage';
 const CANOPY_NAME = 'Parachute';
 const SPLASH_NAME = 'Splash';
 const BLAST_NAME = 'Explosion';
-const EXHAUST_GROUND_CHECK_METRES = 60;
+const EXHAUST_GROUND_CHECK_METRES = 250;
 const CHASE_VIEW_KM = 0.045;
 const CHASE_VIEW_LENGTHS = 2.2;
 const CHASE_VIEW_RISE_RADIANS = (25 * Math.PI) / 180;
@@ -1049,6 +1049,7 @@ export function createSpaceAgency(host) {
       groundMetres,
       nozzles: rocket.firing ? nozzlesOf(firingEngines(rocket.vehicle), rocket.bottomM) : [],
       pods: rocket.pods,
+      seaLevels: rocket.seaLevels ?? 0,
     });
   }
 

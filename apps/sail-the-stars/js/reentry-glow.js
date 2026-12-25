@@ -1,5 +1,5 @@
 import { createProgram, setUniforms } from './gl.js';
-import { GLOWING_POINTS_FRAGMENT } from './rocket-exhaust.js';
+import { GLOWING_POINTS_FRAGMENT } from './glowing-points.js';
 
 const FAINTEST_GLOW_W_PER_M2 = 1e4;
 const MADE_UP_FULL_GLOW_W_PER_M2 = 3e6;

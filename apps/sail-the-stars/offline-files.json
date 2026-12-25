@@ -1,5 +1,5 @@
 {
-  "bytes": 9151935,
+  "bytes": 9173686,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -111,8 +111,10 @@
     "js/giant-painter.js",
     "js/giant-shader.js",
     "js/giants.js",
+    "js/gas-view.js",
     "js/gl.js",
     "js/glide-path.js",
+    "js/glowing-points.js",
     "js/granules.js",
     "js/graphics-loss.js",
     "js/grey-image.js",
@@ -156,6 +158,7 @@
     "js/photo-meter.js",
     "js/picking.js",
     "js/planetary-systems.js",
+    "js/plume-field.js",
     "js/population.js",
     "js/practice.js",
     "js/pulsar-sound.js",
