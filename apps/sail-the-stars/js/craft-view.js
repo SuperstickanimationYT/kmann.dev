@@ -6,10 +6,12 @@ import { createGlowView, GLOW_REACH_METRES } from './reentry-glow.js';
 import { createSprayView } from './spray-view.js';
 import { createBlastView } from './blast-view.js';
 import { FARTHEST_SEEN_METRES, FULLSCREEN_VERTEX, NEAREST_SEEN_METRES } from './shaders.js';
+import { mayHideSun } from './sun-sight.js';
 import { cross, dot, normalize, scale, subtract } from './vectors.js';
 
 const SAMPLES = 4;
 const DEPTH_UNIT = 0;
+const WORLD_AXES = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 const CLOUDS_BEFORE_UNIT = 13;
 const SMALLEST_SHOWN_PIXELS = 0.6;
 const NEAREST_PLANE_METRES = 0.05;
@@ -427,20 +429,32 @@ export function createCraftView(gl, emptyVao) {
     gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
   }
 
-  function drawShadows(standing, { body, cameraLocalKm }, lightUniforms, cascade) {
+  function drawAcross(sun, craft, fromCameraKm, frameAxes) {
     const { shadow } = programsReady();
     gl.useProgram(shadow.program);
-    setUniforms(gl, shadow, { ...lightUniforms, uShadowCascade: cascade });
+    const axes = axesOf(craft);
+    setUniforms(gl, shadow, { ...sun, uFromCamera: scale(fromCameraKm, 1000), uPanelTurn: panelTurn(inAxes(axes, craft.sunward)) });
+    gl.uniformMatrix3fv(shadow.uniforms.uToBody, false, axes.flatMap((axis) => inAxes(frameAxes, axis)));
+    const { vao, count } = buffersOf(craft.model);
+    gl.bindVertexArray(vao);
+    gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
+  }
+
+  function drawShadows(standing, { body, cameraLocalKm }, lightUniforms, cascade) {
     const bodyAxes = axesOf(body);
-    for (const craft of standing) {
-      const axes = axesOf(craft);
-      setUniforms(gl, shadow, { uFromCamera: scale(subtract(craft.localKm, cameraLocalKm), 1000), uPanelTurn: panelTurn(inAxes(axes, craft.sunward)) });
-      gl.uniformMatrix3fv(shadow.uniforms.uToBody, false, axes.flatMap((axis) => inAxes(bodyAxes, axis)));
-      const { vao, count } = buffersOf(craft.model);
-      gl.bindVertexArray(vao);
-      gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
+    for (const craft of standing) drawAcross({ ...lightUniforms, uShadowCascade: cascade }, craft, subtract(craft.localKm, cameraLocalKm), bodyAxes);
+  }
+
+  const modelKm = ({ model }) => modelNamed(model).radiusMetres / 1000;
+  const beforeSun = (craft, disc) => craft.filter(({ body, offsetKm }) => body.model && dot(offsetKm, disc.toward) > 0 && mayHideSun(disc, offsetKm, modelKm(body)));
+
+  function drawBeforeSun(craft, { basis: { right, up, forward }, tanHalf }) {
+    for (const { body, offsetKm } of craft) {
+      const alongKm = dot(offsetKm, forward);
+      const reachesKm = alongKm + modelKm(body);
+      drawAcross({ uShadowRight: right, uShadowUp: up, uShadowSun: forward, uShadowCascade: [0, 0, alongKm * tanHalf[0] * 1000, reachesKm * 1000] }, body, offsetKm, WORLD_AXES);
     }
   }
 
-  return { draw, drawShadows };
+  return { draw, drawShadows, beforeSun, drawBeforeSun };
 }
