@@ -95,11 +95,11 @@
     <div class="panel" id="instructions-panel" role="tabpanel" aria-labelledby="instructions-tab" hidden>
       <dl class="instructions">
         <dt><code>inc x</code></dt><dd>Add 1 match to register x.</dd>
-        <dt><code>dec x</code></dt><dd>Remove 1 match from register x. If it is empty, the program ends with an error.</dd>
+        <dt><code>dec x</code></dt><dd>Remove 1 match from register x. Below 0 it holds negative matches, drawn with the colors of the stick and the tip swapped.</dd>
         <dt><code>jmp x</code></dt>
         <dd data-only="original">Jump to line x. The first line is 1.</dd>
         <dd data-only="kmann314">Jump x lines forward, or backward if x is negative. <code>jmp 1</code> goes to the next line, <code>jmp -1</code> to the line before, and <code>jmp 0</code> stays put forever.</dd>
-        <dt><code>isz x</code></dt><dd>Skip the next line if register x has 0 matches.</dd>
+        <dt><code>isz x</code></dt><dd>Skip the next line if register x has exactly 0 matches.</dd>
         <dt><code>stp</code></dt><dd>End the program.</dd>
       </dl>
       <p>Text after <code>#</code> is a comment. Blank lines and comment lines get no line number, so jumps and skips ignore them.</p>

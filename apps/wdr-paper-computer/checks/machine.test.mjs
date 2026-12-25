@@ -58,16 +58,21 @@ test('a repeat is found after a run-up and across several lines', () => {
   assert.equal(finish('inc 1\ninc 1\ninc 2\ndec 2\njmp 3', 'original').repeats, true);
 });
 
-test('isz skips one line only when the register is empty', () => {
+test('isz skips one line only when the register holds exactly 0', () => {
   const source = 'isz 1\ninc 2\ninc 3\nstp';
   assert.deepEqual(finish(source, 'original', [0]).registers, [0, 0, 1, 0]);
   assert.deepEqual(finish(source, 'original', [1]).registers, [1, 1, 1, 0]);
+  assert.deepEqual(finish(source, 'original', [-1]).registers, [-1, 1, 1, 0]);
 });
 
-test('dec on an empty register ends with an error and leaves it at 0', () => {
-  const { outcome, registers } = finish('dec 3\nstp', 'original');
-  assert.deepEqual(outcome, { kind: 'empty-register', register: 3 });
-  assert.deepEqual(registers, [0, 0, 0, 0]);
+test('dec takes a register below 0 and inc brings it back', () => {
+  const { outcome, registers } = finish('dec 3\ndec 3\ninc 3\ninc 4\nstp', 'original', [0, 0, 0, -1]);
+  assert.equal(outcome.kind, 'stopped');
+  assert.deepEqual(registers, [0, 0, -1, 0]);
+});
+
+test('a loop that keeps shrinking is not called a repeat', () => {
+  assert.equal(finish('dec 1\njmp 1', 'original').repeats, false);
 });
 
 test('running past the last line ends the program', () => {

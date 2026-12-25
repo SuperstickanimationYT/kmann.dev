@@ -623,17 +623,24 @@ tbody :is(th, td) {
 }
 
 .matches {
+  --stick: var(--match);
+  --tip: var(--match-head);
   display: flex;
   flex-wrap: wrap;
   gap: 6px 12px;
+}
+
+.matches.is-negative {
+  --stick: var(--match-head);
+  --tip: var(--match);
 }
 
 .match-group {
   width: calc(var(--matches) * 8px - 4px);
   height: 30px;
   background:
-    linear-gradient(90deg, var(--match-head) 4px, transparent 4px) 0 0 / 8px 7px repeat-x,
-    linear-gradient(90deg, var(--match) 4px, transparent 4px) 0 0 / 8px 100% repeat-x;
+    linear-gradient(90deg, var(--tip) 4px, transparent 4px) 0 0 / 8px 7px repeat-x,
+    linear-gradient(90deg, var(--stick) 4px, transparent 4px) 0 0 / 8px 100% repeat-x;
 }
 
 .matches-more {

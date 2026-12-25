@@ -25,10 +25,6 @@ export function createMachine({ instructions, registerCount }, starts = []) {
       machine.outcome = { kind: 'ran-off' };
       return;
     }
-    if (instruction.operation === 'dec' && registers[instruction.argument - 1] === 0) {
-      machine.outcome = { kind: 'empty-register', register: instruction.argument };
-      return;
-    }
     machine.steps += 1;
     if (instruction.operation === 'stp') {
       machine.outcome = { kind: 'stopped' };

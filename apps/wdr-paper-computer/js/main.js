@@ -65,10 +65,6 @@ function describeOutcome() {
   const { outcome, next } = machine;
   if (outcome.kind === 'stopped') say(`Stopped at ${lineLabel(next)}.`, 'good');
   if (outcome.kind === 'ran-off') say('Ended by running past the last line, with no stp.', 'warning');
-  if (outcome.kind === 'empty-register') {
-    say(`Error on ${lineLabel(next)}: register ${outcome.register} has no matches to remove.`, 'bad');
-    editor.markProblems([next]);
-  }
 }
 
 function showMachine({ flagChanges = false } = {}) {

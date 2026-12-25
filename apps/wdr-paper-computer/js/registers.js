@@ -9,7 +9,8 @@ function element(tag, className) {
 }
 
 function drawMatches(box, count) {
-  const drawn = Math.min(count, MAX_DRAWN);
+  const drawn = Math.min(Math.abs(count), MAX_DRAWN);
+  box.classList.toggle('is-negative', count < 0);
   const groups = Math.ceil(drawn / GROUP_SIZE);
   while (box.children.length > groups) box.lastChild.remove();
   while (box.children.length < groups) box.append(element('span', 'match-group'));
@@ -20,7 +21,7 @@ function drawMatches(box, count) {
 
 function startCount(text) {
   const count = Math.trunc(Number(text));
-  return Number.isFinite(count) ? Math.min(MAX_START, Math.max(0, count)) : 0;
+  return Math.min(MAX_START, Math.max(-MAX_START, count)) || 0;
 }
 
 export function createRegisterTable({ body, onStartChange }) {
@@ -33,7 +34,7 @@ export function createRegisterTable({ body, onStartChange }) {
     name.textContent = register + 1;
 
     const start = element('input', 'register-start');
-    Object.assign(start, { type: 'number', min: 0, max: MAX_START, step: 1, inputMode: 'numeric' });
+    Object.assign(start, { type: 'number', min: -MAX_START, max: MAX_START, step: 1 });
     start.setAttribute('aria-label', `Starting matches in register ${register + 1}`);
     start.addEventListener('input', () => onStartChange(register, startCount(start.value)));
 
@@ -68,7 +69,7 @@ export function createRegisterTable({ body, onStartChange }) {
         cells.count = count;
         cells.now.textContent = count.toLocaleString('en-US');
         drawMatches(cells.matches, count);
-        cells.more.textContent = count > MAX_DRAWN ? `and ${(count - MAX_DRAWN).toLocaleString('en-US')} more` : '';
+        cells.more.textContent = Math.abs(count) > MAX_DRAWN ? `and ${(Math.abs(count) - MAX_DRAWN).toLocaleString('en-US')} more` : '';
       });
     },
   };
