@@ -9,7 +9,7 @@ const MADE_UP_SMOKE_LASTS_FIREBALLS = 2.6;
 const MADE_UP_AIR_STOPS_WITHIN = { seconds: 0.6, atKgPerM3: 1.2 };
 const MADE_UP_SPARKS_M_S = { slowest: 12, shareOfHit: 0.4, fastest: 120 };
 const REACH_RADII = 2.6;
-const MOST_BLASTS = 6;
+export const MOST_BLASTS = 6;
 const JOINED_WITHIN = { ms: 60, shareOfBurn: 0.05 };
 
 const fireballM = (fuelKg) => 0.5 * METRES_PER_FOOT * KEROSENE_AND_OXYGEN_FIREBALL.feet * (fuelKg / KG_PER_POUND) ** KEROSENE_AND_OXYGEN_FIREBALL.feetPower;
@@ -53,7 +53,9 @@ function joinedBlast(first, second) {
 export function withBlast(blasts, blast) {
   const joined = blasts.find(goesOffWith(blast));
   const going = blasts.filter((other) => other !== joined && stillBlasting(other, blast.ms));
-  return [...going, joined ? joinedBlast(joined, blast) : blast].slice(-MOST_BLASTS);
+  const newest = joined ? joinedBlast(joined, blast) : blast;
+  const largest = going.sort((a, b) => b.radiusM - a.radiusM).slice(0, MOST_BLASTS - 1);
+  return [...largest, newest];
 }
 
 function driftSeconds({ air }, seconds) {

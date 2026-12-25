@@ -7,7 +7,7 @@ import { cameraBasis, cameraPole, swungAround } from './rocket-camera.js';
 import { modelNamed } from './spacecraft-models.js';
 import { CANOPY_STEPS, canopyModel, canopyTopZ, FEET_BELOW_ORIGIN_M, modelOfParts, nozzlesOf, podsOf } from './rocket-model.js';
 import { breakAway, brokenUp, dropAway, originKm, SOLID_WITHIN_KM, stepDropped } from './dropped-stages.js';
-import { exhaustOf } from './rocket-exhaust.js';
+import { createExhaust } from './rocket-exhaust.js';
 import { glowOf } from './reentry-glow.js';
 import { airAround, airTorque, airVelocityKmS, densityAt, dynamicPressurePa, fallThroughAir, insideAir, seaLevelsOfPressure } from './air-drag.js';
 import { assemble, attachedEntries, boilOff, burn, carriesRcs, DEFAULT_DESIGN, designFrom, DRACO, DRACOS_THRUST_N, engineAt, fireStage, firingEngines, isEngine, lowestOf, massKg, nextStageDropsSpentEngines, PARTS, rcsLeftKg, refuel, shapeOf, STANDARD_GRAVITY, stagesAhead, stagesLeft, stageSummaries, thrustOf, useRcs } from './rocket-stages.js';
@@ -70,7 +70,7 @@ const DROPPED_NAME = 'Dropped stage';
 const CANOPY_NAME = 'Parachute';
 const SPLASH_NAME = 'Splash';
 const BLAST_NAME = 'Explosion';
-const EXHAUST_GROUND_CHECK_METRES = 60;
+const EXHAUST_GROUND_CHECK_METRES = 250;
 const CHASE_VIEW_KM = 0.045;
 const CHASE_VIEW_LENGTHS = 2.2;
 const CHASE_VIEW_RISE_RADIANS = (25 * Math.PI) / 180;
@@ -139,6 +139,7 @@ export function createSpaceAgency(host) {
   const burnTimewarpButton = $('[data-burn-timewarp]');
   const transferNewsLine = $('[data-pick-transfer-news]');
   let rocketDesign = recallDesign();
+  const exhaust = createExhaust();
   const editor = createRocketEditor(editorPanel, { costOf: career.costOf, lockOn: career.lockOn, unlock: career.unlock });
   const flightHud = createFlightHud($('[data-flight]'), { fireNextStage, toggleEngines, toggleSas, setThrottle: setThrottleNear, stepThrottle: (steps) => rocket && stepThrottle(steps), openTimePanel: () => timeButton.click(), runToDay, formatDate: host.formatSimDate });
 
@@ -1034,7 +1035,7 @@ export function createSpaceAgency(host) {
   }
 
   function rocketExhaust(body) {
-    if (!rocket.firing && !rocket.jets) return null;
+    if (!rocket.firing && !rocket.jets && exhaust.stopped()) return null;
     const axes = [body.meridian, cross(body.north, body.meridian), body.north];
     const inModel = (vector) => axes.map((axis) => dot(axis, vector));
     const holder = bodyNamed(rocket.state.holder);
@@ -1043,12 +1044,15 @@ export function createSpaceAgency(host) {
     const nearGround = holder.kind !== 'craft' && distanceKm - holder.radiusKm < EXHAUST_GROUND_CHECK_METRES / 1000 + GROUND_CHECK_KM;
     const groundMetres = nearGround ? (distanceKm - lowestDistanceKm(holder, offsetKm)) * 1000 + EYE_HEIGHT_METRES : Infinity;
     const touching = groundMetres < EXHAUST_GROUND_CHECK_METRES;
-    return exhaustOf({
+    return exhaust.flowing({
       pushInModel: inModel(add(scale(host.game.ship.forward, rocket.firing), rocket.jets ?? [0, 0, 0])),
       groundUpInModel: touching ? inModel(normalize(offsetKm)) : null,
       groundMetres,
-      nozzles: rocket.firing ? nozzlesOf(firingEngines(rocket.vehicle), rocket.bottomM) : [],
+      firing: rocket.firing ? firingEngines(rocket.vehicle) : [],
+      attached: attachedEntries(rocket.vehicle),
+      nozzlesOf: (engines) => nozzlesOf(engines, rocket.bottomM),
       pods: rocket.pods,
+      seaLevels: rocket.seaLevels ?? 0,
     });
   }
 

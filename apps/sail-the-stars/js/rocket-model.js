@@ -156,8 +156,7 @@ export function modelOfParts(parts, bottomM) {
 export function nozzlesOf(engines, bottomM) {
   return engines.flatMap((engine) => {
     const { widthM, vacuumThrustN } = specOf(engine);
-    const plumeScale = Math.sqrt(vacuumThrustN / PARTS.engine.vacuumThrustN);
-    return placesOf(engine).map(({ place: [x, y] }) => [x, y, zOf(engine.y, bottomM), widthM * ENGINE_EXIT_SHARE * GAS_WITHIN_NOZZLE_SHARE, plumeScale]);
+    return placesOf(engine).map(({ place: [x, y] }) => ({ place: [x, y, zOf(engine.y, bottomM)], radiusM: widthM * ENGINE_EXIT_SHARE * GAS_WITHIN_NOZZLE_SHARE, thrustN: vacuumThrustN }));
   });
 }
 

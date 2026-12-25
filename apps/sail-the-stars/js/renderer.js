@@ -945,7 +945,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   let motionBlur = null;
   let systemLight = SUNLIGHT;
   let solarFilter = false;
-  const craftView = createCraftView(gl, emptyVao);
+  const craftView = createCraftView(gl, emptyVao, cloudNoiseTexture);
   const plumeView = createPlumeView(gl, emptyVao);
   const auroraView = createAuroraView(gl, emptyVao, { bindRingProfile });
   const settlements = createSettlementPainter(gl, SETTLEMENTS_UNIT);
