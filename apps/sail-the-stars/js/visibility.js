@@ -9,7 +9,7 @@ export const VISIBILITY_LAYERS = [
   { key: 'airyDisks', name: 'Airy disks', icon: 'icon-airy-disks', about: 'Stars, planets and moons too far away to show a disk: the eye sees each one only as a blur of light called an Airy disk. Off hides every one you are not close to.' },
   { key: 'spikes', name: 'Diffraction spikes', icon: 'icon-spikes', about: 'The rays the eye sees around bright stars and planets.' },
   { key: 'nebulae', name: 'Nebulae', icon: 'icon-nebulae', about: 'Glowing clouds of gas.' },
-  { key: 'galaxies', name: 'Galaxies', icon: 'icon-galaxies', about: 'Galaxies beyond the Milky Way.' },
+  { key: 'galaxies', name: 'Galaxies', icon: 'icon-galaxies', about: 'The Milky Way\'s glow and every galaxy beyond it. Stars and nebulae stay.' },
   { key: 'planets', name: 'Planets', icon: 'icon-planets', about: 'Planets, dwarf planets and other worlds circling a star.' },
   { key: 'moons', name: 'Moons', icon: 'icon-moons', about: 'Worlds circling a planet.' },
   { key: 'orbits', name: 'Orbits', icon: 'icon-orbits', about: 'The paths of planets and moons, and where spacecraft are.', hiddenAtFirst: true },
