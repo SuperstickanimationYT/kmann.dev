@@ -35,7 +35,7 @@ import { PULSAR_HOSTS, withExoplanetHosts } from './exoplanets.js';
 import { beamReaches, visibleFlash } from './pulsars.js';
 import { createPulsarSound } from './pulsar-sound.js';
 import { bodyWithoutAir, groundWithoutAir } from './without-air.js';
-import { knowStarsNearSun, nearestCivilization, otherSystems, SOLAR_SYSTEM, SYSTEM_REACH_PC, systemAround, systemNamed, systemNear, systemOf, withinSystem } from './planetary-systems.js';
+import { knowStarsNearSun, nearestCivilization, otherSystems, SOLAR_SYSTEM, SYSTEM_REACH_PC, systemAround, systemNamed, systemNear, systemOf, systemPullingHarder, withinSystem } from './planetary-systems.js';
 import { drawCraftMarks, drawCraftPath, drawOrbits } from './orbits.js';
 import { cruiseOf, cruisePoint, flightDates, isOut, loadSpacecraft, placeSpacecraft } from './spacecraft.js';
 import { createPathTracer } from './craft-path-line.js';
@@ -1611,6 +1611,11 @@ function followSolarSystem() {
   agency.returnInsideWhenIdle();
   const bodiesBefore = solarBodies;
   enterSystem((!solarFrame && systemNear(game.camera)) || system);
+  const pullingHarder = systemPullingHarder(system, solarBodies, game.camera);
+  if (pullingHarder) {
+    solarFrame = null;
+    enterSystem(pullingHarder);
+  }
   solarFrame ??= enterSolarFrame();
   if (!solarFrame) return;
   const previous = bodyNamed(solarFrame.holder) ?? solarFrame.body;
