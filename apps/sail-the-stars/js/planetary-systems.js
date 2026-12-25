@@ -1,9 +1,9 @@
 import { KNOWN_BLACK_HOLES } from './black-holes.js';
 import { blackHoleSystem, EXOPLANET_HOSTS, hasMadeUpCivilization, madeUpSystem, PULSAR_HOSTS } from './exoplanets.js';
 import { DEGREES, frameToEquatorial, SUN_POSITION } from './milky-way.js';
-import { orbitPaths, placeBodies, placesFromSunKm, planetFromSunKm } from './solar-system.js';
+import { KM_PER_PC, orbitPaths, placeBodies, placesFromSunKm, planetFromSunKm } from './solar-system.js';
 import { hashCell, KIND, MILKY_WAY_TAG, simulatedStarName } from './stars.js';
-import { subtract } from './vectors.js';
+import { dot, scale, subtract } from './vectors.js';
 import { withWormholes } from './wormholes.js';
 
 export const SYSTEM_REACH_PC = 0.05;
@@ -12,6 +12,7 @@ const FARTHEST_COMPANION_PC = 0.05;
 const POSITION_STEPS_PER_PC = 4096;
 const NEAREST_SEARCH_PC = 8;
 const FARTHEST_SEARCH_PC = 128;
+const HANDOVER_PULL_RATIO = 2;
 
 export const SOLAR_SYSTEM = withWormholes({ name: 'Sun', position: SUN_POSITION, light: [1, 1, 1], place: placeBodies, placesKm: placesFromSunKm, planetFromStarKm: planetFromSunKm, paths: orbitPaths });
 
@@ -31,6 +32,26 @@ export function systemNear(camera) {
     if (withinSystem(system, camera) && (!nearest || distanceBetween(camera, system.position) < distanceBetween(camera, nearest.position))) nearest = system;
   }
   return nearest;
+}
+
+const sunsIn = ({ hole, pulsar, solarMasses }) => hole?.suns ?? pulsar?.suns ?? solarMasses;
+const pullOf = (body, offsetPc) => sunsIn(body) / dot(offsetPc, offsetPc);
+
+function pullOfStars(system, bodies, camera) {
+  const fromPrimary = subtract(camera, system.position);
+  const stars = bodies.filter(({ kind }) => kind === 'star');
+  return stars.reduce((sum, star) => sum + pullOf(star, subtract(fromPrimary, scale(star.fromSunKm, 1 / KM_PER_PC))), 0);
+}
+
+export function systemPullingHarder(current, bodies, camera) {
+  let strongest = HANDOVER_PULL_RATIO * pullOfStars(current, bodies, camera);
+  let puller = null;
+  for (const system of others) {
+    if (system === current || !withinSystem(system, camera)) continue;
+    const pull = pullOf(system.star, subtract(camera, system.position));
+    if (pull > strongest) [strongest, puller] = [pull, system];
+  }
+  return puller;
 }
 
 export const systemNamed = (name) => byName.get(name);
