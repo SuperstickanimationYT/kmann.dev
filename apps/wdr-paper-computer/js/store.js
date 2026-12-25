@@ -37,7 +37,6 @@ stp`,
 export const VERSIONS = Object.keys(EXAMPLES);
 
 const uid = () => Math.random().toString(36).slice(2, 10);
-const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
 const contentOf = ({ version, source, starts }) => JSON.stringify([version, source, starts]);
 
 function readProgram(saved) {
@@ -48,7 +47,7 @@ function readProgram(saved) {
     version: saved.version,
     name: typeof saved.name === 'string' && saved.name.trim() ? saved.name : 'Untitled',
     source: saved.source.replace(/\r\n?/g, '\n'),
-    starts: Array.from(starts, (value) => (isCount(value) ? value : 0)),
+    starts: Array.from(starts, (value) => (Number.isSafeInteger(value) ? value : 0)),
   };
 }
 

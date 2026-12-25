@@ -20,10 +20,10 @@ test('saved programs come back unchanged', () => {
 });
 
 test('damaged entries are dropped without losing the rest', () => {
-  const state = stateWith(null, { version: 'basic', source: '' }, { version: 'original', name: 'Good', source: 'stp', starts: [1, -2, 'x'] });
+  const state = stateWith(null, { version: 'basic', source: '' }, { version: 'original', name: 'Good', source: 'stp', starts: [1, -2, 'x', 1.5] });
   const [good] = state.programs;
   assert.equal(good.name, 'Good');
-  assert.deepEqual(good.starts, [1, 0, 0]);
+  assert.deepEqual(good.starts, [1, -2, 0, 0]);
   assert.equal(state.programs.length, 2);
 });
 
