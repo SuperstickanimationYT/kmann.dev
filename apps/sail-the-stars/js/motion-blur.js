@@ -1,5 +1,5 @@
 import { createByteTarget, createProgram, createTarget, setUniforms } from './gl.js';
-import { COCKPIT, FULLSCREEN_VERTEX, GROUND_HIT, LONGEST_BLUR_PIXELS, MAX_BODIES, SHUTTER_SHARE } from './shaders.js';
+import { CLOUDS_HIDING_GROUND, COCKPIT, FULLSCREEN_VERTEX, GROUND_HIT, LONGEST_BLUR_PIXELS, MAX_BODIES, SHUTTER_SHARE } from './shaders.js';
 import { cross, dot, scale, subtract } from './vectors.js';
 
 const FIRST_TEXTURE_UNIT = 20;
@@ -129,9 +129,10 @@ void main() {
   }
   if (uGroundShown > 0.5) {
     float depthKm = texelFetch(uGroundDepth, ivec2(vUv * vec2(textureSize(uGroundDepth, 0))), 0).a - ${GROUND_HIT.toFixed(1)};
-    if (uCloudsShown > 0.5 && texture(uCloudAlpha, vUv).a > CLOUD_SEEN) {
+    float cloudCover = uCloudsShown > 0.5 ? texture(uCloudAlpha, vUv).a : 0.0;
+    if (cloudCover > CLOUD_SEEN) {
       float cloudKm = texture(uCloudDepth, vUv).r;
-      if (cloudKm > 0.0 && (depthKm < 0.0 || cloudKm < depthKm)) depthKm = cloudKm;
+      if (cloudKm > 0.0 && (depthKm < 0.0 || cloudKm < depthKm || cloudCover >= ${CLOUDS_HIDING_GROUND})) depthKm = cloudKm;
     }
     if (depthKm >= 0.0) {
       vec3 local = normalize(uLocalForward + uLocalRight * aim.x + uLocalUp * aim.y) * max(depthKm, ${NEAREST_GROUND_KM});

@@ -1196,6 +1196,7 @@ vec3 blueshifted(vec3 bands, float shift) {
 
 export const GROUND_DETAIL_PERIOD_CELLS = 8;
 export const GROUND_DETAIL_SLOPE_RANGE = 2;
+export const FINER_NOISE_SHIFT_CELLS = [3.25, 1.75, 5.5];
 
 function turnAbout(axis, radians) {
   const length = Math.hypot(...axis);
@@ -1756,16 +1757,16 @@ uniform vec4 uBodySurface[${MAX_BODIES}];
 const vec2 SIMULATED_CLOUD_SIZE = vec2(${SIMULATED_CLOUD_SIZE.map((size) => size.toFixed(1)).join(', ')});
 const float SUBSTELLAR_THICKENING = 2.2;
 vec4 cloudsNow = vec4(${EARTH_CLOUDS.toFixed(1)}, 0.0, 1.0, 0.0);
+vec2 cloudsTurn = vec2(1.0, 0.0);
 vec3 cloudsSunNow = vec3(0.0);
 
 vec3 inCloudFrame(vec3 local) {
-  float c = cos(cloudsNow.y);
-  float s = sin(cloudsNow.y);
-  return vec3(c * local.x + s * local.y, c * local.y - s * local.x, local.z);
+  return vec3(cloudsTurn.x * local.x + cloudsTurn.y * local.y, cloudsTurn.x * local.y - cloudsTurn.y * local.x, local.z);
 }
 
 void useClouds(int body, vec3 sunLocal) {
   cloudsNow = uBodyClouds[body];
+  cloudsTurn = vec2(cos(cloudsNow.y), sin(cloudsNow.y));
   cloudsSunNow = inCloudFrame(sunLocal);
 }
 
@@ -3232,7 +3233,7 @@ const float CLOUD_CLEAR_STEP_KM = 0.5;
 const float CLOUD_CLEAR_STEP_SHARE = 0.15;
 const float CLOUD_FIELD_SLOPE_PER_KM = 0.8;
 const float CLOUD_STEP_GROWTH = 1.03;
-const int CLOUD_SURFACE_HALVINGS = 3;
+const int CLOUD_SURFACE_HALVINGS = 2;
 const float CLOUD_EDGE_GAIN = 5.0;
 const float CLOUD_CREST_PROBE_KM = 0.1;
 const float CLOUD_CREST_SOFTNESS = 0.4;
@@ -3248,7 +3249,7 @@ const float CLOUD_BILLOW_PEAK = 0.7;
 const int THIN_CLOUD_STEPS = 8;
 const float CLOUD_STEP_BLUR_SHARE = 0.5;
 const ivec4 CLOUD_JITTER_ORDER = ivec4(0, 2, 3, 1);
-const float CLOUD_GOLDEN_STEP = 0.618034;
+const float CLOUD_JITTER_PER_FRAME = 0.5698;
 const float CLOUD_LONGEST_MARCH_KM = 160.0;
 const float CLOUD_LIT_ALBEDO = 0.8;
 const float CLOUD_DARK_BASE_SHARE = 0.75;
@@ -3263,10 +3264,9 @@ const float CLOUD_DOME_EROSION = 0.25;
 const float CLOUD_TOP_CLOSING = 1.0;
 const float CLOUD_TOP_CLOSING_SHARE = 0.4;
 const float CLOUD_SHADOW_BLUR_METRES = 200.0;
-const vec4 CLOUD_CELL_WEIGHTS = vec4(0.45, 0.28, 0.17, 0.1);
-const ivec4 CLOUD_CELL_OCTAVES = ivec4(3, 4, 6, 7);
-const ivec3 CLOUD_REGION_OCTAVES = ivec3(0, 1, 2);
-const vec3 CLOUD_REGION_WEIGHTS = vec3(0.5, 0.3, 0.2);
+const vec2 CLOUD_CELL_WEIGHTS[2] = vec2[2](vec2(0.45, 0.28), vec2(0.17, 0.1));
+const ivec2 CLOUD_CELL_OCTAVES = ivec2(3, 6);
+const vec2 CLOUD_REGION_WEIGHTS[2] = vec2[2](vec2(0.5, 0.3), vec2(0.2, 0.0));
 const float CLOUD_REGION_SWING = 1.6;
 const float CLOUD_FLAT_BASE_SHARE = 0.12;
 const float CLOUD_DOME_START_SHARE = 0.35;
@@ -3304,10 +3304,23 @@ ivec3 octaveCells(int octave) {
 
 uniform highp sampler3D uGroundDetail;
 
-vec4 groundDetail(int octave, vec3 offset, float cell, int seed) {
+vec3 noiseCells(int octave, vec3 offset, float cell, int seed) {
   vec3 cells = vec3(octaveCells(octave) & ivec3(${GROUND_DETAIL_PERIOD_CELLS - 1}));
-  vec3 shifted = cells + offset / cell + fract(float(seed + 1) * vec3(0.618034, 0.414214, 0.732051)) * ${GROUND_DETAIL_PERIOD_CELLS}.0;
-  vec4 texel = textureLod(uGroundDetail, fract(shifted / ${GROUND_DETAIL_PERIOD_CELLS}.0), 0.0);
+  return cells + offset / cell + fract(float(seed + 1) * vec3(0.618034, 0.414214, 0.732051)) * ${GROUND_DETAIL_PERIOD_CELLS}.0;
+}
+
+vec2 noiseWithNextFiner(int octave, vec3 offset, float cell, int seed) {
+  vec3 place = noiseCells(octave, offset, cell, seed);
+#ifdef NOISE_OCTAVES_PAIRED
+  return textureLod(uGroundDetail, fract(place / ${GROUND_DETAIL_PERIOD_CELLS}.0), 0.0).rg;
+#else
+  vec3 finer = 2.0 * place + vec3(${FINER_NOISE_SHIFT_CELLS});
+  return vec2(textureLod(uGroundDetail, fract(place / ${GROUND_DETAIL_PERIOD_CELLS}.0), 0.0).a, textureLod(uGroundDetail, fract(finer / ${GROUND_DETAIL_PERIOD_CELLS}.0), 0.0).a);
+#endif
+}
+
+vec4 groundDetail(int octave, vec3 offset, float cell, int seed) {
+  vec4 texel = textureLod(uGroundDetail, fract(noiseCells(octave, offset, cell, seed) / ${GROUND_DETAIL_PERIOD_CELLS}.0), 0.0);
   return vec4((texel.rgb * 2.0 - 1.0) * ${GROUND_DETAIL_SLOPE_RANGE.toFixed(1)} / cell, texel.a);
 }
 
@@ -3619,21 +3632,23 @@ float cloudCoverageAt(vec3 up, float blurMetres) {
 float cloudRegionalCoverage(float coverage, vec3 offset) {
   if (uGroundCloudsMapped > 0.5 || coverage * (1.0 + CLOUD_REGION_SWING) < CLOUD_LEAST_COVERAGE) return coverage;
   float region = 0.0;
-  for (int i = 0; i < 3; i++) {
-    int octave = CLOUD_REGION_OCTAVES[i];
-    region += CLOUD_REGION_WEIGHTS[i] * (groundDetail(octave, offset, ANCHOR_METRES / float(2 << octave), 970 + i).w - 0.5);
-  }
+  for (int i = 0; i < 2; i++) region += dot(CLOUD_REGION_WEIGHTS[i], noiseWithNextFiner(2 * i, offset, ANCHOR_METRES / float(2 << (2 * i)), 970 + 2 * i) - 0.5);
   return clamp(coverage * (1.0 + CLOUD_REGION_SWING * region * 2.0), 0.0, 1.0);
+}
+
+vec2 octavesFade(float cell, float footprint) {
+  return vec2(octaveFade(cell, footprint), octaveFade(0.5 * cell, footprint));
 }
 
 float cloudCells(vec3 offset, float blurMetres, int octaves) {
   float cells = 0.0;
-  for (int i = 0; i < octaves; i++) {
-    int octave = CLOUD_CELL_OCTAVES[i];
+  for (int i = 0; i < octaves; i += 2) {
+    int octave = CLOUD_CELL_OCTAVES[i / 2];
     float cell = ANCHOR_METRES / float(2 << octave);
-    float shown = octaveFade(cell, blurMetres);
-    if (shown <= 0.0) break;
-    cells += CLOUD_CELL_WEIGHTS[i] * shown * (groundDetail(octave, offset, cell, 950 + i).w - 0.5);
+    vec2 shown = octavesFade(cell, blurMetres);
+    if (shown.x <= 0.0) break;
+    if (i + 1 == octaves) shown.y = 0.0;
+    cells += dot(CLOUD_CELL_WEIGHTS[i / 2] * shown, noiseWithNextFiner(octave, offset, cell, 950 + i) - 0.5);
   }
   return 0.5 + CLOUD_CELL_CONTRAST * cells;
 }
@@ -3653,17 +3668,18 @@ vec2 mappedCloudField(float coverage, vec3 offset, float share, float blurMetres
   if (sculptFinely) {
     float weight = CLOUD_BILLOW_SWING * carving;
     float left = weight / (1.0 - CLOUD_BILLOW_FALLOFF);
-    for (int k = 0; k < CLOUD_BILLOW_COUNT; k++) {
+    for (int k = 0; k < CLOUD_BILLOW_COUNT; k += 2) {
       if (sculpted + left * CLOUD_BILLOW_PEAK < low) return vec2(0.0, low - sculpted - left * CLOUD_BILLOW_PEAK);
       if (sculpted - left * CLOUD_BILLOW_MEAN > high) return vec2(thickness, 0.0);
       int octave = CLOUD_BILLOW_COARSEST + k;
       float cell = ANCHOR_METRES / float(2 << octave);
-      float shown = octaveFade(cell, blurMetres);
-      if (shown <= 0.0) break;
-      float billow = abs(2.0 * groundDetail(octave, offset, cell, 960 + k).w - 1.0);
-      sculpted += weight * shown * (billow - CLOUD_BILLOW_MEAN);
-      left -= weight;
-      weight *= CLOUD_BILLOW_FALLOFF;
+      vec2 shown = octavesFade(cell, blurMetres);
+      if (shown.x <= 0.0) break;
+      vec2 weights = weight * vec2(1.0, k + 1 < CLOUD_BILLOW_COUNT ? CLOUD_BILLOW_FALLOFF : 0.0);
+      vec2 billows = abs(2.0 * noiseWithNextFiner(octave, offset, cell, 960 + k) - 1.0);
+      sculpted += dot(weights * shown, billows - CLOUD_BILLOW_MEAN);
+      left -= weights.x + weights.y;
+      weight *= CLOUD_BILLOW_FALLOFF * CLOUD_BILLOW_FALLOFF;
     }
   }
   return vec2(thickness * smoothstep(low, high, sculpted), max(low - sculpted, 0.0));
@@ -3719,7 +3735,7 @@ vec4 cloudVolumeFrom(vec3 ray, vec3 sun, float nearestSolidKm, out float depthKm
   if (span.y <= 0.0 || leave <= enter) return vec4(0.0);
   depthKm = 0.5 * (enter + leave);
   ivec2 pixel = ivec2(gl_FragCoord.xy) & 1;
-  float jitter = fract((float(CLOUD_JITTER_ORDER[pixel.x + 2 * pixel.y]) + 0.5) / 4.0 + uCloudFrame * CLOUD_GOLDEN_STEP);
+  float jitter = fract((float(CLOUD_JITTER_ORDER[pixel.x + 2 * pixel.y]) + 0.5) / 4.0 + uCloudFrame * CLOUD_JITTER_PER_FRAME);
   float coverageIn = cloudCoverageAt(normalize(uGroundCamera + ray * enter), 0.0);
   float coverageOut = cloudCoverageAt(normalize(uGroundCamera + ray * leave), 0.0);
   if (uGroundCloudsMapped < 0.5 && max(coverageIn, coverageOut) < CLOUD_LEAST_COVERAGE) return vec4(0.0);
@@ -3756,7 +3772,9 @@ vec4 cloudVolumeFrom(vec3 ray, vec3 sun, float nearestSolidKm, out float depthKm
     float mapCoverage = mapped ? cloudCoverageAt(normalize(uGroundCamera + ray * t), blurMetres) : mix(coverageIn, coverageOut, along * along);
     float coverage = cloudRegionalCoverage(mapCoverage, uGroundFromAnchor + ray * t * 1000.0);
     float heightShare = cloudShare(ray * t);
-    vec2 field = mapped || (heightShare >= 0.0 && heightShare <= 1.0) ? cloudFieldFor(coverage, uGroundFromAnchor + ray * t * 1000.0, mapped ? clamp(heightShare, 0.0, 1.0) : heightShare, blurMetres, shareBlur, CLOUD_ALL_CELL_OCTAVES) : vec2(0.0);
+    bool mostlyHidden = mapped && clear <= CLOUD_RELIT_CLEARNESS;
+    int octaves = mostlyHidden ? CLOUD_COARSE_CELL_OCTAVES : CLOUD_ALL_CELL_OCTAVES;
+    vec2 field = mapped || (heightShare >= 0.0 && heightShare <= 1.0) ? cloudFieldFor(coverage, uGroundFromAnchor + ray * t * 1000.0, mapped ? clamp(heightShare, 0.0, 1.0) : heightShare, blurMetres, shareBlur, octaves) : vec2(0.0);
     float density = field.x;
     if (mapped) {
       float clearKm = clamp(field.y / CLOUD_FIELD_SLOPE_PER_KM, finestKm, max(CLOUD_CLEAR_STEP_KM, CLOUD_CLEAR_STEP_SHARE * t));
@@ -3764,7 +3782,7 @@ vec4 cloudVolumeFrom(vec3 ray, vec3 sun, float nearestSolidKm, out float depthKm
       if (density <= 0.0) outsideKm = t;
     }
     if (density > 0.0) {
-      if (mapped && outsideKm >= 0.0) {
+      if (mapped && !mostlyHidden && outsideKm >= 0.0) {
         float insideKm = t;
         for (int k = 0; k < CLOUD_SURFACE_HALVINGS; k++) {
           float between = 0.5 * (outsideKm + insideKm);
@@ -3801,7 +3819,9 @@ vec4 cloudVolumeFrom(vec3 ray, vec3 sun, float nearestSolidKm, out float depthKm
     }
   }
   if (depthWeight > CLOUD_LEAST_COVERAGE) depthKm = weightedDepth / depthWeight;
-  return vec4(light, 1.0 - clear);
+  float covered = 1.0 - clear;
+  float seen = min(covered / (1.0 - CLOUD_OPAQUE_CLEARNESS), 1.0);
+  return vec4(light * seen / max(covered, CLOUD_LEAST_COVERAGE), seen);
 }
 
 float depthOfMostSeen(float depthKm, inout float mostSeen, float layerKm, float layerSeen, float nearestSolidKm) {
@@ -4860,22 +4880,7 @@ void main() {
   gl_FragDepth = log2(max(DRAWN_NEARER / gl_FragCoord.w, ${NEAREST_SEEN_METRES} * 0.5) / ${NEAREST_SEEN_METRES}) / log2(${FARTHEST_SEEN_METRES.toFixed(1)} / ${NEAREST_SEEN_METRES});
 }`;
 
-const CLOUD_HISTORY = `
-uniform sampler2D uGroundView;
-
-const float UNBLOCKED_KM = 1e9;
-
-float farthestGroundKm() {
-  ivec2 last = textureSize(uGroundView, 0) - 1;
-  ivec2 corner = ivec2(gl_FragCoord.xy) * 2;
-  float farthest = 0.0;
-  for (int i = 0; i < 4; i++) {
-    float hit = texelFetch(uGroundView, min(corner + ivec2(i & 1, i >> 1), last), 0).a;
-    farthest = max(farthest, hit >= GROUND_HIT ? hit - GROUND_HIT : UNBLOCKED_KM);
-  }
-  return farthest;
-}
-
+const CLOUDS_SEEN_BEFORE = `
 uniform sampler2D uCloudHistory;
 uniform sampler2D uCloudHistoryDepth;
 uniform vec3 uPreviousLocalRight;
@@ -4884,14 +4889,33 @@ uniform vec3 uPreviousLocalForward;
 uniform vec3 uPreviousShiftKm;
 uniform vec2 uPreviousTanHalf;
 
-const float CLOUD_HISTORY_DEPTH_TOLERANCE = 0.15;
-const float CLOUD_HISTORY_PARALLAX_PIXELS = 6.0;
-
 vec2 previousUv(vec3 fromPrevious) {
   float ahead = dot(fromPrevious, uPreviousLocalForward);
   if (ahead <= 0.0) return vec2(-1.0);
   return vec2(dot(fromPrevious, uPreviousLocalRight) / (ahead * uPreviousTanHalf.x), dot(fromPrevious, uPreviousLocalUp) / (ahead * uPreviousTanHalf.y)) * 0.5 + 0.5;
+}`;
+
+const CLOUD_HISTORY = `
+uniform highp sampler2D uGroundDepth;
+${CLOUDS_SEEN_BEFORE}
+
+const float UNBLOCKED_KM = 1e9;
+
+float farthestGroundKm() {
+  ivec2 last = textureSize(uGroundDepth, 0) - 1;
+  ivec2 corner = ivec2(gl_FragCoord.xy) * 2;
+  float farthest = 0.0;
+  for (int i = 0; i < 4; i++) {
+    float depth = texelFetch(uGroundDepth, min(corner + ivec2(i & 1, i >> 1), last), 0).r;
+    if (depth <= 0.0 || depth >= 1.0) return UNBLOCKED_KM;
+    farthest = max(farthest, depth);
+  }
+  float aheadMetres = ${NEAREST_SEEN_METRES} * exp2(farthest * log2(${FARTHEST_SEEN_METRES.toFixed(1)} / ${NEAREST_SEEN_METRES}));
+  return aheadMetres / 1000.0 * length(vec3((vUv * 2.0 - 1.0) * uTanHalf, 1.0));
 }
+
+const float CLOUD_HISTORY_DEPTH_TOLERANCE = 0.15;
+const float CLOUD_HISTORY_PARALLAX_PIXELS = 6.0;
 
 bool seenInPrevious(vec3 fromPrevious, out vec2 uv) {
   uv = previousUv(fromPrevious);
@@ -4901,6 +4925,50 @@ bool seenInPrevious(vec3 fromPrevious, out vec2 uv) {
   bool parallaxShows = seenBefore <= 0.0 || length(uPreviousShiftKm) > CLOUD_HISTORY_PARALLAX_PIXELS * uPixelAngle * min(seenBefore, expected);
   return !parallaxShows || abs(seenBefore - expected) <= CLOUD_HISTORY_DEPTH_TOLERANCE * expected;
 }`;
+
+export const HIDDEN_TILE_PIXELS = 16;
+export const CLOUDS_HIDING_GROUND = 0.99;
+
+export const GROUND_HIDDEN_VERTEX = `#version 300 es
+precision highp float;
+precision highp int;
+uniform vec2 uTanHalf;
+uniform vec2 uScreen;
+uniform vec3 uLocalRight;
+uniform vec3 uLocalUp;
+uniform vec3 uLocalForward;
+${CLOUDS_SEEN_BEFORE}
+
+const float FARTHEST_SHIFT_SHARE = 0.1;
+const int LOOKS_ACROSS = 6;
+const float LOOKED_AROUND_PIXELS = 4.0;
+const vec4 OFF_SCREEN = vec4(2.0, 2.0, 2.0, 1.0);
+
+float coveredBefore(vec2 uv) {
+  float km = textureLod(uCloudHistoryDepth, uv, 0.0).r;
+  if (km <= 0.0 || length(uPreviousShiftKm) > FARTHEST_SHIFT_SHARE * km) return 0.0;
+  vec2 ndc = uv * 2.0 - 1.0;
+  vec3 ray = normalize(uLocalForward + uLocalRight * ndc.x * uTanHalf.x + uLocalUp * ndc.y * uTanHalf.y);
+  vec2 past = previousUv(ray * km + uPreviousShiftKm);
+  if (any(lessThan(past, vec2(0.0))) || any(greaterThan(past, vec2(1.0)))) return 0.0;
+  return textureLod(uCloudHistory, past, 0.0).a;
+}
+
+void main() {
+  int across = int(ceil(uScreen.x / ${HIDDEN_TILE_PIXELS}.0));
+  vec2 lowest = vec2(gl_InstanceID % across, gl_InstanceID / across) * ${HIDDEN_TILE_PIXELS}.0;
+  gl_Position = OFF_SCREEN;
+  for (int i = 0; i < LOOKS_ACROSS * LOOKS_ACROSS; i++) {
+    vec2 share = vec2(i % LOOKS_ACROSS, i / LOOKS_ACROSS) / float(LOOKS_ACROSS - 1);
+    vec2 pixel = lowest + mix(vec2(-LOOKED_AROUND_PIXELS), vec2(${HIDDEN_TILE_PIXELS}.0 + LOOKED_AROUND_PIXELS), share);
+    if (coveredBefore(clamp(pixel / uScreen, 0.0, 1.0)) < ${CLOUDS_HIDING_GROUND}) return;
+  }
+  vec2 corner = lowest + vec2(gl_VertexID & 1, gl_VertexID >> 1) * ${HIDDEN_TILE_PIXELS}.0;
+  gl_Position = vec4(corner / uScreen * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+export const GROUND_HIDDEN_FRAGMENT = `#version 300 es
+void main() {}`;
 
 export const CLOUD_KEPT_FRAGMENT = `#version 300 es
 precision highp float;
@@ -4912,31 +4980,35 @@ uniform vec3 uLocalRight;
 uniform vec3 uLocalUp;
 uniform vec3 uLocalForward;
 uniform int uRefreshedTile;
-const float GROUND_HIT = ${GROUND_HIT.toFixed(1)};
+uniform int uRefreshedHalf;
 ${CLOUD_HISTORY}
 layout(location = 0) out vec4 outColour;
 layout(location = 1) out vec4 outCloudDepth;
 
 const float STANDING_STILL_KM = 1e-5;
 const int CLOUD_TILE_PIXELS = 2;
+const float SLOWLY_REFRESHED_SHIFT_SHARE = 0.004;
 
-int tileShuffle(ivec2 block) {
+uint blockShuffle(ivec2 block) {
   uint mixed = (uint(block.x) * 1597334677u) ^ (uint(block.y) * 3812015801u);
-  return int((mixed * 1597334677u) >> 30);
+  return mixed * 1597334677u;
 }
 
-bool refreshedNow(ivec2 pixel) {
+bool refreshedNow(ivec2 pixel, float km) {
   ivec2 tile = pixel / CLOUD_TILE_PIXELS;
+  uint shuffle = blockShuffle(tile >> 1);
+  bool barelyMoves = length(uPreviousShiftKm) < SLOWLY_REFRESHED_SHIFT_SHARE * km;
+  if (barelyMoves && int((shuffle >> 29) & 1u) != uRefreshedHalf) return false;
   ivec2 withinBlock = tile & 1;
-  return (withinBlock.x + 2 * withinBlock.y) == ((uRefreshedTile + tileShuffle(tile >> 1)) & 3);
+  return (withinBlock.x + 2 * withinBlock.y) == ((uRefreshedTile + int(shuffle >> 30)) & 3);
 }
 
 void main() {
   ivec2 pixel = ivec2(gl_FragCoord.xy);
-  if (refreshedNow(pixel)) discard;
+  float km = texelFetch(uCloudHistoryDepth, pixel, 0).r;
+  if (refreshedNow(pixel, km)) discard;
   vec2 ndc = vUv * 2.0 - 1.0;
   vec3 ray = normalize(uLocalForward + uLocalRight * ndc.x * uTanHalf.x + uLocalUp * ndc.y * uTanHalf.y);
-  float km = texelFetch(uCloudHistoryDepth, pixel, 0).r;
   vec2 uv;
   if (km > 0.0) {
     if (km > farthestGroundKm() || !seenInPrevious(ray * km + uPreviousShiftKm, uv)) discard;
@@ -4950,6 +5022,7 @@ void main() {
 }`;
 
 export const CLOUD_FRAGMENT = `#version 300 es
+#define NOISE_OCTAVES_PAIRED
 ${EYE_SHARED}
 ${CLOUD_HISTORY}
 uniform float uCloudHistoryOn;
@@ -4970,6 +5043,7 @@ void main() {
 }`;
 
 export const CLOUDS_BEFORE_CRAFT_FRAGMENT = `#version 300 es
+#define NOISE_OCTAVES_PAIRED
 ${EYE_SHARED}
 uniform sampler2D uCloudView;
 uniform float uCraftKm;
