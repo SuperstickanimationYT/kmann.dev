@@ -612,8 +612,8 @@ uniform float uOutputScale;
 uniform uint uFrameSeed;
 uniform vec3 uGasColour;
 uniform float uGasPerYoung;
-uniform float uStarsHidden;
-uniform float uGasHidden;
+uniform float uStarGlowHidden;
+uniform float uGasGlowHidden;
 
 in vec2 vUv;
 layout(location = 0) out vec4 outColour;
@@ -979,9 +979,9 @@ void main() {
       vec3 p = uCamera + direction * t;
       float footprint = max(t * uPixelAngle, ds * 0.25);
       Matter m = matterAt(p, t * uYearsPerPc, footprint);
-      vec4 stars = (1.0 - uStarsHidden) * (m.disk * lookupUnresolved(${TABLE_ROWS.oldUnresolved}, t) + m.bar * lookupUnresolved(${TABLE_ROWS.bulgeUnresolved}, t)
+      vec4 stars = (1.0 - uStarGlowHidden) * (m.disk * lookupUnresolved(${TABLE_ROWS.oldUnresolved}, t) + m.bar * lookupUnresolved(${TABLE_ROWS.bulgeUnresolved}, t)
         + m.armed * lookupUnresolved(${TABLE_ROWS.armedUnresolved}, t) + m.young * lookupUnresolved(${TABLE_ROWS.youngUnresolved}, t));
-      vec3 gasEmission = (1.0 - uGasHidden) * m.ionized * uGasPerYoung * uGasColour;
+      vec3 gasEmission = (1.0 - uGasGlowHidden) * m.ionized * uGasPerYoung * uGasColour;
       vec3 emission = stars.rgb + gasEmission;
       vec3 tau = m.dust * MAG_TO_TAU * EXTINCTION_BANDS * ds;
       vec3 transmit = exp(-depth);

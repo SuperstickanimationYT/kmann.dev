@@ -1185,7 +1185,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   function drawSky(view, nebulae, reaches, outputScale, seed) {
     gl.useProgram(skyProgram.program);
     bindGalaxyTextures(skyProgram);
-    setUniforms(gl, skyProgram, { ...viewUniforms(view), uOutputScale: outputScale, uFrameSeed: { uint: seed }, uStarsHidden: layersHidden.stars ? 1 : 0, uGasHidden: layersHidden.nebulae ? 1 : 0 });
+    setUniforms(gl, skyProgram, { ...viewUniforms(view), uOutputScale: outputScale, uFrameSeed: { uint: seed }, uStarGlowHidden: layersHidden.stars || layersHidden.galaxies ? 1 : 0, uGasGlowHidden: layersHidden.nebulae || layersHidden.galaxies ? 1 : 0 });
     writeUnresolved(tableRow(tables, TABLE_ROWS.oldUnresolved), SMOOTH_OLD_BINS, reaches.slice(YOUNG_BINS.length));
     writeUnresolved(tableRow(tables, TABLE_ROWS.armedUnresolved), ARMED_BINS, reaches.slice(YOUNG_BINS.length));
     writeUnresolved(tableRow(tables, TABLE_ROWS.youngUnresolved), YOUNG_BINS, reaches.slice(0, YOUNG_BINS.length));
