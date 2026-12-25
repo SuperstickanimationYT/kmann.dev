@@ -16,6 +16,7 @@ const ENGINES = {
   heavyEngine: { mount: { fromShare: 0.68, radiusShare: 0.24 }, bell: [[0, ENGINE_EXIT_SHARE], [0.25, 0.42], [0.45, 0.3], [0.56, 0.19], [0.62, 0.13], [0.68, 0.17]], extension: grey },
 };
 const PARACHUTE = { radiusShare: 0.34, tipShare: 0.12, wallShare: 0.55 };
+const SHROUD = { outsideBeyondSeparatorM: 0.02, wallM: 0.03 };
 const POD_LIFT_SHARE = 0.3;
 const TELESCOPE = { tubeShare: 0.3, shadeShare: 0.5, shadeFromShare: 0.4, mirrorDepthShare: 0.8 };
 const ANTENNA = { mountShare: 0.22, mountRadiusShare: 0.08, dishDepthShare: 0.38, reflectorRadiusShare: 0.075, struts: 3, strutFootShare: 0.6, strutRadiusM: 0.025 };
@@ -59,8 +60,14 @@ const SHAPES = {
     b.ogive(at(0), [0, 0, 1], widthM / 2, heightM, noseconeRadiusShare, white);
     b.tube(at(0), at(BAND_M), widthM / 2 + BAND_LIFT_M, grey);
   },
-  separator(b, at, { widthM, heightM }) {
+  separator(b, at, { widthM, heightM }, { shroudM }) {
     b.tube(at(0), at(heightM), widthM / 2, black);
+    if (!shroudM) return;
+    const outerRadius = widthM / 2 + SHROUD.outsideBeyondSeparatorM;
+    const [foot, rim] = [at(0), at(heightM + shroudM)];
+    b.tube(foot, rim, outerRadius, black, { open: true });
+    const radiusFacingInward = SHROUD.wallM - outerRadius;
+    b.tube(foot, rim, radiusFacingInward, grey, { open: true });
   },
   sideSeparator(b, at, { widthM, heightM }) {
     b.box(at(heightM / 2), [widthM, widthM * 1.5, heightM], grey);
@@ -135,12 +142,12 @@ const BUILT_FACING_OUTWARD = { legs: legsAt, solarPanel: solarPanelsAt, fins: fi
 const zOf = (y, bottomM) => y - bottomM - FEET_BELOW_ORIGIN_M;
 
 export function modelOfParts(parts, bottomM) {
-  const name = `rocket ${bottomM} ${JSON.stringify(parts.map(({ type, x, y, copies, around, lengthM, angle, facing }) => [type, x, y, copies, around, lengthM, angle, facing]))}`;
+  const name = `rocket ${bottomM} ${JSON.stringify(parts.map(({ type, x, y, copies, around, lengthM, shroudM, angle, facing }) => [type, x, y, copies, around, lengthM, shroudM, angle, facing]))}`;
   addModel(name, (b) => {
     for (const part of parts) {
       const facingOutward = BUILT_FACING_OUTWARD[part.type];
       if (facingOutward) facingOutward(b, part, zOf(part.y, bottomM));
-      else for (const { place: [cx, cy] } of placesOf(part)) SHAPES[part.type](b, (lift) => [cx, cy, zOf(part.y, bottomM) + lift], specOf(part));
+      else for (const { place: [cx, cy] } of placesOf(part)) SHAPES[part.type](b, (lift) => [cx, cy, zOf(part.y, bottomM) + lift], specOf(part), part);
     }
   });
   return name;

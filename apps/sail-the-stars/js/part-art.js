@@ -57,6 +57,7 @@ const STRINGER = 'rgba(0, 0, 0, 0.06)';
 const BOLT = 'rgba(20, 24, 30, 0.7)';
 const EDGE = 'rgba(4, 12, 24, 0.85)';
 const CHAR_SPOTS = 40;
+const SHROUD_OPACITY = 0.6;
 
 const tone = (rgb, light) => `rgb(${rgb.map((value) => Math.round(Math.min(255, value * light))).join(', ')})`;
 
@@ -183,6 +184,16 @@ export function tracePart(context, type, box) {
 
 export function partBox(left, top, width, height, mirrored = false) {
   return { left, top, width, height, at: ([u, v]) => [left + (mirrored ? 1 - u : u) * width, top + v * height] };
+}
+
+export function paintShroud(context, box) {
+  context.save();
+  context.globalAlpha *= SHROUD_OPACITY;
+  band(context, box, PAINT.separator, 0, 1);
+  context.restore();
+  context.strokeStyle = EDGE;
+  context.lineWidth = 1;
+  context.strokeRect(box.left, box.top, box.width, box.height);
 }
 
 export function paintPart(context, type, box, { outline = EDGE, outlineWidth = 1 } = {}) {
