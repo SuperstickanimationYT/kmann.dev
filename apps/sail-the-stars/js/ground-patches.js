@@ -1,6 +1,7 @@
 import { CUBE_FACES, detailReachKm, PATCH_CELLS, patchEdgeMetres } from './terrain.js';
 import { createRiverRibbons } from './river-ribbons.js';
 import { createSurfaceDetails } from './surface-details.js';
+import { mayHideSun } from './sun-sight.js';
 
 const BUILDERS = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
 const BUILDS_QUEUED_PER_BUILDER = 2;
@@ -76,7 +77,7 @@ export function createGroundPatches(release, releaseDetails, releaseRibbon) {
     return { right, up, sun, halvesKm, depthKm: halvesKm[1] * SHADOW_DEPTH_PER_HALF };
   }
 
-  function visible(ground, { basis, tanHalf, pixelAngle, sun }) {
+  function visible(ground, { basis, tanHalf, pixelAngle, sun, sunDisc }) {
     if (ground.body.name !== body || ground.settings !== settings) switchTo(ground);
     seenFrame++;
     const { radiusKm } = ground.body;
@@ -138,20 +139,21 @@ export function createGroundPatches(release, releaseDetails, releaseRibbon) {
       patch.morph = [reachMetres, reachMetres * (1 - MORPH_SHARE_OF_REACH), Math.min(1, (now - patch.splitAt) / LATE_SPLIT_FADE_MS)];
     };
 
-    const withinView = (patch) => {
-      const distance = distanceBetween(patch.centreKm, camera);
-      if (distance > patch.boundKm) {
-        const farSideKm = Math.sqrt(Math.max(0, (fromCentreKm(patch) + patch.boundKm) ** 2 - lowestKm ** 2));
-        if (distance - patch.boundKm > cameraHorizonKm + farSideKm) return false;
-        const [x, y, z] = patch.centreKm;
-        const [offsetX, offsetY, offsetZ] = [x - camera[0], y - camera[1], z - camera[2]];
-        if (frustum.some((plane) => plane[0] * offsetX + plane[1] * offsetY + plane[2] * offsetZ > patch.boundKm)) return false;
-      }
-      return true;
+    const fromCamera = ({ centreKm: [x, y, z] }) => [x - camera[0], y - camera[1], z - camera[2]];
+    const aboveHorizon = (patch) => {
+      const farSideKm = Math.sqrt(Math.max(0, (fromCentreKm(patch) + patch.boundKm) ** 2 - lowestKm ** 2));
+      return distanceBetween(patch.centreKm, camera) - patch.boundKm <= cameraHorizonKm + farSideKm;
     };
+    const withinFrustum = (patch) => {
+      const [offsetX, offsetY, offsetZ] = fromCamera(patch);
+      return frustum.every((plane) => plane[0] * offsetX + plane[1] * offsetY + plane[2] * offsetZ <= patch.boundKm);
+    };
+    const aroundCamera = (patch) => distanceBetween(patch.centreKm, camera) <= patch.boundKm;
+    const withinView = (patch) => aroundCamera(patch) || (aboveHorizon(patch) && withinFrustum(patch));
+    const beforeSun = (patch) => sunDisc !== null && mayHideSun(sunDisc, fromCamera(patch), patch.boundKm) && aboveHorizon(patch);
 
     const seenFromCamera = (patch, level) => {
-      if (!withinView(patch)) return null;
+      if (!withinView(patch) && !beforeSun(patch)) return null;
       const distance = distanceBetween(patch.centreKm, camera);
       const [x, y, z] = patch.centreKm;
       const facing = Math.abs(x * (camera[0] - x) + y * (camera[1] - y) + z * (camera[2] - z)) / (fromCentreKm(patch) * Math.max(distance, 1e-9));
@@ -176,7 +178,7 @@ export function createGroundPatches(release, releaseDetails, releaseRibbon) {
       return { distance: lateral, finer: spacingKm(level) > CASTER_SPACING_IN_TEXELS * Math.max(texelKm, penumbraKm) };
     };
 
-    const drawn = gather(seenFromCamera).sort((a, b) => a.nearestKm - b.nearestKm);
+    const seen = gather(seenFromCamera).sort((a, b) => a.nearestKm - b.nearestKm);
     const casters = light ? gather(castingShadow, { unbuiltLeavesGap: true }) : [];
     wanted.sort((a, b) => a.early - b.early || a.level - b.level || a.distance - b.distance);
     for (const request of wanted) {
@@ -187,7 +189,7 @@ export function createGroundPatches(release, releaseDetails, releaseRibbon) {
       nextBuilder = (nextBuilder + 1) % BUILDERS;
     }
     evictUnseen();
-    return { drawn, casters, light, details: details.visible(ground, { withinView, light }), rivers: ribbons.visible(ground, { withinView, pixelAngle }) };
+    return { drawn: seen.filter(withinView), beforeSun: seen.filter(beforeSun), casters, light, details: details.visible(ground, { withinView, beforeSun, light }), rivers: ribbons.visible(ground, { withinView, pixelAngle }) };
   }
 
   function rebuild() {

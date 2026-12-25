@@ -14,6 +14,7 @@ import { SMALLEST_ROCK_PIXELS } from './surface-scatter.js';
 import { RING_LEVEL_SHRINK, RING_PROFILE_LEVELS } from './ring-profile.js';
 import { SEA_WAVES_DRAWN } from './sea-waves.js';
 import { SPLASHES_DRAWN } from './splash.js';
+import { SUN_SIGHT } from './sun-sight.js';
 import { ANCHOR_METRES, COARSEST_CRATER_MAP_TEXELS, COARSEST_CRATER_OCTAVE, COAST_ROUGHNESS, CRATER_CELL_SHIFT_STEPS, CRATER_CELLS_PER_FOOTPRINT_SEEN, CRATER_CELLS_PER_MESH_SPACING, CRATER_CHANCE, CRATER_GENERATIONS, CRATER_LAST_OCTAVE, MAP_TEXELS_AROUND, CRATER_SALTS, CRATER_SHAPE, GROUND_OCTAVES, NOISE_TRADED_FOR_CRATERS } from './terrain.js';
 
 export const LAYERS_PER_MAP = 3;
@@ -5055,18 +5056,11 @@ int sunIndex() {
   return -1;
 }
 
-float starVeilAt(vec2 uv) {
-  float solid = texture(uGroundView, uv).a >= GROUND_HIT ? 1.0 : 0.0;
-  float cloud = uCloudsOn > 0.5 ? texture(uCloudView, uv).a : 0.0;
-  return max(max(solid, cloud), min(1.0, uGroundOvercast * OVERCAST_VEIL_GAIN)) * uGroundBlend;
-}
+${SUN_SIGHT}
 
 float sunVisibleFromGround(vec3 toSun) {
-  float ahead = dot(toSun, uForward);
-  vec2 uv = vec2(dot(toSun, uRight) / (ahead * uTanHalf.x), dot(toSun, uUp) / (ahead * uTanHalf.y)) * 0.5 + 0.5;
-  if (ahead > 0.0 && all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) return 1.0 - starVeilAt(uv);
-  float aboveHorizon = step(0.0, dot(groundLocal(uBodySun[uGround].xyz), normalize(uGroundCamera)));
-  return aboveHorizon * (1.0 - min(1.0, uGroundOvercast * OVERCAST_VEIL_GAIN) * uGroundBlend);
+  if (!seenThroughCockpit(toSun)) return 0.0;
+  return sunShareInSight() * (1.0 - min(1.0, uGroundOvercast * OVERCAST_VEIL_GAIN) * uGroundBlend);
 }
 
 vec3 sunGlare(vec3 direction) {
@@ -5342,6 +5336,7 @@ uniform int uHostStar;
 uniform vec3 uHostOffset;
 uniform float uHostShown;
 uniform int uOnlyHostStar;
+${SUN_SIGHT}
 const float POINT_BRIGHTNESS_POWER = 2.5 * 0.16;
 const int FIRST_FAR_IMAGE = 2;
 const float BEHIND_HOLE = 2.0;
@@ -5482,7 +5477,7 @@ void main() {
   tint /= max(max(tint.r, tint.g), tint.b);
   vColour = mix(vec3(0.9, 0.93, 1.0), tint, colourShare) * brightness;
   if (gl_VertexID == uHostStar) vColour *= uHostShown;
-  if (seenMagnitude < BRIGHTER_THAN_ANY_OTHER_STAR) vColour *= uSunSeen;
+  if (seenMagnitude < BRIGHTER_THAN_ANY_OTHER_STAR) vColour *= uSunSeen * sunShareInSight();
   vSpread = 1.0 + max(0.0, 4.0 - seenMagnitude) * 0.5;
   vGlare = clamp(-1.0 - seenMagnitude, 0.0, 10.0);
   vSize = shownMagnitude < 6.8 ? min(128.0, ceil(vSpread * 4.0 + vGlare * 10.0)) : 0.0;

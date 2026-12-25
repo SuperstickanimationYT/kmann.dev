@@ -1,4 +1,4 @@
-import { compileVariantForTarget, createByteTarget, createContext, createFullFloatTarget, createPrograms, createMaterialTarget, createSurfaceTarget, createTarget, setUniforms, startProgram, withStencil } from './gl.js';
+import { compileVariantForTarget, createByteTarget, createContext, createFloatTexture, createFullFloatTarget, createPrograms, createMaterialTarget, createSurfaceTarget, createTarget, setUniforms, startProgram, withStencil } from './gl.js';
 import { createInventedGround } from './invented-ground.js';
 import { SIMULATED_CLOUD_MAPS } from './clouds.js';
 import {
@@ -47,6 +47,7 @@ import { apparentMagnitude, KM_PER_PC, longestRadiusKm, narrowAxis, SATURN_RING_
 import { lattice, mapCoordinates, PATCH_FLOATS, patchIndices } from './terrain.js';
 import { nebulaLight, nebulaRadius, STAR_FLOATS } from './stars.js';
 import { DISPLAY_GAMMA } from './exoplanets.js';
+import { CLEAR_SIGHT_FRAGMENT, createSunSight, nearestStar, sunDiscSeen } from './sun-sight.js';
 import { cross, dot, normalize, scale, subtract } from './vectors.js';
 
 const NANOMAGGIES_PER_LIGHT_AT_PC = 1.169e9;
@@ -274,6 +275,7 @@ const CLOUD_BILLOWS_UNIT = 10;
 const CLOUD_MAP_UNIT = 16;
 const CLOUD_MAP_LAYERS = 2;
 const SIMULATED_CLOUDS_UNIT = 27;
+const SUN_SIGHT_UNIT = 8;
 const CLOUD_NEARBY_UNIT = 17;
 const CLOUD_NEARBY_DRIFT_KM = 12;
 const CLOUD_VIEW_UNIT = 11;
@@ -587,6 +589,7 @@ const PROGRAM_SOURCES = {
   groundSkyProgram: [FULLSCREEN_VERTEX, GROUND_SKY_FRAGMENT],
   cloudKeptProgram: [FULLSCREEN_VERTEX, CLOUD_KEPT_FRAGMENT],
   cloudProgram: [FULLSCREEN_VERTEX, CLOUD_FRAGMENT],
+  clearSightProgram: [FULLSCREEN_VERTEX, CLEAR_SIGHT_FRAGMENT],
   hazeProgram: [FULLSCREEN_VERTEX, HAZE_FRAGMENT],
   cloudsBeforeCraftProgram: [FULLSCREEN_VERTEX, CLOUDS_BEFORE_CRAFT_FRAGMENT],
   cloudNearbyProgram: [FULLSCREEN_VERTEX, CLOUD_NEARBY_FRAGMENT],
@@ -615,7 +618,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   const blackHoleView = createBlackHoleView(gl, emptyVao, { latticeUnit: LATTICE_UNIT });
   const inventedGround = createInventedGround(gl, { emptyVao, latticeUnit: LATTICE_UNIT, colourUnit: INVENTED_COLOUR_UNIT, landUnit: INVENTED_LAND_UNIT, heightUnit: BODY_HEIGHT_UNIT, heightLayerOf: (name) => mapSlotOf(name), heightRangeOf: (slot) => mapRanges[slot] });
   const {
-    skyProgram, skyFromCubeProgram, eyeProgram, surfacesProgram, inventedSurfacesProgram, bodiesProgram, groundSkyProgram, cloudKeptProgram, cloudProgram, hazeProgram, cloudsBeforeCraftProgram, cloudNearbyProgram, cloudBillowsProgram, patchProgram, groundKeptProgram, groundMaterialProgram, groundLightProgram, riverProgram, shadowProgram,
+    skyProgram, skyFromCubeProgram, eyeProgram, surfacesProgram, inventedSurfacesProgram, bodiesProgram, groundSkyProgram, cloudKeptProgram, cloudProgram, clearSightProgram, hazeProgram, cloudsBeforeCraftProgram, cloudNearbyProgram, cloudBillowsProgram, patchProgram, groundKeptProgram, groundMaterialProgram, groundLightProgram, riverProgram, shadowProgram,
     eyeStarProgram, cameraStarProgram, cameraBodiesProgram, developProgram, sampleProgram, meterProgram,
   } = await createPrograms(gl, PROGRAM_SOURCES, showProgress, {
     cloudProgram: (program) => compileVariantForTarget(gl, program, createTarget(gl, 1, 1, CLOUD_PASS_OUTPUTS), emptyVao),
@@ -650,6 +653,8 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   let cloudBillows = null;
   let cloudTargets = [];
   let hazeTarget = null;
+  const sunSight = createSunSight(gl, { outputs: CLOUD_PASS_OUTPUTS });
+  const noGroundView = createFloatTexture(gl, 1, 1);
   let cloudsBeforeCraftTarget = null;
   let cloudFrame = 0;
   let previousCloudView = null;
@@ -1852,6 +1857,45 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     return { ground: target.textures[0], depth: target.depth, clouds: clouds?.textures[0] ?? null, cloudDepth: clouds?.textures[1] ?? null };
   }
 
+  function drawGroundBeforeSun(aim, ground) {
+    gl.useProgram(patchProgram.program);
+    setUniforms(gl, patchProgram, { ...viewUniforms(aim), ...bodyLocalBasis(ground.body, aim.basis) });
+    drawDetails(patchProgram, ground.details.beforeSun, ground, aim.pixelAngle);
+    drawPatches(patchProgram, ground.beforeSun, ground.cameraLocalKm);
+  }
+
+  function drawCloudsBeforeSun(aim) {
+    gl.useProgram(cloudProgram.program);
+    bindSeen(cloudProgram, 'uGroundView', GROUND_VIEW_UNIT, noGroundView);
+    setUniforms(gl, cloudProgram, { ...viewUniforms(aim), uCloudHistoryOn: 0 });
+    drawFullscreen();
+  }
+
+  function lookAtSun(view, bodies, ground, craft) {
+    const star = nearestStar(bodies);
+    const craftBefore = star ? craftView.beforeSun(craft, sunDiscSeen(star)) : [];
+    if (!star || !(ground || craftBefore.length)) {
+      sunSight.leaveClear();
+      return;
+    }
+    const veiled = Boolean(ground?.settings.clouds);
+    sunSight.look({
+      star,
+      view,
+      drawSolids: (aim) => {
+        if (ground) drawGroundBeforeSun(aim, ground);
+        craftView.drawBeforeSun(craftBefore, aim);
+      },
+      drawVeils: (aim) => whereDepthIs(CLEAR_OF_GROUND, () => {
+        if (veiled) drawCloudsBeforeSun(aim);
+        else {
+          gl.useProgram(clearSightProgram.program);
+          drawFullscreen();
+        }
+      }),
+    });
+  }
+
   function hazeTargetFitting() {
     const wanted = [canvas.width, canvas.height].map((size) => Math.ceil(size * HAZE_SCREEN_SHARE));
     if (hazeTarget?.width === wanted[0] && hazeTarget.height === wanted[1]) return hazeTarget;
@@ -1976,6 +2020,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     seaSeconds += cloudSeconds;
     auroraSeconds += cloudSeconds;
     const groundView = ground && !warp ? drawGround(view, bodies, ground) : null;
+    lookAtSun(view, bodies, groundView && ground, warp ? [] : craft);
     const lens = warp ? null : blackHoleView.lensed(hole && { ...hole, beyond }, { view, sky: shownSky.textures[0], keptSky, farSky, width: canvas.width, height: canvas.height });
     const photoTone = photoMeter.toneFor(lens?.sky ?? shownSky.textures[0], WHITE_BALANCE, view.camera, longExposure && !warp);
     const useEyeView = (program) => {
@@ -2026,6 +2071,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, motion?.needed ? motionBlur.pictureFitting(canvas.width, canvas.height).framebuffer : null);
     useEyeView(eyeProgram);
     bindSeen(eyeProgram, 'uBodiesSeen', BODIES_SEEN_UNIT, bodiesSeen.bodies.texture);
+    sunSight.bind(eyeProgram, SUN_SIGHT_UNIT);
     setUniforms(gl, eyeProgram, { uHazeSeen: haze ? 1 : 0 });
     if (haze) {
       bindSeen(eyeProgram, 'uHazeLight', HAZE_UNITS.light, haze.textures[0]);
@@ -2048,6 +2094,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     setUniforms(gl, eyeStarProgram, { ...planetValues, uLongExposure: longExposure ? 1 : 0, ...hiddenLayerUniforms() });
     setBodies(eyeStarProgram, bodies, null, 0, ground?.body);
     bindWarp(eyeStarProgram, warp, adaptation);
+    sunSight.bind(eyeStarProgram, SUN_SIGHT_UNIT);
     blackHoleView.bindStarImages(eyeStarProgram);
     uploadStars(companionStars, companionStarPoints(bodies));
     const starsDrawn = eyeStarsDrawn(host, bodies, view.pixelAngle);

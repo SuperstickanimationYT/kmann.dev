@@ -41,6 +41,7 @@ import { cruiseOf, cruisePoint, flightDates, isOut, loadSpacecraft, placeSpacecr
 import { createPathTracer } from './craft-path-line.js';
 import { offsetInStretch } from './spacecraft-paths.js';
 import { backToNow, borrowClock, describeRate, EARLIEST_MS, faster, fasterForward, hitTimeLimit, holdTime, jumpTo, keepForward, LATEST_MS, newsOfReachedStop, ownSimNow, paused, playFrom, realTime, releaseTime, returnClock, simNow, simYearsSinceJ2000, slower, slowerForward, togglePause } from './sim-clock.js';
+import { nearestStar, sunDiscSeen } from './sun-sight.js';
 import { EYE_HEIGHT_METRES, groundFrame, groundHeightMetres, mappedHeightKm } from './terrain.js';
 import { createGroundPatches } from './ground-patches.js';
 import { createSpeedDial, createThumbStick, createTwoFingerGesture, touchScreen } from './touch-controls.js';
@@ -1668,7 +1669,7 @@ function turnWithSpin(before, after) {
 let groundPatches = null;
 const STANDING_SHADOWS_WITHIN_KM = 0.5;
 
-function groundInView() {
+function groundInView(bodies) {
   if (!solarFrame) return null;
   const holder = bodyNamed(solarFrame.holder);
   const body = holder.kind === 'craft' ? bodyNamed(holder.parent) : holder;
@@ -1685,8 +1686,10 @@ function groundInView() {
   const aboveGroundKm = Math.max(0, Math.hypot(...cameraLocalKm) - lowestDistanceKm(body, fromBodyLocal(body, cameraLocalKm)));
   const seen = { body, settings, cameraLocalKm, frame, aboveGroundKm, blend: blend * blend * (3 - 2 * blend) };
   const { tanHalf, pixelAngle } = eyeView();
+  const star = nearestStar(bodies);
+  const disc = star && sunDiscSeen(star);
   const standing = solarCraft.filter((craft) => craft.landed && craft.parent === body.name && Math.hypot(...subtract(craft.localKm, cameraLocalKm)) < STANDING_SHADOWS_WITHIN_KM);
-  return { ...seen, standing, splashes: agency.splashesOn(body), ...groundPatches.visible(seen, { basis: { right: toBodyLocal(body, game.basis.right), up: toBodyLocal(body, game.basis.up), forward: toBodyLocal(body, game.basis.forward) }, tanHalf, pixelAngle, sun: toBodyLocal(body, sunwardSeen(body)) }) };
+  return { ...seen, standing, splashes: agency.splashesOn(body), ...groundPatches.visible(seen, { basis: { right: toBodyLocal(body, game.basis.right), up: toBodyLocal(body, game.basis.up), forward: toBodyLocal(body, game.basis.forward) }, tanHalf, pixelAngle, sun: toBodyLocal(body, sunwardSeen(body)), sunDisc: star && { ...disc, toward: toBodyLocal(body, disc.toward) } }) };
 }
 
 function bodiesInView() {
@@ -1953,9 +1956,9 @@ function frame(now) {
   if (lineupLeftBehind() || (lineup && lineupButton.hidden)) setLineup(false);
   if (eyeStars && !agency.editing()) {
     frameSeed = (frameSeed + 1) >>> 0;
-    const ground = lineup ? null : groundInView();
     const view = eyeView();
     const shown = lineup ? lineupShown() : bodiesShown();
+    const ground = lineup ? null : groundInView(shown);
     mapSlots?.approach(approachedMapped(shown, view.pixelAngle));
     renderer.renderEye({
       view,

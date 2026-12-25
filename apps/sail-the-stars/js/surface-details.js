@@ -7,7 +7,7 @@ const SMALLEST_ROCK_SHADOW_HALF_METRES = 14;
 const LARGEST_ROCK_SHADOW_HALF_METRES = 120;
 const ROCK_SHADOW_HALF_PER_ALTITUDE = 4;
 const SMALLEST_CASTER_IN_FAR_SHADOW_METRES = 0.5;
-const NOTHING = { drawn: [], casters: [], largeCasters: [], shadowHalfKm: 0 };
+const NOTHING = { drawn: [], beforeSun: [], casters: [], largeCasters: [], shadowHalfKm: 0 };
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const between = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -97,7 +97,7 @@ export function createSurfaceDetails(release) {
     return ready;
   }
 
-  function visible(ground, { withinView, light }) {
+  function visible(ground, { withinView, beforeSun, light }) {
     const aboveGroundMetres = ground.aboveGroundKm * 1000;
     const layers = SCATTER_LAYERS.flatMap((layer, index) => (aboveGroundMetres < layer.reachMetres && growsOn(ground.settings, layer, index) ? [index] : []));
     if (!layers.length) return NOTHING;
@@ -111,11 +111,13 @@ export function createSurfaceDetails(release) {
       const along = dot(offset, light.sun);
       return Math.sqrt(Math.max(0, dot(offset, offset) - along * along)) - tile.boundKm < halfKm * Math.SQRT2;
     };
-    const rocks = light ? inReach.filter((tile) => SCATTER_LAYERS[tile.layer].kind === 'rocks') : [];
-    const large = rocks.filter((tile) => SCATTER_LAYERS[tile.layer].sizes[0] >= SMALLEST_CASTER_IN_FAR_SHADOW_METRES);
+    const rocks = inReach.filter((tile) => SCATTER_LAYERS[tile.layer].kind === 'rocks');
+    const casting = light ? rocks : [];
+    const large = casting.filter((tile) => SCATTER_LAYERS[tile.layer].sizes[0] >= SMALLEST_CASTER_IN_FAR_SHADOW_METRES);
     return {
       drawn: inReach.filter(withinView).sort((a, b) => a.nearestKm - b.nearestKm),
-      casters: rocks.filter((tile) => castsWithin(tile, shadowHalfKm)),
+      beforeSun: rocks.filter(beforeSun),
+      casters: casting.filter((tile) => castsWithin(tile, shadowHalfKm)),
       largeCasters: large.filter((tile) => castsWithin(tile, light.halvesKm[0])),
       shadowHalfKm,
     };
