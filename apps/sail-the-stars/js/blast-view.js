@@ -2,14 +2,20 @@ import { createProgram, setUniforms } from './gl.js';
 import { HIDDEN_BY_GROUND } from './rocket-exhaust.js';
 import { dot, normalize, scale } from './vectors.js';
 
-const BLAST_PARTICLES = 1100;
+const BLAST_PARTICLES = 600;
 const SPARKS = 260;
-const LARGEST_POINT_PIXELS = 128;
+const SLABS_FROM_BACK = 16;
+const SLABS_REACH_RADII = 1.7;
+const QUAD_CORNERS = 4;
+const USUAL_PUFF_WIDTH_RADII = 0.375;
+const PUFF_PIXELS_DRAWN_AT_MOST = 1.2e7;
+const FEWEST_PUFFS = 140;
 
 const BLAST_VERTEX = `#version 300 es
 precision highp float;
 uniform vec3 uCentre;
 uniform vec3 uUp;
+uniform mat3 uToCamera;
 uniform vec2 uTanHalf;
 uniform vec2 uPlanes;
 uniform float uPixelAngle;
@@ -22,11 +28,13 @@ uniform float uGravity;
 uniform float uSparks;
 uniform float uOnGround;
 uniform float uSeed;
+uniform float uPuffs;
 uniform vec3 uSmoke;
 out float vSeenZ;
 out float vCover;
 out vec3 vColour;
 out float vGlow;
+out vec2 vCorner;
 const float PI = 3.14159265;
 
 float hash(float n) {
@@ -45,10 +53,11 @@ vec3 fireColour(float heat) {
 }
 
 void main() {
-  bool spark = gl_VertexID < ${SPARKS};
-  float id = float(gl_VertexID) * 1.618;
+  int particle = gl_InstanceID % ${SPARKS + BLAST_PARTICLES};
+  bool spark = particle < ${SPARKS};
+  float id = float(particle) * 1.618;
   float share = uSeconds / uBurnSeconds;
-  vec3 direction = anyDirection(id);
+  vec3 direction = uToCamera * anyDirection(id);
   float along = dot(direction, uUp);
   direction += uUp * (uOnGround * (abs(along) - along));
   vec3 place;
@@ -74,15 +83,19 @@ void main() {
     vColour = mix(uSmoke * mix(0.85, 0.42, uFire) * lit, fireColour(clamp(heat, 0.0, 1.0)), vGlow);
     float smokeLeft = uAir * (1.0 - smoothstep(0.9, 2.5, share + 0.4 * hash(id + 9.7)));
     float gasLeft = 1.0 - smoothstep(0.2, 1.0, share);
-    vCover = 0.55 * max(smokeLeft, gasLeft) * smoothstep(0.0, 0.04, share);
+    vCover = 0.65 * max(smokeLeft, gasLeft) * smoothstep(0.0, 0.04, share);
+    vCover *= clamp((uPuffs - float(particle - ${SPARKS})) / (0.2 * uPuffs), 0.0, 1.0);
   }
   vec3 seen = uCentre + place;
   vSeenZ = seen.z;
+  float nearness = 0.5 - 0.5 * place.z / (uRadius * ${SLABS_REACH_RADII.toFixed(1)});
+  int slab = int(clamp(nearness, 0.0, 0.999) * ${SLABS_FROM_BACK.toFixed(1)});
   float pixels = sizeMetres / max(seen.z, 0.01) / uPixelAngle;
-  vCover *= min(1.0, pixels * pixels / 2.25);
+  vCover *= min(1.0, pixels * pixels / 2.25) * smoothstep(0.0, 0.5, seen.z / sizeMetres);
+  vCorner = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0;
+  vec2 cornerAt = seen.xy + vCorner * 0.5 * max(pixels, 1.5) * uPixelAngle * seen.z;
   float depthInView = (uPlanes.y * (seen.z - uPlanes.x)) / (uPlanes.y - uPlanes.x);
-  gl_Position = vCover > 0.002 && seen.z > 0.0 ? vec4(seen.xy / uTanHalf, 2.0 * depthInView - seen.z, seen.z) : vec4(2.0, 2.0, 2.0, 1.0);
-  gl_PointSize = clamp(pixels, 1.5, ${LARGEST_POINT_PIXELS.toFixed(1)});
+  gl_Position = slab == gl_InstanceID / ${SPARKS + BLAST_PARTICLES} && vCover > 0.002 && seen.z > 0.0 ? vec4(cornerAt / uTanHalf, 2.0 * depthInView - seen.z, seen.z) : vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 
 const BLAST_FRAGMENT = `#version 300 es
@@ -91,27 +104,35 @@ in float vSeenZ;
 in float vCover;
 in vec3 vColour;
 in float vGlow;
+in vec2 vCorner;
+uniform vec3 uUp;
 out vec4 outColour;
 ${HIDDEN_BY_GROUND}
 void main() {
-  vec2 fromMiddle = gl_PointCoord * 2.0 - 1.0;
-  float soft = max(0.0, 1.0 - dot(fromMiddle, fromMiddle));
+  float soft = max(0.0, 1.0 - dot(vCorner, vCorner));
   if (soft <= 0.0 || behindGround()) discard;
   float cover = vCover * soft;
-  float puffed = mix(1.0 - 0.45 * fromMiddle.y, 1.0, vGlow);
+  float puffed = mix(1.0 + 0.45 * dot(vCorner, uUp.xy), 1.0, vGlow);
   outColour = vec4(vColour * puffed * cover, cover * mix(1.0, 0.7, vGlow));
 }`;
+
+function puffsShown({ offsetKm, radiusM }, { pixelAngle }) {
+  const distanceM = Math.max(radiusM, 1000 * Math.hypot(...offsetKm));
+  const puffPixels = (USUAL_PUFF_WIDTH_RADII * radiusM) / distanceM / pixelAngle;
+  return Math.min(BLAST_PARTICLES, Math.max(FEWEST_PUFFS, PUFF_PIXELS_DRAWN_AT_MOST / puffPixels ** 2));
+}
 
 export function createBlastView(gl, emptyVao) {
   let program = null;
 
-  function draw(blast, smoke, { planes, view, groundOn, depthUnit }) {
+  function draw(blast, smoke, { toCamera, planes, view, groundOn, depthUnit }) {
     program ??= createProgram(gl, BLAST_VERTEX, BLAST_FRAGMENT);
     const inView = (vector) => [view.basis.right, view.basis.up, view.basis.forward].map((axis) => dot(axis, vector));
     gl.useProgram(program.program);
     setUniforms(gl, program, {
       uCentre: scale(inView(blast.offsetKm), 1000),
       uUp: normalize(inView(blast.up)),
+      uToCamera: toCamera,
       uTanHalf: view.tanHalf,
       uPlanes: planes,
       uPixelAngle: view.pixelAngle,
@@ -124,6 +145,7 @@ export function createBlastView(gl, emptyVao) {
       uSparks: blast.sparksMS,
       uOnGround: blast.onGround ? 1 : 0,
       uSeed: blast.seed,
+      uPuffs: puffsShown(blast, view),
       uSmoke: smoke,
       uGroundOn: groundOn ? 1 : 0,
       uGroundDepth: { int: depthUnit },
@@ -132,7 +154,7 @@ export function createBlastView(gl, emptyVao) {
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.bindVertexArray(emptyVao);
-    gl.drawArrays(gl.POINTS, 0, SPARKS + BLAST_PARTICLES);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, QUAD_CORNERS, (SPARKS + BLAST_PARTICLES) * SLABS_FROM_BACK);
     gl.disable(gl.BLEND);
     gl.depthMask(true);
   }

@@ -10,6 +10,7 @@ const SPRAY_VERTEX = `#version 300 es
 precision highp float;
 uniform vec3 uCentre;
 uniform vec3 uUp;
+uniform mat3 uToCamera;
 uniform vec2 uTanHalf;
 uniform vec2 uPlanes;
 uniform float uPixelAngle;
@@ -40,7 +41,7 @@ void main() {
   float flown = uSeconds - starts;
   float lasts = 2.0 * upward / uGravity;
   float along = (jet ? 0.12 * uCrater * hash(id + 6.1) : uCrater * (0.75 + 0.25 * hash(id + 6.7))) + outward * flown;
-  vec3 side = normalize(abs(uUp.y) < 0.9 ? cross(uUp, vec3(0.0, 1.0, 0.0)) : cross(uUp, vec3(1.0, 0.0, 0.0)));
+  vec3 side = normalize(cross(uUp, abs(dot(uUp, uToCamera[2])) < 0.9 ? uToCamera[2] : uToCamera[0]));
   vec3 around = side * cos(angle) + cross(uUp, side) * sin(angle);
   vec3 seen = uCentre + around * along + uUp * (upward - 0.5 * uGravity * flown) * flown;
   vSeenZ = seen.z;
@@ -72,13 +73,14 @@ void main() {
 export function createSprayView(gl, emptyVao) {
   let program = null;
 
-  function draw(splash, colour, { planes, view, groundOn, depthUnit }) {
+  function draw(splash, colour, { toCamera, planes, view, groundOn, depthUnit }) {
     program ??= createProgram(gl, SPRAY_VERTEX, SPRAY_FRAGMENT);
     const inView = (vector) => [view.basis.right, view.basis.up, view.basis.forward].map((axis) => dot(axis, vector));
     gl.useProgram(program.program);
     setUniforms(gl, program, {
       uCentre: scale(inView(splash.offsetKm), 1000),
       uUp: normalize(inView(splash.up)),
+      uToCamera: toCamera,
       uTanHalf: view.tanHalf,
       uPlanes: planes,
       uPixelAngle: view.pixelAngle,

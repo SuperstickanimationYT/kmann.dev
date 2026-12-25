@@ -10,7 +10,7 @@ const MADE_UP_AIR_STOPS_WITHIN = { seconds: 0.6, atKgPerM3: 1.2 };
 const MADE_UP_SPARKS_M_S = { slowest: 12, shareOfHit: 0.4, fastest: 120 };
 const REACH_RADII = 2.6;
 const MOST_BLASTS = 6;
-const JOINED_WITHIN_MS = 60;
+const JOINED_WITHIN = { ms: 60, shareOfBurn: 0.05 };
 
 const fireballM = (fuelKg) => 0.5 * METRES_PER_FOOT * KEROSENE_AND_OXYGEN_FIREBALL.feet * (fuelKg / KG_PER_POUND) ** KEROSENE_AND_OXYGEN_FIREBALL.feetPower;
 const fireballSeconds = (fuelKg) => KEROSENE_AND_OXYGEN_FIREBALL.seconds * (fuelKg / KG_PER_POUND) ** KEROSENE_AND_OXYGEN_FIREBALL.secondsPower;
@@ -43,7 +43,7 @@ export function blastOf({ holder, localKm, velocityMS, fuelKg, partM, hitMS, kgP
 
 export const stillBlasting = (blast, ms) => secondsSince(blast, ms) >= 0 && secondsSince(blast, ms) < lastingSeconds(blast);
 
-const goesOffWith = (blast) => (other) => other.holder === blast.holder && Math.abs(other.ms - blast.ms) < JOINED_WITHIN_MS && 1000 * Math.hypot(...subtract(other.localKm, blast.localKm)) < other.radiusM + blast.radiusM;
+const goesOffWith = (blast) => (other) => other.holder === blast.holder && Math.abs(other.ms - blast.ms) < Math.max(JOINED_WITHIN.ms, 1000 * JOINED_WITHIN.shareOfBurn * other.burnSeconds) && 1000 * Math.hypot(...subtract(other.localKm, blast.localKm)) < other.radiusM + blast.radiusM;
 
 function joinedBlast(first, second) {
   const larger = first.radiusM > second.radiusM ? first : second;
@@ -64,7 +64,7 @@ function driftSeconds({ air }, seconds) {
 
 export const blastPlaceKm = (blast, ms) => add(blast.localKm, scale(blast.velocityMS, driftSeconds(blast, secondsSince(blast, ms)) / 1000));
 
-export function blastSeen(blast, { offsetKm, up, ms }) {
+export function blastSeen(blast, { offsetKm, up, fixedTo, ms }) {
   const seconds = secondsSince(blast, ms);
-  return { ...blast, offsetKm, up, seconds, reachM: Math.max(REACH_RADII * blast.radiusM, blast.sparksMS * Math.min(seconds, blast.burnSeconds)) };
+  return { ...blast, offsetKm, up, fixedTo, seconds, reachM: Math.max(REACH_RADII * blast.radiusM, blast.sparksMS * Math.min(seconds, blast.burnSeconds)) };
 }

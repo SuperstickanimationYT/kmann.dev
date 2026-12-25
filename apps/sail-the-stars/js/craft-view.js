@@ -358,8 +358,9 @@ export function createCraftView(gl, emptyVao) {
       const glowingPoints = { toCamera: toCameraOf(axesOf(seen.body), view), offset: seen.spot, planes: planesOf(seen), view, groundOn: Boolean(groundDepth), depthUnit: DEPTH_UNIT };
       if (seen.body.exhaust) exhaustView.draw(seen.body.exhaust, glowingPoints);
       if (seen.body.glow) glowView.draw(seen.body.glow, glowingPoints);
-      for (const spray of seen.sprays ?? []) sprayView.draw(spray, sprayColour(seen, bodies, ground, light), glowingPoints);
-      for (const blast of seen.blasts ?? []) blastView.draw(blast, sprayColour(seen, bodies, ground, light), glowingPoints);
+      const fixedTo = (body) => ({ ...glowingPoints, toCamera: toCameraOf(axesOf(body), view) });
+      for (const spray of seen.sprays ?? []) sprayView.draw(spray, sprayColour(seen, bodies, ground, light), fixedTo(spray.fixedTo));
+      for (const blast of seen.blasts ?? []) blastView.draw(blast, sprayColour(seen, bodies, ground, light), fixedTo(blast.fixedTo));
       gl.disable(gl.DEPTH_TEST);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, resolved.framebuffer);

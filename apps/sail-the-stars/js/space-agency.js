@@ -1003,7 +1003,7 @@ export function createSpaceAgency(host) {
       const fromCentreKm = fromBodyLocal(holder, localKm);
       const fromSunKm = add(holder.fromSunKm, fromCentreKm);
       const offsetKm = subtract(fromSunKm, eyeFromSunKm);
-      const { reachM, ...seen } = seenAt({ offsetKm, up: normalize(fromCentreKm), ms });
+      const { reachM, ...seen } = seenAt({ offsetKm, up: normalize(fromCentreKm), fixedTo: holder, ms });
       return { alone: { body: { name, kind: 'craft', model: null, radiusKm: reachM / 1000, parent: holderName, landed: true, fromSunKm, north: holder.north, meridian: holder.meridian, sunward: normalize(subtract(star.fromSunKm, fromSunKm)), sunlitShare: 1 }, offsetKm, sprays: [], blasts: [], ...seen } };
     };
     const sprays = rocket.splashes.filter((splash) => stillSplashing(splash, ms) && sprayFlying(splash, ms)).map((splash) => flungFrom(SPLASH_NAME, splash.holder, splash.localKm, (from) => ({ reachM: sprayReachM(splash), sprays: [sprayOf(splash, from)] })));
