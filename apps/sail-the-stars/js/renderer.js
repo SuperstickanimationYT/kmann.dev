@@ -13,8 +13,8 @@ import { planckNanomaggies } from './warp.js';
 import {
   BODIES_FRAGMENT, CAMERA_BODIES_FRAGMENT, CAMERA_STAR_FRAGMENT, CAMERA_STAR_VERTEX, CLOUD_BAKED_OCTAVES, CLOUD_BILLOWS_FRAGMENT, CLOUD_FRAGMENT, CLOUD_HIGH_KM, CLOUD_KEPT_FRAGMENT, CLOUDS_BEFORE_CRAFT_FRAGMENT, HAZE_FRAGMENT, HAZE_LOWEST_SCALES, CLOUD_MAP_SIZE, CLOUD_NEARBY_FRAGMENT, CLOUD_NEARBY_WIDTH, DEVELOP_FRAGMENT, EARTH_CLOUDS, LAYERS_PER_MAP,
   EYE_FRAGMENT, EYE_STAR_FRAGMENT, EYE_STAR_VERTEX, FULLSCREEN_VERTEX,
-  GROUND_DETAIL_PERIOD_CELLS, GROUND_DETAIL_SLOPE_RANGE, GIANT_CELLS_FRAGMENT, GROUND_SKY_FRAGMENT, FILL_STAR_TRAIL, LATTICE_PERIOD, DISK_FADE_RADIUS_PIXELS, MAX_BODIES, MAX_HAZY, MAX_GALAXIES, MAX_NEBULAE, NOISE_SIZE, OTHER_SUNS_PER_BODY,
-  GROUND_KEPT_FRAGMENT, GROUND_LIGHT_FRAGMENT, GROUND_MATERIAL_FRAGMENT, PATCH_FRAGMENT, PATCH_VERTEX, RIVER_FRAGMENT, RIVER_VERTEX, SAMPLE_FRAGMENT, SAMPLE_LOG_FLOOR, SAMPLE_LOG_SPAN, ROCK_SHADOW_LAYER, SHADOW_CASCADES, SHADOW_FRAGMENT, SHADOW_VERTEX,
+  FINER_NOISE_SHIFT_CELLS, GROUND_DETAIL_PERIOD_CELLS, GROUND_DETAIL_SLOPE_RANGE, GIANT_CELLS_FRAGMENT, GROUND_SKY_FRAGMENT, FILL_STAR_TRAIL, LATTICE_PERIOD, DISK_FADE_RADIUS_PIXELS, MAX_BODIES, MAX_HAZY, MAX_GALAXIES, MAX_NEBULAE, NOISE_SIZE, OTHER_SUNS_PER_BODY,
+  GROUND_HIDDEN_FRAGMENT, GROUND_HIDDEN_VERTEX, HIDDEN_TILE_PIXELS, GROUND_KEPT_FRAGMENT, GROUND_LIGHT_FRAGMENT, GROUND_MATERIAL_FRAGMENT, PATCH_FRAGMENT, PATCH_VERTEX, RIVER_FRAGMENT, RIVER_VERTEX, SAMPLE_FRAGMENT, SAMPLE_LOG_FLOOR, SAMPLE_LOG_SPAN, ROCK_SHADOW_LAYER, SHADOW_CASCADES, SHADOW_FRAGMENT, SHADOW_VERTEX,
   SKY_FRAGMENT, SKY_FROM_CUBE_FRAGMENT, STAR_FACE_FRAGMENT, SURFACES_FRAGMENT, INVENTED_SURFACES_FRAGMENT, TABLE_HEIGHT, TABLE_ROWS, TABLE_WIDTH,
   FAINTEST_PHOTO_STAR, METER_FRAGMENT, UNRESOLVED_FARTHEST, UNRESOLVED_NEAREST, UNRESOLVED_STEPS,
   SIMULATED_CLOUD_SIZE, DUST_CLOUD_PC, DUST_OCTAVE_SHRINK,
@@ -259,6 +259,8 @@ const GROUND_VIEW_UNIT = 7;
 const GROUND_SURFACES_UNIT = 7;
 const GROUND_MATERIAL_UNITS = { detail: 11, albedo: 12 };
 const KEPT_STENCIL = 1;
+const HIDDEN_STENCIL = 2;
+const EVERY_STENCIL_BIT = 0xff;
 const HAZE_UNITS = { light: 12, clear: 13 };
 const HAZE_SCREEN_SHARE = 1 / 4;
 const HAZE_PASS_OUTPUTS = 2;
@@ -424,6 +426,33 @@ function groundDetailTexels() {
     texels[index + 3] = byte(value);
   }
   return { size, texels };
+}
+
+function firstAxisDoubledAndMovedLast(values, length) {
+  const rows = values.length / length;
+  const doubled = new Float32Array(values.length * 2);
+  for (let row = 0; row < rows; row++) for (let texel = 0; texel < length; texel++) {
+    const here = values[row * length + texel];
+    const step = values[row * length + ((texel + 1) % length)] - here;
+    doubled[(2 * texel + 1) * rows + row] = here + 0.25 * step;
+    doubled[((2 * texel + 2) % (2 * length)) * rows + row] = here + 0.75 * step;
+  }
+  return doubled;
+}
+
+function cloudNoiseTexels({ size, texels }) {
+  const values = Float32Array.from({ length: size ** 3 }, (_, index) => texels[index * 4 + 3]);
+  const [shiftX, shiftY, shiftZ] = FINER_NOISE_SHIFT_CELLS.map((cells) => cells * GROUND_DETAIL_TEXELS_PER_CELL);
+  let coarse = values;
+  for (let axis = 0; axis < 3; axis++) coarse = firstAxisDoubledAndMovedLast(coarse, size);
+  const doubledSize = 2 * size;
+  const paired = new Uint8Array(doubledSize ** 3 * 2);
+  for (let k = 0; k < doubledSize; k++) for (let j = 0; j < doubledSize; j++) for (let i = 0; i < doubledSize; i++) {
+    const index = (k * doubledSize + j) * doubledSize + i;
+    paired[index * 2] = Math.round(coarse[index]);
+    paired[index * 2 + 1] = values[(((k + shiftZ) % size) * size + ((j + shiftY) % size)) * size + ((i + shiftX) % size)];
+  }
+  return { size: doubledSize, texels: paired };
 }
 
 const NO_WARP = { uWarpAxis: [0, 0, 1, 0], uGlareLux: 0, uShutter: 0 };
@@ -595,6 +624,7 @@ const PROGRAM_SOURCES = {
   cloudNearbyProgram: [FULLSCREEN_VERTEX, CLOUD_NEARBY_FRAGMENT],
   cloudBillowsProgram: [FULLSCREEN_VERTEX, CLOUD_BILLOWS_FRAGMENT],
   patchProgram: [PATCH_VERTEX, PATCH_FRAGMENT],
+  groundHiddenProgram: [GROUND_HIDDEN_VERTEX, GROUND_HIDDEN_FRAGMENT],
   groundKeptProgram: [FULLSCREEN_VERTEX, GROUND_KEPT_FRAGMENT],
   groundMaterialProgram: [FULLSCREEN_VERTEX, GROUND_MATERIAL_FRAGMENT],
   groundLightProgram: [FULLSCREEN_VERTEX, GROUND_LIGHT_FRAGMENT],
@@ -618,26 +648,28 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   const blackHoleView = createBlackHoleView(gl, emptyVao, { latticeUnit: LATTICE_UNIT });
   const inventedGround = createInventedGround(gl, { emptyVao, latticeUnit: LATTICE_UNIT, colourUnit: INVENTED_COLOUR_UNIT, landUnit: INVENTED_LAND_UNIT, heightUnit: BODY_HEIGHT_UNIT, heightLayerOf: (name) => mapSlotOf(name), heightRangeOf: (slot) => mapRanges[slot] });
   const {
-    skyProgram, skyFromCubeProgram, eyeProgram, surfacesProgram, inventedSurfacesProgram, bodiesProgram, groundSkyProgram, cloudKeptProgram, cloudProgram, clearSightProgram, hazeProgram, cloudsBeforeCraftProgram, cloudNearbyProgram, cloudBillowsProgram, patchProgram, groundKeptProgram, groundMaterialProgram, groundLightProgram, riverProgram, shadowProgram,
+    skyProgram, skyFromCubeProgram, eyeProgram, surfacesProgram, inventedSurfacesProgram, bodiesProgram, groundSkyProgram, cloudKeptProgram, cloudProgram, clearSightProgram, hazeProgram, cloudsBeforeCraftProgram, cloudNearbyProgram, cloudBillowsProgram, patchProgram, groundHiddenProgram, groundKeptProgram, groundMaterialProgram, groundLightProgram, riverProgram, shadowProgram,
     eyeStarProgram, cameraStarProgram, cameraBodiesProgram, developProgram, sampleProgram, meterProgram,
   } = await createPrograms(gl, PROGRAM_SOURCES, showProgress, {
     cloudProgram: (program) => compileVariantForTarget(gl, program, createTarget(gl, 1, 1, CLOUD_PASS_OUTPUTS), emptyVao),
     groundMaterialProgram: (program) => compileVariantForTarget(gl, program, createMaterialTarget(gl, 1, 1), emptyVao),
   });
   let shadowMaps = null;
-  const groundDetailTexture = (() => {
-    const { size, texels } = groundDetailTexels();
+  const repeatingNoise = ({ size, texels }, stored, channels) => {
     const texture = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0 + GROUND_DETAIL_UNIT);
     gl.bindTexture(gl.TEXTURE_3D, texture);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, size, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, texels);
+    gl.texImage3D(gl.TEXTURE_3D, 0, stored, size, size, size, 0, channels, gl.UNSIGNED_BYTE, texels);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     for (const wrap of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, wrap, gl.REPEAT);
     gl.activeTexture(gl.TEXTURE0);
     return texture;
-  })();
+  };
+  const groundDetail = groundDetailTexels();
+  const groundDetailTexture = repeatingNoise(groundDetail, gl.RGBA8, gl.RGBA);
+  const cloudNoiseTexture = repeatingNoise(cloudNoiseTexels(groundDetail), gl.RG8, gl.RG);
   const patchIndexBuffer = gl.createBuffer();
   const patchIndexCount = (() => {
     const indices = patchIndices();
@@ -1691,7 +1723,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
 
   function bindCloudHistory(program, history, groundView) {
     gl.useProgram(program.program);
-    bindSeen(program, 'uGroundView', GROUND_VIEW_UNIT, groundView.textures[0]);
+    bindSeen(program, 'uGroundDepth', GROUND_VIEW_UNIT, groundView.depth);
     bindSeen(program, 'uCloudHistory', CLOUD_HISTORY_UNIT, history.textures[0]);
     bindSeen(program, 'uCloudHistoryDepth', CLOUD_HISTORY_DEPTH_UNIT, history.textures[1]);
   }
@@ -1704,7 +1736,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
 
   function keepPastClouds(history, historyUniforms, view, ground, groundView) {
     bindCloudHistory(cloudKeptProgram, history, groundView);
-    setUniforms(gl, cloudKeptProgram, { ...viewUniforms(view), ...bodyLocalBasis(ground.body, view.basis), ...historyUniforms, uRefreshedTile: { int: REFRESHED_TILE_ORDER[cloudFrame % REFRESHED_TILE_ORDER.length] } });
+    setUniforms(gl, cloudKeptProgram, { ...viewUniforms(view), ...bodyLocalBasis(ground.body, view.basis), ...historyUniforms, uRefreshedTile: { int: REFRESHED_TILE_ORDER[cloudFrame % REFRESHED_TILE_ORDER.length] }, uRefreshedHalf: { int: Math.floor(cloudFrame / REFRESHED_TILE_ORDER.length) % 2 } });
     gl.stencilFunc(gl.ALWAYS, KEPT_STENCIL, KEPT_STENCIL);
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
     drawFullscreen();
@@ -1726,6 +1758,9 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     bindCloudHistory(cloudProgram, history, groundView);
     setUniforms(gl, cloudProgram, { ...viewUniforms(view), uCloudHistoryOn: 0, ...historyUniforms, uCloudFrame: cloudFrame });
     gl.uniform1i(cloudProgram.uniforms.uGroundDetail, GROUND_DETAIL_UNIT);
+    gl.activeTexture(gl.TEXTURE0 + GROUND_DETAIL_UNIT);
+    gl.bindTexture(gl.TEXTURE_3D, cloudNoiseTexture);
+    gl.activeTexture(gl.TEXTURE0);
     gl.uniform1i(cloudProgram.uniforms.uCloudBillows, CLOUD_BILLOWS_UNIT);
     setBodies(cloudProgram, bodies, ground);
     gl.stencilFunc(gl.NOTEQUAL, KEPT_STENCIL, KEPT_STENCIL);
@@ -1765,6 +1800,24 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     drawPatches(patchProgram, ground.drawn, ground.cameraLocalKm);
   }
 
+  function hideGroundUnderClouds({ framebuffer, width, height }, view, ground) {
+    const historyUniforms = ground.settings.clouds ? cloudHistoryUniforms(ground) : null;
+    if (!historyUniforms || !cloudsHeldStill(ground)) return;
+    const history = cloudTargets[cloudFrame % 2];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    gl.colorMask(false, false, false, false);
+    gl.useProgram(groundHiddenProgram.program);
+    setUniforms(gl, groundHiddenProgram, { ...viewUniforms(view), ...bodyLocalBasis(ground.body, view.basis), ...historyUniforms, uScreen: [width, height] });
+    bindSeen(groundHiddenProgram, 'uCloudHistory', CLOUD_HISTORY_UNIT, history.textures[0]);
+    bindSeen(groundHiddenProgram, 'uCloudHistoryDepth', CLOUD_HISTORY_DEPTH_UNIT, history.textures[1]);
+    gl.stencilFunc(gl.ALWAYS, HIDDEN_STENCIL, HIDDEN_STENCIL);
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+    gl.bindVertexArray(emptyVao);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, Math.ceil(width / HIDDEN_TILE_PIXELS) * Math.ceil(height / HIDDEN_TILE_PIXELS));
+    gl.colorMask(true, true, true, true);
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+  }
+
   function keepPastMaterial(past, surfaces, view, ground, sunLocal) {
     const { body, local, camera, tanHalf, sunLocal: pastSunLocal } = previousMaterialView ?? {};
     if (body !== ground.body.name || Math.hypot(...subtract(sunLocal, pastSunLocal)) > SUN_TURN_KEEPING_MATERIAL) return;
@@ -1782,10 +1835,12 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     bindSeen(groundKeptProgram, 'uGroundSurfaces', GROUND_SURFACES_UNIT, surfaces.texture);
     bindSeen(groundKeptProgram, 'uPastDetail', GROUND_MATERIAL_UNITS.detail, past.textures[0]);
     bindSeen(groundKeptProgram, 'uPastAlbedo', GROUND_MATERIAL_UNITS.albedo, past.textures[1]);
-    gl.stencilFunc(gl.ALWAYS, KEPT_STENCIL, KEPT_STENCIL);
+    gl.stencilFunc(gl.NOTEQUAL, HIDDEN_STENCIL | KEPT_STENCIL, HIDDEN_STENCIL);
+    gl.stencilMask(KEPT_STENCIL);
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
     drawFullscreen();
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+    gl.stencilMask(EVERY_STENCIL_BIT);
   }
 
   function layMaterial({ surfaces, materials }, view, bodies, ground) {
@@ -1793,13 +1848,11 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     const [material, past] = materialFrame % 2 ? materials : [materials[1], materials[0]];
     const sunLocal = toBodyLocal(ground.body, ground.body.sunward);
     gl.bindFramebuffer(gl.FRAMEBUFFER, material.framebuffer);
-    gl.enable(gl.STENCIL_TEST);
     keepPastMaterial(past, surfaces, view, ground, sunLocal);
     useOnGround(groundMaterialProgram, view, bodies, ground, NO_SHADOWS);
     bindSeen(groundMaterialProgram, 'uGroundSurfaces', GROUND_SURFACES_UNIT, surfaces.texture);
-    gl.stencilFunc(gl.NOTEQUAL, KEPT_STENCIL, KEPT_STENCIL);
+    gl.stencilFunc(gl.EQUAL, 0, HIDDEN_STENCIL | KEPT_STENCIL);
     drawFullscreen();
-    gl.disable(gl.STENCIL_TEST);
     previousMaterialView = { body: ground.body.name, sunLocal, local: bodyLocalBasis(ground.body, view.basis), camera: [...ground.cameraLocalKm], tanHalf: [...view.tanHalf] };
     return material;
   }
@@ -1840,9 +1893,13 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.enable(gl.DEPTH_TEST);
     drawGroundSurfaces(target.surfaces, view, ground);
     whereDepthIs(COVERED_BY_GROUND, () => {
+      gl.enable(gl.STENCIL_TEST);
+      hideGroundUnderClouds(target, view, ground);
       const material = layMaterial(target, view, bodies, ground);
       gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
+      gl.stencilFunc(gl.EQUAL, 0, HIDDEN_STENCIL);
       lightGround(target.surfaces, material, view, bodies, ground, shadows);
+      gl.disable(gl.STENCIL_TEST);
     });
     whereDepthIs(CLEAR_OF_GROUND, () => drawSkyAroundGround(view, bodies, ground));
     gl.enable(gl.DEPTH_TEST);
@@ -1866,7 +1923,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
 
   function drawCloudsBeforeSun(aim) {
     gl.useProgram(cloudProgram.program);
-    bindSeen(cloudProgram, 'uGroundView', GROUND_VIEW_UNIT, noGroundView);
+    bindSeen(cloudProgram, 'uGroundDepth', GROUND_VIEW_UNIT, noGroundView);
     setUniforms(gl, cloudProgram, { ...viewUniforms(aim), uCloudHistoryOn: 0 });
     drawFullscreen();
   }
