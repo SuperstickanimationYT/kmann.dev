@@ -29,6 +29,7 @@ export const SHUTTER_SHARE = 0.5;
 export const LONGEST_BLUR_PIXELS = 40;
 export const MAX_HAZY = 4;
 export const CLOUD_NEARBY_WIDTH = 1024;
+export const CLOUD_HIGH_KM = 9;
 export const CLOUD_MAP_SIZE = [3072, 1536];
 export const SIMULATED_CLOUD_SIZE = [2048, 1024];
 export const EARTH_CLOUDS = -1;
@@ -3542,7 +3543,7 @@ float cloudHeightErosion(float share) {
 uniform float uGroundCloudsMapped;
 const float CLOUD_HIGH_LIFTED = 0.6;
 const float CLOUD_HIGH_OPACITY = 0.7;
-const float CLOUD_HIGH_KM = 9.0;
+const float CLOUD_HIGH_KM = ${CLOUD_HIGH_KM.toFixed(1)};
 const float CLOUD_HIGH_FOOTPRINT = CLOUD_TEXEL / 32.0;
 const float CLOUD_SHEET_FROM_KM = 20.0;
 const float CLOUD_SHEET_ONLY_KM = 45.0;
@@ -4965,6 +4966,48 @@ void main() {
   vec2 uv;
   if (!seenInPrevious(ray * depthKm + uPreviousShiftKm, uv)) return;
   outColour = mix(current, texture(uCloudHistory, uv), CLOUD_HISTORY_WEIGHT);
+}`;
+
+export const CLOUDS_BEFORE_CRAFT_FRAGMENT = `#version 300 es
+${EYE_SHARED}
+uniform sampler2D uCloudView;
+uniform float uCraftKm;
+
+const int STEPS_TO_CRAFT = 16;
+const float CLOSE_CLOUD_GAIN = 25.0;
+
+float clearThroughVolume(vec3 ray) {
+  if (!cloudsHere()) return 1.0;
+  vec2 span = cloudSlabSpan(ray);
+  float enter = max(span.x, 0.0);
+  float leave = min(span.y, uCraftKm);
+  if (leave <= enter) return 1.0;
+  float stepKm = (leave - enter) / float(STEPS_TO_CRAFT);
+  float density = 0.0;
+  for (int i = 0; i < STEPS_TO_CRAFT; i++) {
+    vec3 place = ray * (enter + (float(i) + 0.5) * stepKm);
+    float blurMetres = 1000.0 * max(uPixelAngle * length(place), CLOUD_STEP_BLUR_SHARE * stepKm);
+    float coverage = cloudRegionalCoverage(cloudCoverageAt(normalize(uGroundCamera + place), blurMetres), uGroundFromAnchor + place * 1000.0);
+    density += cloudDensity(coverage, place, blurMetres, 0.0, CLOUD_ALL_CELL_OCTAVES);
+  }
+  return exp(-uGroundClouds.z * (uGroundCloudsMapped > 0.5 ? CLOSE_CLOUD_GAIN : 1.0) * density * stepKm);
+}
+
+float clearToCraft(vec3 ray, vec3 sun) {
+  useClouds(uGround, sun);
+  float sheetShare = cloudSheetShare();
+  float volume = sheetShare < 1.0 ? clearThroughVolume(ray) : 1.0;
+  if (uGroundCloudsMapped < 0.5) return volume;
+  float hitKm;
+  float high = sheetShare < 1.0 ? cloudSheetFrom(ray, sun, CLOUD_HIGH_KM, uCraftKm, true, hitKm).a : 0.0;
+  float sheet = sheetShare > 0.0 ? cloudSheetFrom(ray, sun, mix(uGroundClouds.x, uGroundClouds.y, CLOUD_SHEET_HEIGHT_SHARE), uCraftKm, false, hitKm).a : 0.0;
+  return mix(volume * (1.0 - high), 1.0 - sheet, sheetShare);
+}
+
+void main() {
+  float clear = clearToCraft(groundLocal(viewDirection()), groundLocal(uBodySun[uGround].xyz));
+  float clearToSky = 1.0 - min(texture(uCloudView, vUv).a, 1.0);
+  outColour = vec4(mix(1.0, max(clear, clearToSky), uGroundBlend));
 }`;
 
 export const HAZE_FRAGMENT = `#version 300 es

@@ -9,6 +9,7 @@ import { cross, dot, normalize, scale, subtract } from './vectors.js';
 
 const SAMPLES = 4;
 const DEPTH_UNIT = 0;
+const CLOUDS_BEFORE_UNIT = 13;
 const SMALLEST_SHOWN_PIXELS = 0.6;
 const NEAREST_PLANE_METRES = 0.05;
 const ATTRIBUTE_LOCATIONS = { aPosition: 0, aNormal: 1, aColour: 2, aSurface: 3, aCell: 4, aHinge: 5 };
@@ -171,9 +172,11 @@ const COMPOSITE_FRAGMENT = `#version 300 es
 precision highp float;
 in vec2 vUv;
 uniform sampler2D uCraft;
+uniform sampler2D uClearToCraft;
+uniform float uCloudsBefore;
 out vec4 outColour;
 void main() {
-  outColour = texture(uCraft, vUv);
+  outColour = texture(uCraft, vUv) * mix(1.0, texture(uClearToCraft, vUv).r, uCloudsBefore);
 }`;
 
 const CRAFT_SHADOW_VERTEX = `#version 300 es
@@ -331,7 +334,7 @@ export function createCraftView(gl, emptyVao) {
       .sort((a, b) => b.distance - a.distance);
   }
 
-  function draw({ craft, bodies, ground, groundDepth, view, width, height, light, drawInto }) {
+  function draw({ craft, bodies, ground, groundDepth, view, width, height, light, drawInto, cloudsBefore }) {
     const shown = inView(craft, view, { width, height }).filter((seen) => !bodies.some((other) => coveredBy(seen.offsetKm, other) && !(seen.body.landed && other.body.name === seen.body.parent)));
     if (!shown.length) return;
     const { craft: program, composite } = programsReady();
@@ -359,8 +362,17 @@ export function createCraftView(gl, emptyVao) {
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, resolved.framebuffer);
       const [x, y, w, h] = seen.box;
       gl.blitFramebuffer(x, y, x + w, y + h, x, y, x + w, y + h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      const clearToCraft = cloudsBefore(seen);
       gl.bindFramebuffer(gl.FRAMEBUFFER, drawInto);
+      gl.viewport(0, 0, width, height);
+      gl.scissor(...seen.box);
       gl.useProgram(composite.program);
+      setUniforms(gl, composite, { uCloudsBefore: clearToCraft ? 1 : 0 });
+      gl.uniform1i(composite.uniforms.uClearToCraft, CLOUDS_BEFORE_UNIT);
+      if (clearToCraft) {
+        gl.activeTexture(gl.TEXTURE0 + CLOUDS_BEFORE_UNIT);
+        gl.bindTexture(gl.TEXTURE_2D, clearToCraft);
+      }
       gl.activeTexture(gl.TEXTURE0 + DEPTH_UNIT);
       gl.bindTexture(gl.TEXTURE_2D, resolved.texture);
       gl.uniform1i(composite.uniforms.uCraft, DEPTH_UNIT);

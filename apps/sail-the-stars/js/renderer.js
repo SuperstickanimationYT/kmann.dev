@@ -11,7 +11,7 @@ import { ARM_MAP_SIZE } from './galaxy-arms.js';
 import { createRandom } from './random.js';
 import { planckNanomaggies } from './warp.js';
 import {
-  BODIES_FRAGMENT, CAMERA_BODIES_FRAGMENT, CAMERA_STAR_FRAGMENT, CAMERA_STAR_VERTEX, CLOUD_BAKED_OCTAVES, CLOUD_BILLOWS_FRAGMENT, CLOUD_FRAGMENT, CLOUD_KEPT_FRAGMENT, HAZE_FRAGMENT, HAZE_LOWEST_SCALES, CLOUD_MAP_SIZE, CLOUD_NEARBY_FRAGMENT, CLOUD_NEARBY_WIDTH, DEVELOP_FRAGMENT, EARTH_CLOUDS, LAYERS_PER_MAP,
+  BODIES_FRAGMENT, CAMERA_BODIES_FRAGMENT, CAMERA_STAR_FRAGMENT, CAMERA_STAR_VERTEX, CLOUD_BAKED_OCTAVES, CLOUD_BILLOWS_FRAGMENT, CLOUD_FRAGMENT, CLOUD_HIGH_KM, CLOUD_KEPT_FRAGMENT, CLOUDS_BEFORE_CRAFT_FRAGMENT, HAZE_FRAGMENT, HAZE_LOWEST_SCALES, CLOUD_MAP_SIZE, CLOUD_NEARBY_FRAGMENT, CLOUD_NEARBY_WIDTH, DEVELOP_FRAGMENT, EARTH_CLOUDS, LAYERS_PER_MAP,
   EYE_FRAGMENT, EYE_STAR_FRAGMENT, EYE_STAR_VERTEX, FULLSCREEN_VERTEX,
   GROUND_DETAIL_PERIOD_CELLS, GROUND_DETAIL_SLOPE_RANGE, GIANT_CELLS_FRAGMENT, GROUND_SKY_FRAGMENT, FILL_STAR_TRAIL, LATTICE_PERIOD, DISK_FADE_RADIUS_PIXELS, MAX_BODIES, MAX_HAZY, MAX_GALAXIES, MAX_NEBULAE, NOISE_SIZE, OTHER_SUNS_PER_BODY,
   GROUND_KEPT_FRAGMENT, GROUND_LIGHT_FRAGMENT, GROUND_MATERIAL_FRAGMENT, PATCH_FRAGMENT, PATCH_VERTEX, RIVER_FRAGMENT, RIVER_VERTEX, SAMPLE_FRAGMENT, SAMPLE_LOG_FLOOR, SAMPLE_LOG_SPAN, ROCK_SHADOW_LAYER, SHADOW_CASCADES, SHADOW_FRAGMENT, SHADOW_VERTEX,
@@ -261,6 +261,7 @@ const KEPT_STENCIL = 1;
 const HAZE_UNITS = { light: 12, clear: 13 };
 const HAZE_SCREEN_SHARE = 1 / 4;
 const HAZE_PASS_OUTPUTS = 2;
+const CLOUDS_BEFORE_CRAFT_SCREEN_SHARE = 1 / 4;
 const EDGE_PIXELS_AROUND_BODY = 2;
 const WIDEST_BOXED_ANGLE = 1.4;
 const REFRESHED_TILE_ORDER = [0, 3, 1, 2];
@@ -587,6 +588,7 @@ const PROGRAM_SOURCES = {
   cloudKeptProgram: [FULLSCREEN_VERTEX, CLOUD_KEPT_FRAGMENT],
   cloudProgram: [FULLSCREEN_VERTEX, CLOUD_FRAGMENT],
   hazeProgram: [FULLSCREEN_VERTEX, HAZE_FRAGMENT],
+  cloudsBeforeCraftProgram: [FULLSCREEN_VERTEX, CLOUDS_BEFORE_CRAFT_FRAGMENT],
   cloudNearbyProgram: [FULLSCREEN_VERTEX, CLOUD_NEARBY_FRAGMENT],
   cloudBillowsProgram: [FULLSCREEN_VERTEX, CLOUD_BILLOWS_FRAGMENT],
   patchProgram: [PATCH_VERTEX, PATCH_FRAGMENT],
@@ -613,7 +615,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   const blackHoleView = createBlackHoleView(gl, emptyVao, { latticeUnit: LATTICE_UNIT });
   const inventedGround = createInventedGround(gl, { emptyVao, latticeUnit: LATTICE_UNIT, colourUnit: INVENTED_COLOUR_UNIT, landUnit: INVENTED_LAND_UNIT, heightUnit: BODY_HEIGHT_UNIT, heightLayerOf: (name) => mapSlotOf(name), heightRangeOf: (slot) => mapRanges[slot] });
   const {
-    skyProgram, skyFromCubeProgram, eyeProgram, surfacesProgram, inventedSurfacesProgram, bodiesProgram, groundSkyProgram, cloudKeptProgram, cloudProgram, hazeProgram, cloudNearbyProgram, cloudBillowsProgram, patchProgram, groundKeptProgram, groundMaterialProgram, groundLightProgram, riverProgram, shadowProgram,
+    skyProgram, skyFromCubeProgram, eyeProgram, surfacesProgram, inventedSurfacesProgram, bodiesProgram, groundSkyProgram, cloudKeptProgram, cloudProgram, hazeProgram, cloudsBeforeCraftProgram, cloudNearbyProgram, cloudBillowsProgram, patchProgram, groundKeptProgram, groundMaterialProgram, groundLightProgram, riverProgram, shadowProgram,
     eyeStarProgram, cameraStarProgram, cameraBodiesProgram, developProgram, sampleProgram, meterProgram,
   } = await createPrograms(gl, PROGRAM_SOURCES, showProgress, {
     cloudProgram: (program) => compileVariantForTarget(gl, program, createTarget(gl, 1, 1, CLOUD_PASS_OUTPUTS), emptyVao),
@@ -648,6 +650,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   let cloudBillows = null;
   let cloudTargets = [];
   let hazeTarget = null;
+  let cloudsBeforeCraftTarget = null;
   let cloudFrame = 0;
   let previousCloudView = null;
   let materialFrame = 0;
@@ -1873,6 +1876,39 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     return target;
   }
 
+  function cloudsBeforeCraftTargetFitting() {
+    const wanted = [canvas.width, canvas.height].map((size) => Math.ceil(size * CLOUDS_BEFORE_CRAFT_SCREEN_SHARE));
+    if (cloudsBeforeCraftTarget?.width === wanted[0] && cloudsBeforeCraftTarget.height === wanted[1]) return cloudsBeforeCraftTarget;
+    cloudsBeforeCraftTarget?.destroy();
+    cloudsBeforeCraftTarget = createByteTarget(gl, ...wanted);
+    return cloudsBeforeCraftTarget;
+  }
+
+  function cloudsReachBetween({ body, settings, cameraLocalKm }, bodies, offsetKm) {
+    const middle = bodies.find((entry) => entry.body.name === body.name).offsetKm;
+    const altitudes = [Math.hypot(...cameraLocalKm), Math.hypot(...subtract(offsetKm, middle))].map((distance) => distance - body.radiusKm);
+    const { baseKm, topKm, mapped } = settings.clouds;
+    return Math.max(...altitudes) > baseKm && Math.min(...altitudes) < (mapped ? Math.max(topKm, CLOUD_HIGH_KM) : topKm);
+  }
+
+  function drawCloudsBefore({ offsetKm, box }, view, bodies, ground, cloudView) {
+    if (!cloudView || !cloudsReachBetween(ground, bodies, offsetKm)) return null;
+    const target = cloudsBeforeCraftTargetFitting();
+    const [left, bottom] = box.map((pixels) => Math.floor(pixels * CLOUDS_BEFORE_CRAFT_SCREEN_SHARE) - 1);
+    const [right, top] = [box[0] + box[2], box[1] + box[3]].map((pixels) => Math.ceil(pixels * CLOUDS_BEFORE_CRAFT_SCREEN_SHARE) + 1);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
+    gl.viewport(0, 0, target.width, target.height);
+    gl.useProgram(cloudsBeforeCraftProgram.program);
+    setUniforms(gl, cloudsBeforeCraftProgram, { ...viewUniforms(view), uCraftKm: Math.hypot(...offsetKm) });
+    gl.uniform1i(cloudsBeforeCraftProgram.uniforms.uGroundDetail, GROUND_DETAIL_UNIT);
+    gl.uniform1i(cloudsBeforeCraftProgram.uniforms.uCloudBillows, CLOUD_BILLOWS_UNIT);
+    bindSeen(cloudsBeforeCraftProgram, 'uCloudView', CLOUD_VIEW_UNIT, cloudView);
+    setBodies(cloudsBeforeCraftProgram, bodies, ground, view.pixelAngle);
+    scissored(left, bottom, right - left, top - bottom, drawFullscreen);
+    gl.enable(gl.SCISSOR_TEST);
+    return target.texture;
+  }
+
   function motionSeen({ view, cockpit, bodies, ground }) {
     const { uLocalRight, uLocalUp, uLocalForward } = ground ? bodyLocalBasis(ground.body, view.basis) : {};
     return {
@@ -2029,7 +2065,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     }
     const plumed = plumes && !warp && bodies?.find(({ body }) => body.plumes);
     if (plumed) plumeView.draw(plumed, { view, clock: plumes, light: systemLight, groundDepth: ground?.body?.plumes ? groundView?.depth : null, textureUnit: PLUME_UNIT });
-    if (craft.length && !warp) craftView.draw({ craft, bodies, ground, groundDepth: groundView?.depth ?? null, view, width: canvas.width, height: canvas.height, light: systemLight, drawInto: null });
+    if (craft.length && !warp) craftView.draw({ craft, bodies, ground, groundDepth: groundView?.depth ?? null, view, width: canvas.width, height: canvas.height, light: systemLight, drawInto: null, cloudsBefore: (seen) => drawCloudsBefore(seen, view, bodies, ground, groundView?.clouds) });
     gl.colorMask(false, false, false, true);
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
