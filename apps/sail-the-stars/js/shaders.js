@@ -2202,7 +2202,6 @@ Haze hazeAround(int i, vec3 direction) {
     float t = (float(n) + 0.5) / float(HAZE_STEPS_PER_SIDE) - 1.0;
     float reach = t < 0.0 ? start - closest : end - closest;
     float stepLength = 2.0 * abs(t * reach) / float(HAZE_STEPS_PER_SIDE);
-    if (stepLength <= 0.0) continue;
     vec3 p = nearest + direction * (closest + reach * t * t);
     float r = max(length(p), 1.0);
     vec2 density = exp((1.0 - r) / scales);
