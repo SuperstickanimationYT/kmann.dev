@@ -406,19 +406,18 @@ export function createRocketEditor(panel, { costOf, lockOn, unlock }) {
 
   function carriedBy(tank) {
     const below = rectsOf(tank);
-    return (part) => {
-      if (part === tank) return false;
+    const isAbove = (part) => {
       const rects = rectsOf(part);
       const inColumn = tank.x === 0 || rects.some((rect) => below.some((column) => Math.min(rect.right, column.right) - Math.max(rect.left, column.left) > TOUCHING_M));
       return rects[0].bottom >= below[0].top - TOUCHING_M && inColumn;
     };
+    return linkedTo(tank, isAbove).filter((part) => part !== tank);
   }
 
   function resizedDesign(tank, lengthM) {
     const grow = lengthM - specOf(tank).heightM;
-    const carried = carriedBy(tank);
     const replaced = new Map([[tank, { ...tank, lengthM }]]);
-    for (const part of design.parts) if (carried(part)) replaced.set(part, { ...part, y: rounded(part.y + grow) });
+    for (const part of carriedBy(tank)) replaced.set(part, { ...part, y: rounded(part.y + grow) });
     const parts = design.parts.map((part) => replaced.get(part) ?? part);
     const problem = [...replaced.values()].map((part) => problemWith(part, parts.filter((other) => other !== part))).find(Boolean) ?? null;
     return { parts, replaced, problem, grow };
