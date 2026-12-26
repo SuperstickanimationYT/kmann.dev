@@ -421,8 +421,10 @@ export function nextStageDropsSpentEngines(vehicle) {
   return droppedAmong(sections(vehicle).filter(ranDry)) && !droppedAmong(firingSections(vehicle).map(({ members }) => members));
 }
 
+export const copyOf = (vehicle) => ({ ...vehicle, entries: vehicle.entries.map((entry) => ({ ...entry })), attached: new Set(vehicle.attached) });
+
 export function stageSummaries(vehicle) {
-  const copy = { ...vehicle, entries: vehicle.entries.map((entry) => ({ ...entry })), attached: new Set(vehicle.attached) };
+  const copy = copyOf(vehicle);
   const stages = [];
   const begin = (afterGroup) => stages.push({ afterGroup, startKg: massKg(copy), seaLevelThrustN: thrustOf(copy, 1).thrustN, vacuumThrustN: thrustOf(copy, 0).thrustN, deltaVMS: 0, burnSeconds: 0 });
   begin(null);
