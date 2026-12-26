@@ -63,6 +63,7 @@ const LAUNCH_PAD = { world: 'Earth', name: 'Launch Complex 39A at Kennedy Space 
 const OUTSIDE_VIEW_PATH_SHARE = 3;
 const OUTSIDE_VIEW_NEAREST_RADII = 1;
 const WHIRLING_ORBIT_SECONDS = 300;
+const LOW_ORBIT_RADII = 2;
 const OUTSIDE_VIEW_SYSTEM_SHARE = 0.3;
 const CLOSEST_VIEW_RADII = 1.3;
 const OUTSIDE_VIEW_TILT_RADIANS = (20 * Math.PI) / 180;
@@ -180,6 +181,8 @@ export function createSpaceAgency(host) {
   let centredFor = null;
   let chosenCentre = null;
   let circledWorld = null;
+  let orbitLevel = null;
+  let zoomedToRocket = false;
 
   const rocketAboard = () => Boolean(rocket && host.solarFrame) && host.game.mode.solarSystem && !host.controlsTaken();
   const rocketOutside = () => rocketAboard() && rocket.view !== 'inside';
@@ -189,7 +192,7 @@ export function createSpaceAgency(host) {
   function setRocket(on) {
     if (rocket && rocket.view !== 'inside') backInsideRocket();
     editor.leave();
-    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, partsBuilt: [], model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], brokenOff: [], splashes: [], blasts: [], wrecked: null, losses: null, landing: null, parachutes: [], hasEngines: false, crewed: false, hasTelescope: false, power: null, aim: null, aimLeft: Infinity, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), trail: null, launch: null, liftedOff: false, footing: null, settling: null, leftGroundMs: -Infinity, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, place: null, path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', orbitSeconds: Infinity, away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null, spin: [0, 0, 0], sas: rocket?.sas ?? true } : null;
+    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, partsBuilt: [], model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], brokenOff: [], splashes: [], blasts: [], wrecked: null, losses: null, landing: null, parachutes: [], hasEngines: false, crewed: false, hasTelescope: false, power: null, aim: null, aimLeft: Infinity, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), trail: null, launch: null, liftedOff: false, footing: null, settling: null, leftGroundMs: -Infinity, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, place: null, path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', orbit: null, away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null, spin: [0, 0, 0], sas: rocket?.sas ?? true } : null;
     showBurnPanel(false);
     rocketViewButton.setAttribute('aria-pressed', 'false');
     document.body.classList.toggle('fh-rocket', on);
@@ -753,9 +756,8 @@ export function createSpaceAgency(host) {
     if (rocket.transferSearch) workOnTransfer();
     if (rocket.plan) followPlan(wells, ms);
     rocket.place = { body: well.body, offsetKm };
-    const orbiting = !rocket.state.landedKm && orbitClears(well);
-    rocket.orbitSeconds = orbiting ? rangeOf(rocket.state, well.gm).periodSeconds : Infinity;
-    if (!rocket.wrecked) career.observe({ holder: well.body.name, altitudeKm: Math.hypot(...offsetKm) - well.body.radiusKm, orbiting });
+    rocket.orbit = rocket.state.landedKm ? null : rangeOf(rocket.state, well.gm);
+    if (!rocket.wrecked) career.observe({ holder: well.body.name, altitudeKm: Math.hypot(...offsetKm) - well.body.radiusKm, orbiting: !rocket.state.landedKm && orbitClears(well) });
     const air = rocketAir(well.body);
     rocket.seaLevels = seaLevelsOfPressure(air, offsetKm);
     if (!rocket.state.landedKm && insideAir(air, offsetKm) && capRate(FASTEST_BURN_RATE)) showStatus(`Time slowed to ${FASTEST_BURN_RATE}× inside ${well.body.name}'s air.`);
@@ -1061,9 +1063,28 @@ export function createSpaceAgency(host) {
     });
   }
 
-  const aboveAir = ({ holder, positionKm, landedKm }) => !landedKm && Math.hypot(...positionKm) > airTopKm(bodyNamed(holder));
-  const whirling = () => passesWithin(rocket.orbitSeconds, WHIRLING_ORBIT_SECONDS);
-  const stillCircling = () => circledWorld === rocket.state.holder && aboveAir(rocket.state);
+  const whirling = () => Boolean(rocket.path?.segments[0].wholeTurn) && passesWithin(rocket.orbit.periodSeconds, WHIRLING_ORBIT_SECONDS);
+
+  function missesGround() {
+    const holder = bodyNamed(rocket.state.holder);
+    return !rocket.state.landedKm && rocket.orbit?.lowest > Math.max(airTopKm(holder), holder.radiusKm);
+  }
+
+  function worldToCircle() {
+    const { state, orbit } = rocket;
+    if (!missesGround()) return null;
+    if (circledWorld === state.holder) return circledWorld;
+    if (!whirling()) return null;
+    const wholeOrbitShown = orbitView.distanceKm() >= OUTSIDE_VIEW_PATH_SHARE * orbit.highest;
+    const lowOrbit = orbit.highest < LOW_ORBIT_RADII * bodyNamed(state.holder).radiusKm;
+    return wholeOrbitShown || (lowOrbit && !zoomedToRocket) ? state.holder : null;
+  }
+
+  function turnsLevelWithOrbit() {
+    const { state } = rocket;
+    if (state.landedKm) return false;
+    return Math.hypot(...state.positionKm) > LOW_ORBIT_RADII * bodyNamed(state.holder).radiusKm || (missesGround() && (orbitLevel || whirling()));
+  }
 
   function pathFramingKm(centre) {
     const { state, path } = rocket;
@@ -1114,7 +1135,7 @@ export function createSpaceAgency(host) {
 
   function centreOrbitView(placeOf) {
     chooseCentre();
-    circledWorld = whirling() || stillCircling() ? rocket.state.holder : null;
+    circledWorld = worldToCircle();
     const centre = chosenCentre ?? circledWorld;
     orbitView.centreOn(centre, performance.now(), placeOf, orbitZoomRangeKm, chosenCentre || !circledWorld ? undefined : () => pathFramingKm(centre));
   }
@@ -1123,7 +1144,9 @@ export function createSpaceAgency(host) {
     centredFor = host.selection;
     const world = selectedWorld();
     chosenCentre = world === rocket.state.holder ? world : null;
-    circledWorld = whirling() ? rocket.state.holder : null;
+    circledWorld = whirling() && missesGround() ? rocket.state.holder : null;
+    orbitLevel = null;
+    zoomedToRocket = false;
     const centre = chosenCentre ?? circledWorld;
     orbitView.open(centre, pathFramingKm(centre));
   }
@@ -1138,22 +1161,37 @@ export function createSpaceAgency(host) {
     return add(aimedAt, scale(rocket.away, chaseViewKm() * rocket.zoom));
   }
 
+  function orbitViewLevel(north) {
+    const { state, outward, orbit } = rocket;
+    const passingBy = orbitLevel && orbit?.highest === Infinity;
+    if (!turnsLevelWithOrbit()) orbitLevel = null;
+    else if (!passingBy) orbitLevel = { pole: acrossOrbit(outward, state, north), around: state.holder };
+    return orbitLevel ?? { pole: outward, around: 'ground' };
+  }
+
   function rocketCameraPole() {
     const { state, outward } = rocket;
     if (!state) return outward;
     const holder = bodyNamed(state.holder);
     const north = holder.north ?? [0, 0, 1];
     if (rocket.view === 'orbit') {
-      const steady = stillCircling();
-      return orbitView.poleTowards(steady ? acrossOrbit(outward, state, north) : outward, steady ? circledWorld : 'rocket', rocket.away, performance.now());
+      const { pole, around } = orbitViewLevel(north);
+      return orbitView.poleTowards(pole, around, rocket.away, performance.now());
     }
     if (state.landedKm) return outward;
     return cameraPole(outward, state, Math.hypot(...state.positionKm) - holder.radiusKm, north);
   }
 
+  function zoomPastOrbit() {
+    if (orbitView.distanceKm() > Math.hypot(...rocket.state.positionKm)) return;
+    circledWorld = null;
+    zoomedToRocket = true;
+  }
+
   function zoomRocketCamera(factor) {
     if (rocket.view === 'orbit') {
       orbitView.zoom(factor, orbitZoomRangeKm);
+      if (factor < 1 && circledWorld && !chosenCentre) zoomPastOrbit();
       return;
     }
     rocket.zoom = Math.min(CAMERA_ZOOM_RANGE[1], Math.max(CAMERA_ZOOM_RANGE[0], rocket.zoom * factor));

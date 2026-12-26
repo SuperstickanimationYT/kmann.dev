@@ -39,6 +39,7 @@ export function createOrbitView() {
       focus = next;
       distanceKm = within(rangeOf(focus), Math.max(distanceKm, framingKm()));
     },
+    distanceKm: () => distanceKm,
     zoom(factor, rangeOf) {
       distanceKm = within(rangeOf(focus), distanceKm * factor);
     },
