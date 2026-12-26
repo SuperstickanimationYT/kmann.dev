@@ -55,6 +55,7 @@ const copiesDrawn = (part) => centresRightOfAxis(part).flatMap((x, k) => (part.c
 const drawnRects = (part) => copiesDrawn(part).map(({ x }) => rectAt(part, x));
 const aroundRocket = (part) => part.copies > 1 && !part.around;
 const isBooster = (part) => aroundRocket(part) && specOf(part).widthM >= PARTS.tank.widthM;
+const sharesColumn = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > TOUCHING_M;
 const crossing = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
 function problemWith(placed, others) {
@@ -404,20 +405,41 @@ export function createRocketEditor(panel, { costOf, lockOn, unlock }) {
     return Math.abs(x - centreX) <= HANDLE.widthPx / 2 + HANDLE.reachPx / 2 && Math.abs(y - centreY) <= HANDLE.reachPx;
   }
 
-  function carriedBy(tank) {
+  function aboveTank(tank) {
     const below = rectsOf(tank);
-    const isAbove = (part) => {
+    return (part) => {
       const rects = rectsOf(part);
-      const inColumn = tank.x === 0 || rects.some((rect) => below.some((column) => Math.min(rect.right, column.right) - Math.max(rect.left, column.left) > TOUCHING_M));
+      const inColumn = tank.x === 0 || rects.some((rect) => below.some((column) => sharesColumn(rect, column)));
       return rects[0].bottom >= below[0].top - TOUCHING_M && inColumn;
     };
-    return linkedTo(tank, isAbove).filter((part) => part !== tank);
+  }
+
+  function pushBetween(lower, upper, liftM) {
+    const gaps = drawnRects(lower).flatMap((below) => drawnRects(upper).filter((rect) => rect.bottom >= below.top - TOUCHING_M && sharesColumn(rect, below)).map((rect) => rect.bottom - below.top));
+    return liftM - Math.max(0, Math.min(...gaps));
+  }
+
+  function liftsAbove(tank, grow) {
+    const isAbove = aboveTank(tank);
+    const lifts = new Map(linkedTo(tank, isAbove).map((part) => [part, grow]));
+    const moving = [...lifts.keys()];
+    for (const mover of moving) {
+      for (const part of design.parts.filter(isAbove)) {
+        const pushM = pushBetween(mover, part, lifts.get(mover));
+        if (pushM <= Math.max(0, lifts.get(part) ?? 0) + TOUCHING_M) continue;
+        const pushed = linkedTo(part, isAbove);
+        for (const each of pushed) lifts.set(each, pushM);
+        moving.push(...pushed);
+      }
+    }
+    lifts.delete(tank);
+    return lifts;
   }
 
   function resizedDesign(tank, lengthM) {
     const grow = lengthM - specOf(tank).heightM;
     const replaced = new Map([[tank, { ...tank, lengthM }]]);
-    for (const part of carriedBy(tank)) replaced.set(part, { ...part, y: rounded(part.y + grow) });
+    for (const [part, liftM] of liftsAbove(tank, grow)) replaced.set(part, { ...part, y: rounded(part.y + liftM) });
     const parts = design.parts.map((part) => replaced.get(part) ?? part);
     const problem = [...replaced.values()].map((part) => problemWith(part, parts.filter((other) => other !== part))).find(Boolean) ?? null;
     return { parts, replaced, problem, grow };
