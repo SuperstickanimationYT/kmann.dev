@@ -10,7 +10,7 @@ import { breakAway, brokenUp, dropAway, originKm, SOLID_WITHIN_KM, stepDropped }
 import { createExhaust } from './rocket-exhaust.js';
 import { glowOf } from './reentry-glow.js';
 import { airAround, airTorque, airVelocityKmS, densityAt, dynamicPressurePa, fallThroughAir, insideAir, seaLevelsOfPressure } from './air-drag.js';
-import { assemble, attachedEntries, boilOff, burn, carriesRcs, DEFAULT_DESIGN, designFrom, DRACO, DRACOS_THRUST_N, engineAt, fireStage, firingEngines, isEngine, lowestOf, massKg, nextStageDropsSpentEngines, PARTS, rcsLeftKg, refuel, shapeOf, STANDARD_GRAVITY, stagesAhead, stagesLeft, stageSummaries, thrustOf, useRcs } from './rocket-stages.js';
+import { assemble, attachedEntries, boilOff, burn, carriesRcs, copyOf, DEFAULT_DESIGN, designFrom, DRACO, DRACOS_THRUST_N, engineAt, fireStage, firingEngines, isEngine, lowestOf, massKg, nextStageDropsSpentEngines, PARTS, rcsLeftKg, refuel, shapeOf, STANDARD_GRAVITY, stagesAhead, stagesLeft, stageSummaries, thrustOf, useRcs } from './rocket-stages.js';
 import { aimingTorque, authorityOf, brakingTorque, canTurn, countering, inertiaOf, share, steeredTorque, turnsWithWheels, wheelPeakW } from './rocket-attitude.js';
 import { createFlightHud } from './flight-hud.js';
 import { batteryWattHours, carriesPower, freshPower, powered, spareShare, stepPower } from './rocket-power.js';
@@ -32,9 +32,10 @@ import { slides, startingStill } from './ground-contact.js';
 import { rigidRocket } from './rocket-pieces.js';
 import { rocketInSquares } from './rocket-in-squares.js';
 import { nextDayMs } from './next-day.js';
+import { createFlightHistory } from './flight-history.js';
 import { createOrbitView } from './orbit-view.js';
 import { planTransfer } from './transfer-planner.js';
-import { capRate, capRateWithin, passesWithin, runningToStop, runsAt, runUntil, simNow } from './sim-clock.js';
+import { capRate, capRateWithin, passesWithin, playFrom, runningToStop, runsAt, runUntil, simNow } from './sim-clock.js';
 import { EYE_HEIGHT_METRES } from './terrain.js';
 import { touchScreen } from './touch-controls.js';
 import { add, cross, dot, normalize, orthonormal, rotateBasis, scale, subtract } from './vectors.js';
@@ -92,6 +93,7 @@ const BURN_DV_STEP_KMS = 0.001;
 const BURN_DV_STEP_MOST_KMS = 0.2;
 const BURN_TIME_STEP_SHARE = 1 / 720;
 const BURN_TIME_STEP_MOST_SHARE = 1 / 12;
+const GO_BACK_MS = 30 * 1000;
 const NUDGE_GROWTH = 1.12;
 const NUDGE_REPEAT_MS = { first: 350, then: 60 };
 const FIRST_BURN_SECONDS = 600;
@@ -133,6 +135,7 @@ export function createSpaceAgency(host) {
   const rocketViewButton = $('[data-rocket-view]');
   const buildButton = $('[data-build]');
   const editorPanel = $('[data-editor]');
+  const goBackButton = $('[data-go-back]');
   const burnButton = $('[data-burn-open]');
   const burnPanel = $('[data-burn]');
   const burnPointButton = $('[data-burn-point]');
@@ -177,6 +180,7 @@ export function createSpaceAgency(host) {
   const withoutDrag = (craft) => (cheats.noDrag ? { ...craft, noseDragAreaM2: 0, tailDragAreaM2: 0, sideAreaM2: 0, plates: [], canopyDragAreaM2: 0 } : craft);
 
   let rocket = null;
+  const flightHistory = createFlightHistory();
   const orbitView = createOrbitView();
   let centredFor = null;
   let chosenCentre = null;
@@ -192,7 +196,8 @@ export function createSpaceAgency(host) {
   function setRocket(on) {
     if (rocket && rocket.view !== 'inside') backInsideRocket();
     editor.leave();
-    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, partsBuilt: [], model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], brokenOff: [], splashes: [], blasts: [], wrecked: null, losses: null, landing: null, parachutes: [], hasEngines: false, crewed: false, hasTelescope: false, power: null, aim: null, aimLeft: Infinity, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), trail: null, launch: null, liftedOff: false, footing: null, settling: null, leftGroundMs: -Infinity, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, place: null, path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', orbit: null, away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null, spin: [0, 0, 0], sas: rocket?.sas ?? true } : null;
+    flightHistory.clear();
+    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, partsBuilt: [], model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], brokenOff: [], splashes: [], blasts: [], wrecked: null, losses: null, landing: null, parachutes: [], hasEngines: false, crewed: false, hasTelescope: false, power: null, aim: null, aimLeft: Infinity, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), trail: null, launch: null, liftedOff: false, footing: null, settling: null, leftGroundMs: -Infinity, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, place: null, path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', orbit: null, away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null, spin: [0, 0, 0], sas: rocket?.sas ?? true, bodiesBefore: null } : null;
     showBurnPanel(false);
     rocketViewButton.setAttribute('aria-pressed', 'false');
     document.body.classList.toggle('fh-rocket', on);
@@ -703,6 +708,7 @@ export function createSpaceAgency(host) {
         rocket.dropped = [];
         rocket.splashes = [];
         rocket.blasts = [];
+        flightHistory.clear();
       }
       const well = wellAround(wells, star, framedFromSunKm);
       const onPad = firstStart && padStart(wells, well, ms);
@@ -854,6 +860,42 @@ export function createSpaceAgency(host) {
       setRotatingWith(holder);
     }
     showStatus([news, refillNews].filter(Boolean).join(' '), refillNews ? 8 : undefined);
+  }
+
+  function copyOfRocket({ vehicle, power, chute, attitude, settling, plan, dropped, ...rest }) {
+    const copies = { vehicle: copyOf(vehicle), power: { ...power }, chute: { ...chute }, attitude: { ...attitude }, settling: settling && { ...settling, patch: null }, plan: plan && { ...plan }, dropped: [...dropped] };
+    return { ...rest, ...copies, path: null, transferSearch: null, aim: null, timewarpWaitsForTurn: false };
+  }
+
+  const flightToKeep = () => ({ ship: host.game.ship, rocket: copyOfRocket(rocket) });
+
+  function goBack() {
+    if (!agencyRules().goesBack || !rocketAboard() || !flownToHere()) return;
+    const past = flightHistory.goBack(GO_BACK_MS);
+    if (!past) {
+      showStatus('Nothing to go back to yet.');
+      return;
+    }
+    const { flight, wentBackMs, furthest } = past;
+    const { camera, view: seenFrom, away, zoom, shipFromEyeKm, shipFromSunKm, motions, target, place, sas } = rocket;
+    const bodiesBefore = host.system.place(flight.rocket.ms);
+    rocket = { ...copyOfRocket(flight.rocket), camera, view: seenFrom, away, zoom, shipFromEyeKm, shipFromSunKm, motions, target, place, sas, bodiesBefore };
+    const { holder, landedKm, beforeGroundMap } = rocket.state;
+    if (landedKm) rocket.state = { ...rocket.state, beforeGroundMap: beforeGroundMap || groundMapPending(bodyNamed(holder)) };
+    host.game.ship = flight.ship;
+    host.solarFrame = { ...host.solarFrame, coRotating: false, localKm: null };
+    setRotatingWith(landedKm ? holder : null);
+    idleEngines();
+    playFrom(rocket.ms);
+    if (rocket.view === 'chase') rocket.away = flight.rocket.view === 'chase' ? flight.rocket.away : awayBehindRocket();
+    setBurnPointing(rocket.pointing);
+    burnAutopilotButton.setAttribute('aria-pressed', String(Boolean(rocket.plan?.autopilot)));
+    if (!rocket.plan) showBurnPanel(false);
+    letGo();
+    aimView();
+    clearGuides();
+    const further = furthest ? 'That is as far back as it goes.' : 'Press again to go back further.';
+    showStatus(`Back ${Math.round(wentBackMs / 1000)} seconds, to ${host.formatSimDate(rocket.ms)}. ${further}`, 6);
   }
 
   function offsetOf(state) {
@@ -1833,6 +1875,7 @@ export function createSpaceAgency(host) {
     ['KeyB', () => toggleBurnPanel()],
     ['KeyG', () => openEditor()],
     ['KeyN', () => relaunch()],
+    ['Backspace', () => goBack()],
   ]);
 
   function pressKey(event) {
@@ -2014,7 +2057,9 @@ export function createSpaceAgency(host) {
   }
 
   function fly(bodiesBefore, framedFromSunKm) {
-    const shipFromSunKm = flyRocket(bodiesBefore, framedFromSunKm);
+    const shipFromSunKm = flyRocket(rocket.bodiesBefore ?? bodiesBefore, framedFromSunKm);
+    rocket.bodiesBefore = null;
+    if (agencyRules().goesBack) flightHistory.play(performance.now(), rocket.stepSeconds > 0 && !rocket.wrecked, flightToKeep);
     rocket.outward = normalize(subtract(shipFromSunKm, bodyNamed(rocket.state.holder).fromSunKm));
     if (rocket.view === 'inside') showRocketView('chase');
     return shipFromSunKm;
@@ -2067,6 +2112,7 @@ export function createSpaceAgency(host) {
     rocketViewButton.hidden = !rocketAboard();
     timeButton.hidden = !host.game.mode.solarSystem || (flying() && !touchScreen.matches);
     burnButton.hidden = !rocketAboard();
+    goBackButton.hidden = !rocketAboard();
     showTransferButton();
     if (burnButton.hidden && !burnPanel.hidden) showBurnPanel(false);
   }
@@ -2076,6 +2122,7 @@ export function createSpaceAgency(host) {
   editorPanel.querySelector('[data-editor-back]').addEventListener('click', closeEditor);
   editorPanel.querySelector('[data-editor-launch]').addEventListener('click', launchFromEditor);
   burnButton.addEventListener('click', toggleBurnPanel);
+  goBackButton.addEventListener('click', goBack);
   transferButton.addEventListener('click', startTransfer);
   $('[data-burn-close]').addEventListener('click', () => showBurnPanel(false));
   $('[data-burn-delete]').addEventListener('click', () => rocket?.plan && endPlan('Burn plan deleted.'));
