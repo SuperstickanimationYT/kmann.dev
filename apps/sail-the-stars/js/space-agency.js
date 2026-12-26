@@ -190,6 +190,7 @@ export function createSpaceAgency(host) {
 
   const rocketAboard = () => Boolean(rocket && host.solarFrame) && host.game.mode.solarSystem && !host.controlsTaken();
   const rocketOutside = () => rocketAboard() && rocket.view !== 'inside';
+  const showsWholeOrbit = () => rocketOutside() && rocket.view === 'orbit';
   const flownToHere = () => Boolean(rocket?.state) && rocket.camera === host.game.camera && rocket.system === host.system;
   const steerable = () => rocketAboard() && flownToHere() && !rocket.wrecked;
 
@@ -2095,7 +2096,7 @@ export function createSpaceAgency(host) {
 
   function drawRocketGuides(context, width, height) {
     if (!host.solarFrame) return;
-    if (rocketOutside() && rocket.view === 'orbit') drawRocketLine(context, width, height);
+    if (showsWholeOrbit()) drawRocketLine(context, width, height);
     if (rocket?.plan && rocketAboard()) drawBurnMarker(context, width, height);
     if (rocketOutside() && rocket.view === 'chase') drawHeadingMarkers(context, width, height);
   }
@@ -2156,6 +2157,8 @@ export function createSpaceAgency(host) {
     cheatChanged,
     aboard: rocketAboard,
     outside: rocketOutside,
+    showsWholeOrbit,
+    worldsOnTheWay: () => [rocket.state?.holder, rocket.target],
     stickTurnsRocket: rocketAboard,
     editing: () => !editorPanel.hidden,
     setRocket,

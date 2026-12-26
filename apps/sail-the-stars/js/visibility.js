@@ -12,7 +12,7 @@ export const VISIBILITY_LAYERS = [
   { key: 'galaxies', name: 'Galaxies', icon: 'icon-galaxies', about: 'The Milky Way\'s glow and every galaxy beyond it. Stars and nebulae stay.' },
   { key: 'planets', name: 'Planets', icon: 'icon-planets', about: 'Planets, dwarf planets and other worlds circling a star.' },
   { key: 'moons', name: 'Moons', icon: 'icon-moons', about: 'Worlds circling a planet.' },
-  { key: 'orbits', name: 'Orbits', icon: 'icon-orbits', about: 'The paths of planets and moons, and where spacecraft are.', hiddenAtFirst: true },
+  { key: 'orbits', name: 'Orbits', icon: 'icon-orbits', about: 'The paths of planets and moons, and where spacecraft are. A rocket\'s whole-orbit view always shows those of the planets and larger moons.', hiddenAtFirst: true },
 ];
 
 const shownAtFirst = () => Object.fromEntries(VISIBILITY_LAYERS.map(({ key, hiddenAtFirst }) => [key, !hiddenAtFirst]));
@@ -36,11 +36,16 @@ export function keepVisibility(shown) {
 
 const WORLD_KINDS = new Set(['rocky', 'giant', 'clouded', 'hazy', 'ocean']);
 
+const SMALLEST_ROUND_MOON_KM = 198;
+
+const circlesStar = (body, kindOfParent) => !body.parent || kindOfParent(body.parent) === 'star';
+
 export function bodyShown(body, shown, kindOfParent) {
   if (!WORLD_KINDS.has(body.kind) || body.hole || body.pulsar) return true;
-  const circlesStar = !body.parent || kindOfParent(body.parent) === 'star';
-  return circlesStar ? shown.planets : shown.moons;
+  return circlesStar(body, kindOfParent) ? shown.planets : shown.moons;
 }
+
+export const isMajorWorld = (body, kindOfParent) => (circlesStar(body, kindOfParent) ? !body.dwarf : body.radiusKm >= SMALLEST_ROUND_MOON_KM);
 
 export function createVisibilityMenu({ openButton, panel, layers, shown, changed }) {
   return createToggleMenu({

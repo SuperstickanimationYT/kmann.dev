@@ -486,13 +486,31 @@ function tracedBackFromNow(elements, toFrame) {
   return Array.from({ length: ORBIT_PATH_POINTS }, (_, step) => pointAtEccentricAnomaly(axes, e, now - (2 * Math.PI * step) / ORBIT_PATH_POINTS));
 }
 
+const MOON_TRACK_STEP_DAYS = SIDEREAL_MONTH_DAYS / ORBIT_PATH_POINTS;
+let moonTrack = new Map();
+
+function moonTracedBackFrom(days) {
+  const latest = Math.ceil(days / MOON_TRACK_STEP_DAYS) - 1;
+  const steps = Array.from({ length: ORBIT_PATH_POINTS }, (_, back) => latest - back);
+  moonTrack = new Map(steps.map((step) => [step, moonTrack.get(step) ?? moonOffsetKm(step * MOON_TRACK_STEP_DAYS)]));
+  return [moonOffsetKm(days), ...moonTrack.values()];
+}
+
+const pathTracedWhenRead = (name, parent, tracePoints) => ({
+  name,
+  parent,
+  get pointsKm() {
+    return tracePoints();
+  },
+});
+
 export function orbitPaths(ms) {
   const days = (ms - J2000_MS) / MS_PER_DAY;
   const centuries = days / DAYS_PER_CENTURY;
   return [
-    ...Object.keys(PLANET_ORBITS).map((name) => ({ name, parent: 'Sun', pointsKm: tracedBackFromNow(planetElements(name, centuries), (point) => scale(eclipticToFrame(point), KM_PER_AU)) })),
-    { name: 'Moon', parent: 'Earth', pointsKm: Array.from({ length: ORBIT_PATH_POINTS }, (_, step) => moonOffsetKm(days - (SIDEREAL_MONTH_DAYS * step) / ORBIT_PATH_POINTS)) },
-    ...Object.entries(SATELLITE_ORBITS).map(([name, orbit]) => ({ name, parent: parentOf(name), pointsKm: tracedBackFromNow(satelliteElements(orbit, days), SATELLITE_FRAMES.get(name)) })),
+    ...Object.keys(PLANET_ORBITS).map((name) => pathTracedWhenRead(name, 'Sun', () => tracedBackFromNow(planetElements(name, centuries), (point) => scale(eclipticToFrame(point), KM_PER_AU)))),
+    pathTracedWhenRead('Moon', 'Earth', () => moonTracedBackFrom(days)),
+    ...Object.entries(SATELLITE_ORBITS).map(([name, orbit]) => pathTracedWhenRead(name, parentOf(name), () => tracedBackFromNow(satelliteElements(orbit, days), SATELLITE_FRAMES.get(name)))),
   ];
 }
 
