@@ -115,6 +115,7 @@ export const fasterForward = () => setForwardStep(forwardStep() + 1);
 export const keepForward = () => setForwardStep(rate() < 0 ? REAL_TIME_STEP - PAUSED_STEP : forwardStep());
 export const describeForwardStep = (steps) => describeStep(PAUSED_STEP + steps);
 export const runsAt = (value) => rate() === value;
+export const passesWithin = (simSeconds, realSeconds) => simSeconds < realSeconds * rate();
 export const paused = () => rate() === 0;
 export const realTime = () => rate() === 1;
 
