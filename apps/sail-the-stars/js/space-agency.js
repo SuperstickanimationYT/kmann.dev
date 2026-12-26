@@ -3,7 +3,7 @@ import { drawEdgeArrow } from './practice.js';
 import { segmentPath } from './rocket-path.js';
 import { coast, createMotions, forecastPath, rangeOf } from './rocket-forecast.js';
 import { burnKmS, closestApproach, cutAtBurn, secondsToApsis, secondsToSpot, stateOnPath } from './rocket-burn.js';
-import { cameraBasis, cameraPole, swungAround } from './rocket-camera.js';
+import { acrossOrbit, cameraBasis, cameraPole, swungAround } from './rocket-camera.js';
 import { modelNamed } from './spacecraft-models.js';
 import { CANOPY_STEPS, canopyModel, canopyTopZ, FEET_BELOW_ORIGIN_M, modelOfParts, nozzlesOf, podsOf } from './rocket-model.js';
 import { breakAway, brokenUp, dropAway, originKm, SOLID_WITHIN_KM, stepDropped } from './dropped-stages.js';
@@ -80,7 +80,7 @@ const NEXT_ROCKET_VIEW = { chase: 'orbit', orbit: 'chase' };
 const ROCKET_VIEW_NEWS = {
   chase: 'Chase view: drag to swing the camera, the wheel zooms. Space switches the engines on or off, Enter fires the next stage, G builds a rocket. More lists every key.',
   chaseByTouch: 'Chase view: drag to swing the camera, pinch to zoom. The stick steers the rocket; the bar on the right is the throttle.',
-  orbit: 'Orbit view: the whole path, from above the orbit. Select a planet or moon to centre on it, and close its card to go back to the rocket.',
+  orbit: 'Orbit view: the whole path, from above the orbit. Select another planet or moon to centre on it, and close its card to go back.',
 };
 const FORECAST_EVERY_MS = { burning: 200, coasting: 2000 };
 const TRANSFER_WORK_MS_PER_FRAME = 10;
@@ -177,6 +177,7 @@ export function createSpaceAgency(host) {
   let rocket = null;
   const orbitView = createOrbitView();
   let centredFor = null;
+  let chosenCentre = null;
 
   const rocketAboard = () => Boolean(rocket && host.solarFrame) && host.game.mode.solarSystem && !host.controlsTaken();
   const rocketOutside = () => rocketAboard() && rocket.view !== 'inside';
@@ -1056,10 +1057,15 @@ export function createSpaceAgency(host) {
     });
   }
 
-  function pathFramingKm() {
+  const aboveAir = ({ holder, positionKm, landedKm }) => !landedKm && Math.hypot(...positionKm) > airTopKm(bodyNamed(holder));
+  const worldCircled = () => (aboveAir(rocket.state) ? rocket.state.holder : null);
+
+  function pathFramingKm(centre) {
     const { state, path } = rocket;
+    const aroundKm = centre === state.holder ? [0, 0, 0] : state.positionKm;
     const nearestKm = OUTSIDE_VIEW_NEAREST_RADII * bodyNamed(state.holder).radiusKm;
-    const farthestKm = path ? Math.max(...path.segments[0].pointsKm.map((pointKm) => Math.hypot(...subtract(pointKm, state.positionKm)))) : 0;
+    const placesKm = state.landedKm ? [] : [state.positionKm, ...(path?.segments[0].pointsKm ?? [])];
+    const farthestKm = Math.max(0, ...placesKm.map((placeKm) => Math.hypot(...subtract(placeKm, aroundKm))));
     return Math.min(Math.max(OUTSIDE_VIEW_PATH_SHARE * farthestKm, nearestKm), OUTSIDE_VIEW_SYSTEM_SHARE * systemEdgeKm());
   }
 
@@ -1094,23 +1100,31 @@ export function createSpaceAgency(host) {
     return name && bodyNamed(name)?.name;
   };
 
-  function centreOnNewSelection(placeOf) {
+  function chooseCentre() {
     if (host.selection === centredFor) return;
     centredFor = host.selection;
     const world = selectedWorld();
-    if (world || !host.selection) orbitView.centreOn(world, performance.now(), placeOf, orbitZoomRangeKm);
+    if (world || !host.selection) chosenCentre = world ?? null;
+  }
+
+  function centreOrbitView(placeOf) {
+    chooseCentre();
+    const centre = chosenCentre ?? worldCircled();
+    orbitView.centreOn(centre, performance.now(), placeOf, orbitZoomRangeKm, chosenCentre ? undefined : () => pathFramingKm(centre));
   }
 
   function openOrbitView() {
     centredFor = host.selection;
     const world = selectedWorld();
-    orbitView.open(world === rocket.state.holder ? world : null, pathFramingKm());
+    chosenCentre = world === rocket.state.holder ? world : null;
+    const centre = chosenCentre ?? worldCircled();
+    orbitView.open(centre, pathFramingKm(centre));
   }
 
   function rocketEyeFromSunKm(shipFromSunKm) {
     if (rocket.view === 'orbit') {
       const placeOf = placeFrom(shipFromSunKm);
-      centreOnNewSelection(placeOf);
+      centreOrbitView(placeOf);
       return orbitView.eyeKm(rocket.away, performance.now(), placeOf);
     }
     const aimedAt = add(shipFromSunKm, scale(host.game.ship.forward, rocketMiddleKm()));
@@ -1118,10 +1132,16 @@ export function createSpaceAgency(host) {
   }
 
   function rocketCameraPole() {
-    const { state } = rocket;
-    if (!state || state.landedKm) return rocket.outward;
+    const { state, outward } = rocket;
+    if (!state) return outward;
     const holder = bodyNamed(state.holder);
-    return cameraPole(rocket.outward, state, Math.hypot(...state.positionKm) - holder.radiusKm, holder.north ?? [0, 0, 1]);
+    const north = holder.north ?? [0, 0, 1];
+    if (rocket.view === 'orbit') {
+      const world = worldCircled();
+      return orbitView.poleTowards(world ? acrossOrbit(outward, state, north) : outward, world ?? 'ground', rocket.away, performance.now());
+    }
+    if (state.landedKm) return outward;
+    return cameraPole(outward, state, Math.hypot(...state.positionKm) - holder.radiusKm, north);
   }
 
   function zoomRocketCamera(factor) {

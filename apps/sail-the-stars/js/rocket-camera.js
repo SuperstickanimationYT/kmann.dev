@@ -11,7 +11,7 @@ const smoothStep = (share) => {
   return t * t * (3 - 2 * t);
 };
 
-function acrossOutward(outward, { positionKm, velocityKmS }, north) {
+export function acrossOrbit(outward, { positionKm, velocityKmS }, north) {
   const momentum = cross(positionKm, velocityKmS);
   if (Math.hypot(...momentum) > STRAIGHT_UP_OR_DOWN * Math.hypot(...positionKm) * Math.hypot(...velocityKmS)) return normalize(momentum);
   const flat = subtract(north, scale(outward, dot(north, outward)));
@@ -22,7 +22,7 @@ function acrossOutward(outward, { positionKm, velocityKmS }, north) {
 export function cameraPole(outward, state, heightKm, north) {
   const level = smoothStep((heightKm - GROUND_DOWN_BELOW_KM + DOWN_TURNS_OVER_KM / 2) / DOWN_TURNS_OVER_KM);
   if (!level) return outward;
-  return normalize(add(scale(outward, 1 - level), scale(acrossOutward(outward, state, north), level)));
+  return normalize(add(scale(outward, 1 - level), scale(acrossOrbit(outward, state, north), level)));
 }
 
 export function cameraBasis(away, up) {
