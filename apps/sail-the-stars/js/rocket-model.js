@@ -7,6 +7,7 @@ export const FEET_BELOW_ORIGIN_M = 2;
 const { white, grey, dark, black, glass, steel, red, gold } = FINISH;
 const BAND_M = 0.14;
 const BAND_LIFT_M = 0.015;
+const WITHIN_BAND_M = BAND_M / 2;
 const CAPSULE_TOP_SHARE = 0.36;
 const ENGINE_EXIT_SHARE = 0.5;
 const GAS_WITHIN_NOZZLE_SHARE = 0.85;
@@ -36,7 +37,8 @@ const SHAPES = {
   ...Object.fromEntries(Object.entries(ENGINES).map(([type, engine]) => [type, engineShape(engine)])),
   capsule(b, at, { widthM, heightM }) {
     const radius = widthM / 2;
-    b.tube(at(0), at(heightM), radius, white, { end: radius * CAPSULE_TOP_SHARE });
+    const radiusWithinBand = radius * (1 - ((1 - CAPSULE_TOP_SHARE) * WITHIN_BAND_M) / heightM);
+    b.tube(at(WITHIN_BAND_M), at(heightM), radiusWithinBand, white, { end: radius * CAPSULE_TOP_SHARE });
     b.tube(at(0), at(BAND_M), radius + BAND_LIFT_M, dark);
     const windowRadius = radius * (1 - (1 - CAPSULE_TOP_SHARE) * 0.45);
     const [x, y, z] = at(heightM * 0.45);
@@ -52,7 +54,7 @@ const SHAPES = {
   },
   tank(b, at, { widthM, heightM }) {
     const radius = widthM / 2;
-    b.tube(at(0), at(heightM), radius, white);
+    b.tube(at(WITHIN_BAND_M), at(heightM - WITHIN_BAND_M), radius, white);
     b.tube(at(0), at(BAND_M), radius + BAND_LIFT_M, grey);
     b.tube(at(heightM - BAND_M), at(heightM), radius + BAND_LIFT_M, grey);
   },
