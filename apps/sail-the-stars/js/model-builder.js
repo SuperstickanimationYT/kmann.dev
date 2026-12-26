@@ -147,7 +147,6 @@ export function createModelBuilder() {
       return ring(at, axes, radius * radiusShareAt(up), SMOOTH_SIDES, (point, out) => vertex(point, normalize(add(out, scale(axes.forward, slope))), finish));
     });
     for (let k = 0; k < OGIVE_RINGS; k++) stitch(rings[k], rings[k + 1]);
-    disc(centre, scale(axes.forward, -1), radius, finish);
   }
 
   function panel(centre, [width, height], { across = [1, 0, 0], normal = [0, 0, 1], cells = FINISH.cells, back = FINISH.grey } = {}) {
