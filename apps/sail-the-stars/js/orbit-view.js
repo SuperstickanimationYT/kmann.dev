@@ -32,12 +32,12 @@ export function createOrbitView() {
       uprightBy = null;
       turn = null;
     },
-    centreOn(next, now, placeOf, rangeOf, framingKm = () => distanceKm) {
+    centreOn(next, now, placeOf, rangeOf, framingKm = () => 0) {
       if (next === focus) return;
       const { centreKm, shownKm } = shownAt(now, placeOf);
       glide = { startedAt: now, fromKm: subtract(centreKm, placeOf(next)), distanceKm: shownKm };
       focus = next;
-      distanceKm = within(rangeOf(focus), framingKm());
+      distanceKm = within(rangeOf(focus), Math.max(distanceKm, framingKm()));
     },
     zoom(factor, rangeOf) {
       distanceKm = within(rangeOf(focus), distanceKm * factor);
