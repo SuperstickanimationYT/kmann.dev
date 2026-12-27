@@ -48,10 +48,24 @@ function negativeSpans(a, b, c) {
   return a > 0 ? [[low, high]] : [[-Infinity, low], [high, Infinity]];
 }
 
-function hiderOf(body, toCamera) {
-  const rounded = body.flattening ? stretchedToBall({ ...body, north: toCamera(body.north), meridian: toCamera(body.meridian) }) : (point) => point;
-  return { rounded, centre: rounded(toCamera(body.offsetKm)), radiusSquared: longestRadiusKm(body) ** 2 };
+function tanSpan(across, depth, radius) {
+  if (depth <= radius) return [-Infinity, Infinity];
+  const reach = radius * Math.sqrt(across ** 2 + depth ** 2 - radius ** 2);
+  return [across * depth - reach, across * depth + reach].map((edge) => edge / (depth ** 2 - radius ** 2));
 }
+
+function hiderOf(body, toCamera) {
+  const [x, y, z] = toCamera(body.offsetKm);
+  const rounded = body.flattening ? stretchedToBall({ ...body, north: toCamera(body.north), meridian: toCamera(body.meridian) }) : (point) => point;
+  const radiusKm = longestRadiusKm(body);
+  return { rounded, centre: rounded([x, y, z]), radiusSquared: radiusKm ** 2, tanSpans: [tanSpan(x, z, radiusKm), tanSpan(y, z, radiusKm)] };
+}
+
+const besideHider = ([from, to], { tanSpans }) =>
+  tanSpans.some(([low, high], axis) => {
+    const [fromTan, toTan] = [from[axis] / from[2], to[axis] / to[2]];
+    return Math.max(fromTan, toTan) < low || Math.min(fromTan, toTan) > high;
+  });
 
 function hiddenSpans(seenFrom, seenTo, { rounded, centre, radiusSquared }) {
   const from = rounded(seenFrom);
@@ -75,7 +89,9 @@ function hiddenSpans(seenFrom, seenTo, { rounded, centre, radiusSquared }) {
 }
 
 function visiblePieces(segment, hiders) {
-  const hidden = hiders
+  const nearby = hiders.filter((hider) => !besideHider(segment, hider));
+  if (!nearby.length) return [segment];
+  const hidden = nearby
     .flatMap((hider) => hiddenSpans(segment[0], segment[1], hider))
     .map(([start, end]) => [Math.max(0, start), Math.min(1, end)])
     .filter(([start, end]) => start < end)
@@ -117,12 +133,13 @@ export function drawOrbits(context, { paths, offsetOf, ...scene }) {
   const { pixelsPerTan, toCamera, toScreen, shownPieces, tracePieces, seen } = pencil(context, scene);
   context.save();
   context.lineWidth = 1.25;
-  for (const { name, parent, pointsKm } of paths) {
-    const parentOffset = offsetOf(parent);
-    const bodyOffset = offsetOf(name);
+  for (const path of paths) {
+    const parentOffset = offsetOf(path.parent);
+    const bodyOffset = offsetOf(path.name);
     if (!parentOffset || !bodyOffset) continue;
-    const radiusKm = Math.hypot(...pointsKm[0]);
+    const radiusKm = Math.hypot(...subtract(bodyOffset, parentOffset));
     if ((radiusKm / Math.max(Math.hypot(...parentOffset), radiusKm)) * pixelsPerTan < SMALLEST_ORBIT_PX) continue;
+    const { pointsKm } = path;
     const throughBody = subtract(bodyOffset, pointsKm[0]);
     const points = pointsKm.map((point) => toCamera(add(throughBody, point)));
     const segments = points.map((point, index) => shownPieces(point, points[(index + 1) % points.length]));

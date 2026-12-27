@@ -53,7 +53,7 @@ import { fieldStarSeenAt, galaxyStarSeenAt, gatherStars, KIND, loadNearbyStars, 
 import { add, cross, dot, normalize, orthonormal, rotateAbout, rotateBasis, scale, subtract } from './vectors.js';
 import { otherEnd, spokenHost, throughThroat, travel } from './wormholes.js';
 import { createSpaceAgency } from './space-agency.js';
-import { bodyShown, createVisibilityMenu, recallVisibility } from './visibility.js';
+import { bodyShown, createVisibilityMenu, isMajorWorld, recallVisibility } from './visibility.js';
 import { AGENCY_RULES, rulesNamed } from './agency-rules.js';
 import { cheatsInForce, createCheatsMenu, recallCheats } from './cheats.js';
 import { createCareer } from './career.js';
@@ -639,6 +639,11 @@ function changeTime(change) {
   simTimeShownAt = -Infinity;
 }
 const orbitsShown = () => game.mode.solarSystem && visibility.orbits;
+const mainOrbitsShown = () => game.mode.solarSystem && agency.showsWholeOrbit();
+function isMainOrbit({ name }) {
+  const world = bodyNamed(name);
+  return Boolean(world) && (isMajorWorld(world, kindOfBody) || agency.worldsOnTheWay().includes(name));
+}
 
 const lineupButton = $('[data-lineup]');
 let lineup = null;
@@ -687,7 +692,8 @@ function guideScene(width, height) {
 function drawOrbitLines(context, width, height) {
   const scene = guideScene(width, height);
   if (!scene) return;
-  drawOrbits(context, { ...scene, paths: system.paths(simNow()) });
+  const paths = system.paths(simNow());
+  drawOrbits(context, { ...scene, paths: orbitsShown() ? paths : paths.filter(isMainOrbit) });
   drawCraftMarks(context, { ...scene, craft: craftInView().filter(({ body, offsetKm }) => craftMarked(body, offsetKm)).map(raisedAboveGround) });
 }
 
@@ -2027,7 +2033,7 @@ function refreshGuides(now) {
   context.clearRect(0, 0, width, height);
   if (photo || warp || !atlasFrame.hidden) return;
   if (lineupSeen) return drawLineupNames(context);
-  if (orbitsShown()) drawOrbitLines(context, width, height);
+  if (orbitsShown() || mainOrbitsShown()) drawOrbitLines(context, width, height);
   if (labelsShown()) drawGuides(context, { camera: game.camera, basis: game.basis, tanHalf: eyeTanHalf(), width, height, bottom: aboveDock(height), nebulae, galaxies });
   if (selection) followSelection(context, now);
   if (selection?.destination?.craft) drawSelectedPath(context, width, height);
