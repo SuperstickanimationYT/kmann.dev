@@ -77,6 +77,7 @@ const EXHAUST_GROUND_CHECK_METRES = 250;
 const CHASE_VIEW_KM = 0.045;
 const CHASE_VIEW_LENGTHS = 2.2;
 const CHASE_VIEW_RISE_RADIANS = (25 * Math.PI) / 180;
+const STANDING_VIEW_RISE_RADIANS = (-5 * Math.PI) / 180;
 const LEVEL_ENOUGH = 0.3;
 const CAMERA_ZOOM_RANGE = [0.2, 500];
 const NEXT_ROCKET_VIEW = { chase: 'orbit', orbit: 'chase' };
@@ -1153,7 +1154,8 @@ export function createSpaceAgency(host) {
     const level = (direction) => subtract(direction, scale(rocket.outward, dot(direction, rocket.outward)));
     const behind = level(scale(host.game.ship.forward, -1));
     const across = Math.hypot(...behind) > LEVEL_ENOUGH ? behind : level(cross(host.game.ship.up, host.game.ship.forward));
-    return add(scale(normalize(across), Math.cos(CHASE_VIEW_RISE_RADIANS)), scale(rocket.outward, Math.sin(CHASE_VIEW_RISE_RADIANS)));
+    const rise = rocket.state.landedKm ? STANDING_VIEW_RISE_RADIANS : CHASE_VIEW_RISE_RADIANS;
+    return add(scale(normalize(across), Math.cos(rise)), scale(rocket.outward, Math.sin(rise)));
   }
 
   const placeFrom = (shipFromSunKm) => (name) => (name ? bodyNamed(name)?.fromSunKm ?? shipFromSunKm : shipFromSunKm);
