@@ -10,7 +10,7 @@ import { breakAway, brokenUp, dropAway, originKm, SOLID_WITHIN_KM, stepDropped }
 import { createExhaust } from './rocket-exhaust.js';
 import { glowOf } from './reentry-glow.js';
 import { airAround, airTorque, airVelocityKmS, densityAt, dynamicPressurePa, fallThroughAir, insideAir, seaLevelsOfPressure } from './air-drag.js';
-import { assemble, attachedEntries, boilOff, burn, carriesRcs, copyOf, DEFAULT_DESIGN, designFrom, DRACO, DRACOS_THRUST_N, engineAt, fireStage, firingEngines, isEngine, lowestOf, massKg, nextStageDropsSpentEngines, PARTS, rcsLeftKg, refuel, shapeOf, STANDARD_GRAVITY, stagesAhead, stagesLeft, stageSummaries, thrustOf, useRcs } from './rocket-stages.js';
+import { assemble, attachedEntries, boilOff, burn, carriesRcs, copyOf, DEFAULT_DESIGN, designFrom, DRACO, DRACOS_THRUST_N, engineAt, fireStage, firingEngines, isEngine, isParachute, lowestOf, massKg, nextStageDropsSpentEngines, PARTS, rcsLeftKg, refuel, shapeOf, STANDARD_GRAVITY, stagesAhead, stagesLeft, stageSummaries, thrustOf, useRcs } from './rocket-stages.js';
 import { aimingTorque, authorityOf, brakingTorque, canTurn, countering, inertiaOf, share, steeredTorque, turnsWithWheels, wheelPeakW } from './rocket-attitude.js';
 import { createFlightHud } from './flight-hud.js';
 import { batteryWattHours, carriesPower, freshPower, powered, spareShare, stepPower } from './rocket-power.js';
@@ -51,6 +51,8 @@ const ROCKET_AU_FROM_KM = 1e7;
 const THROTTLE_RANGE = [0.1, 1];
 const THROTTLE_STEP = 0.1;
 const CANOPY_OPENING_SECONDS = 8;
+const PARACHUTES_OPEN_BELOW_KM_S = 0.5;
+const PARACHUTE_WARNING_SECONDS = 8;
 const TRAIL_SLOWEST_KM_S = 0.002;
 const BUMP_WORTH_SAYING_M_S = 0.5;
 const FASTEST_KEPT_IF_INDESTRUCTIBLE_M_S = 10;
@@ -188,6 +190,7 @@ export function createSpaceAgency(host) {
   let circledWorld = null;
   let orbitLevel = null;
   let zoomedToRocket = false;
+  let parachuteWarnedUntil = 0;
 
   const rocketAboard = () => Boolean(rocket && host.solarFrame) && host.game.mode.solarSystem && !host.controlsTaken();
   const rocketOutside = () => rocketAboard() && rocket.view !== 'inside';
@@ -275,6 +278,7 @@ export function createSpaceAgency(host) {
     rocket.liftedOff = false;
     rocket.settling = null;
     rocket.chute = { state: 'packed', openedMs: 0 };
+    parachuteWarnedUntil = 0;
     rocket.heat = coldHeat();
     rocket.wrecked = null;
     rocket.losses = null;
@@ -308,7 +312,7 @@ export function createSpaceAgency(host) {
     rocket.model = modelOfParts(parts, rocket.bottomM);
     rocket.pods = podsOf(rocket.vehicle.entries[rocket.vehicle.root], rocket.bottomM);
     ({ lengthM: rocket.lengthM, coreRadiusM: rocket.coreRadiusM } = shapeOf(rocket.vehicle));
-    rocket.parachutes = parts.filter(({ type }) => type === 'parachute');
+    rocket.parachutes = parts.filter(isParachute);
     rocket.hasEngines = parts.some(({ type }) => isEngine(type));
     rocket.hasTelescope = parts.some(({ type }) => type === 'telescope');
   }
@@ -319,10 +323,27 @@ export function createSpaceAgency(host) {
 
   function openParachute() {
     if (rocket.chute.state !== 'packed' || !rocket.parachutes.length) return '';
-    if (rocket.state.landedKm) return 'the parachute needs to be falling through air to open';
     rocket.chute = { state: 'open', openedMs: rocket.ms };
     const air = rocketAir(bodyNamed(rocket.state.holder));
     return insideAir(air, rocket.state.positionKm) ? 'parachute opening' : 'parachute out, but there is no air here for it to catch';
+  }
+
+  function whyParachuteIsUnsafe() {
+    const air = rocketAir(bodyNamed(rocket.state.holder));
+    if (!insideAir(air, rocket.state.positionKm)) return 'there is no air here for the parachute to catch';
+    const speedKmS = Math.hypot(...airVelocityKmS(air, rocket.state));
+    if (speedKmS > PARACHUTES_OPEN_BELOW_KM_S) return `the rocket moves through the air at ${formatRocketSpeed(speedKmS)}, too fast for a real parachute`;
+    const pushPa = dynamicPressurePa(air, rocket.state);
+    if (pushPa > PARTS.parachute.tearsAtPa) return `the air pushes at ${Math.round(pushPa / 1000)} kPa, and the parachute tears above ${tearingKPa()} kPa`;
+    return rocket.firing ? 'the engines are still firing' : '';
+  }
+
+  function warnsBeforeParachute() {
+    const now = performance.now();
+    const danger = now < parachuteWarnedUntil ? '' : whyParachuteIsUnsafe();
+    parachuteWarnedUntil = danger ? now + PARACHUTE_WARNING_SECONDS * 1000 : 0;
+    if (danger) showStatus(`Stage held back: ${danger}. Fire it again to release the parachute anyway.`, PARACHUTE_WARNING_SECONDS);
+    return Boolean(danger);
   }
 
   function watchParachute(body) {
@@ -349,9 +370,17 @@ export function createSpaceAgency(host) {
       showStatus(nothingLeft());
       return;
     }
+    const nextParts = stagesAhead(rocket.vehicle)[0]?.parts ?? [];
+    const parachuteNext = rocket.chute.state === 'packed' && nextParts.some(isParachute);
+    const keepsParachutes = parachuteNext && Boolean(rocket.state.landedKm);
+    if (keepsParachutes && nextParts.every(isParachute)) {
+      showStatus('The parachute stays packed on the ground. Fire this stage while falling through air.');
+      return;
+    }
+    if (parachuteNext && !keepsParachutes && warnsBeforeParachute()) return;
     const before = massKg(rocket.vehicle);
     const bottomM = rocket.bottomM;
-    const { fired, opensParachute, dropped } = fireStage(rocket.vehicle);
+    const { fired, opensParachute, dropped } = fireStage(rocket.vehicle, { keepsParachutes });
     if (!fired) {
       showStatus('No stages left.');
       return;
@@ -371,7 +400,7 @@ export function createSpaceAgency(host) {
     const lostLastEngine = rocket.enginesOn && !rocket.hasEngines;
     if (lostLastEngine) rocket.enginesOn = false;
     const left = stagesLeft(rocket.vehicle);
-    const news = [dropped.length ? `${Math.round((before - massKg(rocket.vehicle)) / 1000)} t dropped` : '', lostLastEngine ? 'engines off, none left' : '', opensParachute ? openParachute() : '', left ? `${left} more to go` : 'no stages left'].filter(Boolean);
+    const news = [dropped.length ? `${Math.round((before - massKg(rocket.vehicle)) / 1000)} t dropped` : '', lostLastEngine ? 'engines off, none left' : '', opensParachute ? openParachute() : '', keepsParachutes ? 'parachute kept for the air' : '', left ? `${left} more to go` : 'no stages left'].filter(Boolean);
     showStatus(`Stage fired: ${news.join(', ')}.`);
   }
 
@@ -889,6 +918,7 @@ export function createSpaceAgency(host) {
     setRotatingWith(landedKm ? holder : null);
     idleEngines();
     playFrom(rocket.ms);
+    parachuteWarnedUntil = 0;
     if (rocket.view === 'chase') rocket.away = flight.rocket.view === 'chase' ? flight.rocket.away : awayBehindRocket();
     setBurnPointing(rocket.pointing);
     burnAutopilotButton.setAttribute('aria-pressed', String(Boolean(rocket.plan?.autopilot)));
@@ -1890,6 +1920,7 @@ export function createSpaceAgency(host) {
     if (!rocketAboard() || !ROCKET_KEYS.has(event.code)) return false;
     if (STAGING_KEYS.has(event.code) && event.target.closest?.('button, a, summary')) return false;
     if (event.code === 'Space' || STAGING_KEYS.has(event.code)) event.preventDefault();
+    if (event.repeat && STAGING_KEYS.has(event.code)) return true;
     ROCKET_KEYS.get(event.code)();
     return true;
   }
