@@ -270,12 +270,12 @@ export function createRenderer(canvas, catalog, onTileReady) {
     }
     tileStore.endFrame();
 
-    if (layers.photos) {
+    if (layers.shownPhotos.size) {
       setView(photo, basis, width, height, ratio, scale);
       gl.bindVertexArray(emptyVao);
       gl.uniform1f(photo.uniforms.u_opacity, layers.photoOpacity);
       gl.uniform1f(photo.uniforms.u_feather, PHOTO_FEATHER);
-      for (const shown of photos.filter((p) => !layers.hiddenPhotos.has(p.entry.id))) {
+      for (const shown of photos.filter((p) => layers.shownPhotos.has(p.entry.id))) {
         gl.uniform3fv(photo.uniforms.u_tangentPoint, shown.tangentPoint);
         gl.uniform3fv(photo.uniforms.u_tangentEast, shown.east);
         gl.uniform3fv(photo.uniforms.u_tangentNorth, shown.north);

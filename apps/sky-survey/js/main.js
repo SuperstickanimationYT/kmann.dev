@@ -49,11 +49,15 @@ const OUTPUT_FORMATS = {
   surveyOpacity: (value) => `${value}%`,
 };
 
+function photoLayerOf(photo) {
+  return photo.layer ?? 'photos';
+}
+
 function layerSettings(photos) {
   const data = new FormData(form);
+  for (const list of form.querySelectorAll('[data-photo-list]')) list.hidden = !data.has(list.dataset.photoList);
   for (const output of form.querySelectorAll('output[data-for]')) output.textContent = OUTPUT_FORMATS[output.dataset.for](data.get(output.dataset.for));
   return {
-    photos: data.has('photos'),
     photoNames: data.has('photoNames'),
     planets: data.has('planets'),
     stars: data.has('stars'),
@@ -68,7 +72,7 @@ function layerSettings(photos) {
     surveys: [...wholeSkyLayers(data.get('survey')), ...Object.keys(SURVEY_CLOSE_UPS).filter((id) => data.has(`closeUp-${id}`)).map((id) => SURVEY_CLOSE_UPS[id])],
     releaseMissions: new Set(['Hubble', 'Webb', 'ESO'].filter((mission) => data.has(`release-${mission}`))),
     surveyOpacity: Number(data.get('surveyOpacity')) / 100,
-    hiddenPhotos: new Set(photos.filter((photo) => !data.has(`photo-${photo.id}`)).map((photo) => photo.id)),
+    shownPhotos: new Set(photos.filter((photo) => data.has(photoLayerOf(photo)) && data.has(`photo-${photo.id}`)).map((photo) => photo.id)),
   };
 }
 
@@ -83,7 +87,6 @@ function photoSummary(entry) {
 }
 
 function listPhotos(photos, onGo) {
-  const list = document.querySelector('[data-photo-list]');
   document.querySelector('[data-no-photos]').hidden = photos.length > 0;
   for (const photo of photos) {
     const row = document.createElement('div');
@@ -94,7 +97,7 @@ function listPhotos(photos, onGo) {
     const go = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Go' });
     go.addEventListener('click', () => onGo(photo));
     row.append(toggle, go);
-    list.append(row);
+    document.querySelector(`[data-photo-list="${photoLayerOf(photo)}"]`).append(row);
   }
 }
 

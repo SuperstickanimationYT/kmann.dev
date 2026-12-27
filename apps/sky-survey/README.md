@@ -49,9 +49,15 @@ It writes `photos/<taken>.webp` (at most 3072 px, foreground in alpha, fading in
 | `tangentPoint` | `[ra, dec]` of the tangent plane |
 | `pixelFromStandard` | `x` and `y`: 10 cubic coefficients each, for terms 1, ξ, η, ξ², ξη, η², ξ³, ξ²η, ξη², η³, with ξ east and η north in degrees; pixels run right and down from the top-left corner |
 | `fit` | Stars matched and the RMS miss in output pixels |
+| `layer` | `dwarfMini` for a DWARF Mini picture, absent otherwise |
 | `planets` | `name` and `[ra, dec]` of each planet on the photo's sky at capture time |
 
 The viewer evaluates the cubic per screen pixel, so lens distortion is drawn as photographed. Photos draw coarsest first, so the one with the finest detail sits on top.
+
+### DWARF Mini Pictures
+
+Pictures from my DWARF Mini smart telescope carry `"layer": "dwarfMini"` in `data/photos.json`. They sit on their own layer, off by default, so they don't cover what I took with a phone or an old refractor. Photos without `layer` belong to the main one.
+The solver sets the layer when the EXIF model is `DWARF mini`; an export without EXIF needs it added by hand.
 
 ## Telescope images
 
