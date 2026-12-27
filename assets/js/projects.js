@@ -232,6 +232,7 @@ const PROJECTS = [
     href: 'apps/sky-survey/',
     category: 'tools',
     tags: ['Tool', 'Vibecoded'],
+    poster: 'assets/img/posters/sky-survey.webp',
     blurb: 'Stand inside the celestial sphere and pan around my astrophotos, each pinned to its place in the sky over 78,000 Hipparcos stars.',
     status: 'live',
   },
