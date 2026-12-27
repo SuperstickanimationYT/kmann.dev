@@ -82,6 +82,8 @@ MILKY_WAY_FADE_LATITUDES = (15, 30)
 LATITUDE_GRID = 24
 GALACTIC_NORTH = np.array([-0.8676661, -0.1980764, 0.4559838])
 DEG = math.pi / 180
+EXIF_MODEL = 272
+DWARF_MINI_MODEL = 'DWARF mini'
 iers.conf.auto_download = False
 UNKNOWN_TIME_OF_NIGHT = time_of_day(22)
 PLANETS = ('Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune')
@@ -146,6 +148,10 @@ def load_photo(path):
         utc_offset = details.get(36881)
         image = ImageOps.exif_transpose(image)
     return image.convert('RGB'), focal35, clock_time(taken, utc_offset)
+
+
+def from_dwarf_mini(path):
+    return path.suffix.lower() != '.dng' and embedded_exif(Image.open(path)).get(EXIF_MODEL) == DWARF_MINI_MODEL
 
 
 def mask_cell(rgb):
@@ -729,6 +735,7 @@ def write_photo(path, catalogue, manifest, near, night):
         'id': photo_id,
         'title': (near and deep_sky_label(near)) or constellation_title(tangent_point, coef, width, height, mask),
         'date': when.strftime('%Y-%m-%d') if when else None,
+        **({'layer': 'dwarfMini'} if from_dwarf_mini(path) else {}),
         'src': f'photos/{photo_id}.webp',
         'size': list(out_size),
         'centre': ra_dec(centre),

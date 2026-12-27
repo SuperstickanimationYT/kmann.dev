@@ -49,12 +49,13 @@ export function drawLabels(canvas, view, layers, catalog, photos, highlight) {
     }
   }
 
-  if (layers.photos && layers.photoNames) {
+  const shownPhotos = photos.filter((photo) => layers.shownPhotos.has(photo.id));
+
+  if (layers.photoNames) {
     context.font = PHOTO_FONT;
     context.fillStyle = 'rgba(255, 214, 120, 0.85)';
     context.textAlign = 'center';
-    for (const photo of photos) {
-      if (layers.hiddenPhotos.has(photo.id)) continue;
+    for (const photo of shownPhotos) {
       const point = project(photo.centre);
       if (!onScreen(point, width, height)) continue;
       const box = { x: point.x - context.measureText(photo.title).width / 2, y: point.y - 8, w: context.measureText(photo.title).width, h: 16 };
@@ -62,13 +63,13 @@ export function drawLabels(canvas, view, layers, catalog, photos, highlight) {
     }
   }
 
-  if (layers.photos && layers.planets) {
+  if (layers.planets) {
     context.font = LABEL_FONT;
     context.textAlign = 'left';
     context.strokeStyle = PLANET_COLOUR;
     context.fillStyle = PLANET_COLOUR;
     context.lineWidth = 1.2;
-    for (const planet of photos.filter((photo) => !layers.hiddenPhotos.has(photo.id)).flatMap((photo) => photo.planets)) {
+    for (const planet of shownPhotos.flatMap((photo) => photo.planets)) {
       const point = project(planet.position);
       if (!onScreen(point, width, height)) continue;
       context.beginPath();
