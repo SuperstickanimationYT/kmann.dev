@@ -24,52 +24,48 @@ function startCount(text) {
   return Math.min(MAX_START, Math.max(-MAX_START, count)) || 0;
 }
 
-export function createRegisterTable({ body, onStartChange }) {
-  let rows = [];
+export function createRegisterCards({ list, onStartChange }) {
+  let cards = [];
 
-  function createRow(register) {
-    const row = element('tr', 'register');
-    const name = element('th', 'register-name');
-    name.scope = 'row';
-    name.textContent = register + 1;
-
-    const start = element('input', 'register-start');
-    Object.assign(start, { type: 'number', min: -MAX_START, max: MAX_START, step: 1 });
-    start.setAttribute('aria-label', `Starting matches in register ${register + 1}`);
-    start.addEventListener('input', () => onStartChange(register, startCount(start.value)));
-
-    const now = element('td', 'register-now');
+  function createCard(register) {
+    const card = element('li', 'register');
+    const name = element('h3', 'register-name');
+    name.textContent = `Register ${register + 1}`;
+    const now = element('strong', 'register-now');
     const matches = element('div', 'matches');
     matches.setAttribute('aria-hidden', 'true');
     const more = element('span', 'matches-more');
 
-    const startCell = element('td', '');
-    startCell.append(start);
-    const matchesCell = element('td', 'register-matches');
-    matchesCell.append(matches, more);
-    row.append(name, startCell, now, matchesCell);
-    return { row, start, now, matches, more, count: null };
+    const startLabel = element('label', 'register-start-label');
+    const start = element('input', 'register-start');
+    Object.assign(start, { type: 'number', min: -MAX_START, max: MAX_START, step: 1 });
+    start.setAttribute('aria-label', `Starting matches in register ${register + 1}`);
+    start.addEventListener('input', () => onStartChange(register, startCount(start.value)));
+    startLabel.append('Start', start);
+
+    card.append(name, now, matches, more, startLabel);
+    return { card, start, now, matches, more, count: null };
   }
 
   return {
     showStarts(starts, registerCount) {
-      if (rows.length !== registerCount) {
-        rows = Array.from({ length: registerCount }, (_, register) => rows[register] || createRow(register));
-        body.replaceChildren(...rows.map(({ row }) => row));
+      if (cards.length !== registerCount) {
+        cards = Array.from({ length: registerCount }, (_, register) => cards[register] || createCard(register));
+        list.replaceChildren(...cards.map(({ card }) => card));
       }
-      rows.forEach(({ start }, register) => {
+      cards.forEach(({ start }, register) => {
         if (document.activeElement !== start) start.value = starts[register] || 0;
       });
     },
     showCounts(counts, { flagChanges }) {
-      rows.forEach((cells, register) => {
+      cards.forEach((shown, register) => {
         const count = counts[register];
-        cells.row.classList.toggle('is-changed', flagChanges && cells.count !== count);
-        if (cells.count === count) return;
-        cells.count = count;
-        cells.now.textContent = count.toLocaleString('en-US');
-        drawMatches(cells.matches, count);
-        cells.more.textContent = Math.abs(count) > MAX_DRAWN ? `and ${(Math.abs(count) - MAX_DRAWN).toLocaleString('en-US')} more` : '';
+        shown.card.classList.toggle('is-changed', flagChanges && shown.count !== count);
+        if (shown.count === count) return;
+        shown.count = count;
+        shown.now.textContent = count.toLocaleString('en-US');
+        drawMatches(shown.matches, count);
+        shown.more.textContent = Math.abs(count) > MAX_DRAWN ? `and ${(Math.abs(count) - MAX_DRAWN).toLocaleString('en-US')} more` : '';
       });
     },
   };
