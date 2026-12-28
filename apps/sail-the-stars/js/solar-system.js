@@ -6,7 +6,7 @@ import { DEGREES, equatorialToFrame, SUN_POSITION } from './milky-way.js';
 import { settlementOf } from './settlements.js';
 import { firstCraterOctave } from './terrain.js';
 import { mirrorLight, mirrorsAround, terraformed } from './terraforming.js';
-import { add, cross, dot, normalize, rotateAbout, scale, subtract } from './vectors.js';
+import { add, cross, dot, normalize, orthonormal, rotateAbout, scale, subtract } from './vectors.js';
 
 export const KM_PER_PC = 3.0857e13;
 export const KM_PER_AU = 1.495978707e8;
@@ -550,16 +550,26 @@ function discOverlapShare(sunRadius, coverRadius, apart) {
   return (sunPart + coverPart - kite) / (Math.PI * sunRadius ** 2);
 }
 
+function sunShareCovered(sun, body, offsetKm) {
+  const stretched = stretchedToBall(body);
+  const [towardBody, towardSun] = [offsetKm, sun.offsetKm].map(stretched);
+  const inLine = Math.hypot(...cross(offsetKm, sun.offsetKm)) === 0;
+  const { forward, up: awayFromBody } = orthonormal(sun.offsetKm, inLine ? body.meridian : scale(offsetKm, -1));
+  const sunRadius = Math.asin(Math.min(1, sun.body.radiusKm / Math.hypot(...sun.offsetKm)));
+  const towardSunEdge = stretched(add(scale(forward, Math.cos(sunRadius)), scale(awayFromBody, Math.sin(sunRadius))));
+  const coverRadius = Math.asin(Math.min(1, longestRadiusKm(body) / Math.hypot(...towardBody)));
+  return discOverlapShare(angleBetween(towardSun, towardSunEdge), coverRadius, angleBetween(towardBody, towardSun));
+}
+
 export function sunShareVisible(seen, ignoredName) {
   const sun = seen.find(({ body }) => body.kind === 'star');
   if (!sun) return 1;
   const sunDistance = Math.hypot(...sun.offsetKm);
-  const sunRadius = Math.asin(Math.min(1, sun.body.radiusKm / sunDistance));
   let hidden = 0;
   for (const { body, offsetKm } of seen) {
     const distance = Math.hypot(...offsetKm);
     if (body.kind === 'star' || (body.shades && ignoredName === body.parent) || body.name === ignoredName || distance >= sunDistance) continue;
-    hidden += discOverlapShare(sunRadius, Math.asin(Math.min(1, body.radiusKm / distance)), angleBetween(offsetKm, sun.offsetKm));
+    hidden += sunShareCovered(sun, body, offsetKm);
   }
   return Math.max(0, 1 - hidden);
 }

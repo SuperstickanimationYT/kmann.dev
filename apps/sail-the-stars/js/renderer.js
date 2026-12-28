@@ -535,6 +535,12 @@ function bodyReaches(shown, pixelAngle, coronaShown) {
   return reaches;
 }
 
+function angularRadiusOf(body, distanceKm) {
+  const sine = body.radiusKm / distanceKm;
+  const nearerThanMeanRadius = body.flattening && sine > 1;
+  return nearerThanMeanRadius ? sine * (Math.PI / 2) : Math.asin(Math.min(1, sine));
+}
+
 const edgeOn = (body, direction) => body.kind === 'mirror' && Math.abs(body.north[0] * direction[0] + body.north[1] * direction[1] + body.north[2] * direction[2]) < MIRROR_OCCLUDES_FROM_COSINE;
 
 function bodyArrays(shown, { slotOf, reliefs, shapes }, giants, { starGlow }) {
@@ -561,7 +567,7 @@ function bodyArrays(shown, { slotOf, reliefs, shapes }, giants, { starGlow }) {
   const rings = { uRingedBody: { int: ringed }, uRingedBodyKm: ringedBody ? (ringedBody.radiusKm * SATURN_RING_OUTER_KM) / ringedBody.ringOuterKm : 0 };
   shown.forEach(({ body, offsetKm, flash }, i) => {
     const distance = Math.hypot(...offsetKm);
-    const angularRadius = Math.asin(Math.min(1, body.radiusKm / distance));
+    const angularRadius = angularRadiusOf(body, distance);
     const direction = offsetKm.map((value) => value / distance);
     const star = body.kind === 'star';
     const slot = body.map && !body.invented ? slotOf(body.name) : -1;

@@ -127,8 +127,10 @@ float starburst(vec2 offset, float reach) {
 
 const EXACT_SINE = `
 const float GPU_SINE_ROUGH_BELOW = 0.1;
+const float QUARTER_TURN = 1.5707963;
 
 float exactSine(float angle) {
+  if (angle > QUARTER_TURN) return angle / QUARTER_TURN;
   float squared = angle * angle;
   return angle < GPU_SINE_ROUGH_BELOW ? angle * (1.0 - squared / 6.0 * (1.0 - squared / 20.0)) : sin(angle);
 }
