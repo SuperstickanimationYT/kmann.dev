@@ -4924,6 +4924,41 @@ bool seenInPrevious(vec3 fromPrevious, out vec2 uv) {
   float seenBefore = texture(uCloudHistoryDepth, uv).r;
   bool parallaxShows = seenBefore <= 0.0 || length(uPreviousShiftKm) > CLOUD_HISTORY_PARALLAX_PIXELS * uPixelAngle * min(seenBefore, expected);
   return !parallaxShows || abs(seenBefore - expected) <= CLOUD_HISTORY_DEPTH_TOLERANCE * expected;
+}
+
+float pixelsMoved(vec2 uv) {
+  return length((uv - vUv) * vec2(textureSize(uCloudHistory, 0)));
+}
+
+vec4 sharpPastClouds(vec2 uv) {
+  vec2 size = vec2(textureSize(uCloudHistory, 0));
+  vec2 place = uv * size;
+  vec2 centre = floor(place - 0.5) + 0.5;
+  vec2 f = place - centre;
+  vec2 before = f * (-0.5 + f * (1.0 - 0.5 * f));
+  vec2 near = 1.0 + f * f * (-2.5 + 1.5 * f);
+  vec2 next = f * (0.5 + f * (2.0 - 1.5 * f));
+  vec2 after = f * f * (-0.5 + 0.5 * f);
+  vec2 middle = near + next;
+  vec2 atBefore = (centre - 1.0) / size;
+  vec2 atMiddle = (centre + next / middle) / size;
+  vec2 atAfter = (centre + 2.0) / size;
+  vec4 sum = textureLod(uCloudHistory, atMiddle, 0.0) * middle.x * middle.y
+    + textureLod(uCloudHistory, vec2(atBefore.x, atMiddle.y), 0.0) * before.x * middle.y
+    + textureLod(uCloudHistory, vec2(atAfter.x, atMiddle.y), 0.0) * after.x * middle.y
+    + textureLod(uCloudHistory, vec2(atMiddle.x, atBefore.y), 0.0) * middle.x * before.y
+    + textureLod(uCloudHistory, vec2(atMiddle.x, atAfter.y), 0.0) * middle.x * after.y;
+  float weight = middle.x * middle.y + (before.x + after.x) * middle.y + middle.x * (before.y + after.y);
+  ivec2 last = ivec2(size) - 1;
+  ivec2 corner = ivec2(centre);
+  vec4 least = vec4(1e9);
+  vec4 most = vec4(0.0);
+  for (int i = 0; i < 4; i++) {
+    vec4 beside = texelFetch(uCloudHistory, min(corner + ivec2(i & 1, i >> 1), last), 0);
+    least = min(least, beside);
+    most = max(most, beside);
+  }
+  return clamp(sum / weight, least, most);
 }`;
 
 export const HIDDEN_TILE_PIXELS = 16;
@@ -4988,6 +5023,9 @@ layout(location = 1) out vec4 outCloudDepth;
 const float STANDING_STILL_KM = 1e-5;
 const int CLOUD_TILE_PIXELS = 2;
 const float SLOWLY_REFRESHED_SHIFT_SHARE = 0.004;
+const int LOOKS_FOR_PAST = 3;
+const float HELD_STILL_PIXELS = 0.02;
+const float PAST_FOUND_WITHIN_PIXELS = 0.75;
 
 uint blockShuffle(ivec2 block) {
   uint mixed = (uint(block.x) * 1597334677u) ^ (uint(block.y) * 3812015801u);
@@ -5003,21 +5041,44 @@ bool refreshedNow(ivec2 pixel, float km) {
   return (withinBlock.x + 2 * withinBlock.y) == ((uRefreshedTile + int(shuffle >> 30)) & 3);
 }
 
+bool offScreen(vec2 uv) {
+  return any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)));
+}
+
+float pastKm(vec2 uv) {
+  ivec2 size = textureSize(uCloudHistoryDepth, 0);
+  return texelFetch(uCloudHistoryDepth, clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1), 0).r;
+}
+
+vec3 pastRay(vec2 uv) {
+  vec2 ndc = uv * 2.0 - 1.0;
+  return normalize(uPreviousLocalForward + uPreviousLocalRight * ndc.x * uPreviousTanHalf.x + uPreviousLocalUp * ndc.y * uPreviousTanHalf.y);
+}
+
+bool pastOf(vec3 ray, out vec2 uv, out float km) {
+  uv = previousUv(ray);
+  if (offScreen(uv)) return false;
+  km = pastKm(uv);
+  if (length(uPreviousShiftKm) <= STANDING_STILL_KM) return true;
+  for (int i = 0; i < LOOKS_FOR_PAST; i++) {
+    if (km <= 0.0) return false;
+    uv = previousUv(ray * km + uPreviousShiftKm);
+    if (offScreen(uv)) return false;
+    km = length(pastRay(uv) * pastKm(uv) - uPreviousShiftKm);
+  }
+  vec2 missed = previousUv(ray * km + uPreviousShiftKm) - uv;
+  return length(missed * vec2(textureSize(uCloudHistory, 0))) < PAST_FOUND_WITHIN_PIXELS;
+}
+
 void main() {
   ivec2 pixel = ivec2(gl_FragCoord.xy);
-  float km = texelFetch(uCloudHistoryDepth, pixel, 0).r;
-  if (refreshedNow(pixel, km)) discard;
+  if (refreshedNow(pixel, texelFetch(uCloudHistoryDepth, pixel, 0).r)) discard;
   vec2 ndc = vUv * 2.0 - 1.0;
   vec3 ray = normalize(uLocalForward + uLocalRight * ndc.x * uTanHalf.x + uLocalUp * ndc.y * uTanHalf.y);
   vec2 uv;
-  if (km > 0.0) {
-    if (km > farthestGroundKm() || !seenInPrevious(ray * km + uPreviousShiftKm, uv)) discard;
-  } else {
-    uv = previousUv(ray);
-    bool turned = any(greaterThan(abs(uv - vUv), 0.1 / vec2(textureSize(uCloudHistory, 0))));
-    if (turned || length(uPreviousShiftKm) > STANDING_STILL_KM) discard;
-  }
-  outColour = textureLod(uCloudHistory, uv, 0.0);
+  float km;
+  if (!pastOf(ray, uv, km) || km > farthestGroundKm()) discard;
+  outColour = pixelsMoved(uv) > HELD_STILL_PIXELS ? sharpPastClouds(uv) : texelFetch(uCloudHistory, pixel, 0);
   outCloudDepth = vec4(km, 0.0, 0.0, 1.0);
 }`;
 
@@ -5029,6 +5090,8 @@ uniform float uCloudHistoryOn;
 layout(location = 1) out vec4 outCloudDepth;
 
 const float CLOUD_HISTORY_WEIGHT = 0.7;
+const float CLOUD_HISTORY_WEIGHT_MOVING = 0.2;
+const vec2 CLOUD_MOVING_PIXELS = vec2(0.05, 1.0);
 
 void main() {
   vec3 ray = groundLocal(viewDirection());
@@ -5039,7 +5102,8 @@ void main() {
   if (uCloudHistoryOn < 0.5 || depthKm <= 0.0) return;
   vec2 uv;
   if (!seenInPrevious(ray * depthKm + uPreviousShiftKm, uv)) return;
-  outColour = mix(current, texture(uCloudHistory, uv), CLOUD_HISTORY_WEIGHT);
+  float moving = smoothstep(CLOUD_MOVING_PIXELS.x, CLOUD_MOVING_PIXELS.y, pixelsMoved(uv));
+  outColour = mix(current, sharpPastClouds(uv), mix(CLOUD_HISTORY_WEIGHT, CLOUD_HISTORY_WEIGHT_MOVING, moving));
 }`;
 
 export const CLOUDS_BEFORE_CRAFT_FRAGMENT = `#version 300 es
