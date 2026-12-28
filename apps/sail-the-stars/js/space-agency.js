@@ -10,7 +10,7 @@ import { breakAway, brokenUp, dropAway, originKm, SOLID_WITHIN_KM, stepDropped }
 import { createExhaust } from './rocket-exhaust.js';
 import { glowOf } from './reentry-glow.js';
 import { airAround, airTorque, airVelocityKmS, densityAt, dynamicPressurePa, fallThroughAir, insideAir, seaLevelsOfPressure } from './air-drag.js';
-import { assemble, attachedEntries, boilOff, burn, carriesRcs, copyOf, DEFAULT_DESIGN, designFrom, DRACO, DRACOS_THRUST_N, engineAt, fireStage, firingEngines, isEngine, isParachute, lowestOf, massKg, nextStageDropsSpentEngines, PARTS, rcsLeftKg, refuel, shapeOf, STANDARD_GRAVITY, stagesAhead, stagesLeft, stageSummaries, thrustOf, useRcs } from './rocket-stages.js';
+import { assemble, attachedEntries, boilOff, burn, carriesRcs, copyOf, DEFAULT_DESIGN, deltaVLeftMS, designFrom, DRACO, DRACOS_THRUST_N, engineAt, fireStage, firingEngines, isEngine, isParachute, lowestOf, massKg, nextStageDropsSpentEngines, PARTS, rcsLeftKg, refuel, shapeOf, STANDARD_GRAVITY, stagesAhead, stagesLeft, stageSummaries, thrustOf, useRcs } from './rocket-stages.js';
 import { aimingTorque, authorityOf, brakingTorque, canTurn, countering, inertiaOf, share, steeredTorque, turnsWithWheels, wheelPeakW } from './rocket-attitude.js';
 import { createFlightHud } from './flight-hud.js';
 import { batteryWattHours, carriesPower, freshPower, powered, spareShare, stepPower } from './rocket-power.js';
@@ -35,6 +35,7 @@ import { nextDayMs } from './next-day.js';
 import { createFlightHistory } from './flight-history.js';
 import { createOrbitView } from './orbit-view.js';
 import { planTransfer } from './transfer-planner.js';
+import { deltaVMap, PARACHUTES_OPEN_BELOW_KM_S } from './delta-v-map.js';
 import { capRate, capRateWithin, passesWithin, playFrom, runningToStop, runsAt, runUntil, simNow } from './sim-clock.js';
 import { EYE_HEIGHT_METRES } from './terrain.js';
 import { touchScreen } from './touch-controls.js';
@@ -51,7 +52,6 @@ const ROCKET_AU_FROM_KM = 1e7;
 const THROTTLE_RANGE = [0.1, 1];
 const THROTTLE_STEP = 0.1;
 const CANOPY_OPENING_SECONDS = 8;
-const PARACHUTES_OPEN_BELOW_KM_S = 0.5;
 const PARACHUTE_WARNING_SECONDS = 8;
 const TRAIL_SLOWEST_KM_S = 0.002;
 const BUMP_WORTH_SAYING_M_S = 0.5;
@@ -1876,15 +1876,34 @@ export function createSpaceAgency(host) {
     };
   }
 
+  function mapFromStart() {
+    if (!rocket.launch) return null;
+    const { holder, landedKm, positionKm } = rocket.launch.state;
+    const { wells } = gravityWells(host.solarBodies);
+    if (!wells.has(holder)) return null;
+    const { body } = wells.get(holder);
+    const { ms } = rocket;
+    const offsetKm = landedKm ? fromBodyLocal(body, landedKm) : positionKm;
+    const onGround = Boolean(landedKm) || Math.hypot(...offsetKm) <= LOW_START_SHARE_OF_RADIUS * body.radiusKm;
+    const start = onGround ? { holder, spinKmS: Math.hypot(...groundVelocityKmS(body, offsetKm, ms)) } : { holder, orbitKm: Math.hypot(...offsetKm) };
+    const { motions } = forecastOptions(wells);
+    return {
+      ...deltaVMap({ wells, start, stateAt: motions.stateAt, ms, airKm: airTopKm, airOf: rocketAir }),
+      ground: onGround && { gravities: (1000 * pullKmS2(wells.get(holder), body.radiusKm)) / STANDARD_GRAVITY, seaLevels: seaLevelsOfPressure(rocketAir(body), offsetKm) },
+      deltaVOf: (vehicle) => (cheats.unlimitedFuel ? Infinity : deltaVLeftMS(vehicle) / 1000),
+    };
+  }
+
   function openEditor() {
     if (!rocketAboard()) return;
     letGo();
     showBurnPanel(false);
     setTray(false);
-    editor.open(rocketDesign);
+    editor.open(rocketDesign, mapFromStart());
   }
 
   function closeEditor() {
+    if (editor.closeMap()) return;
     editor.leave();
     view.focus();
   }

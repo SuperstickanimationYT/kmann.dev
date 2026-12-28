@@ -1,5 +1,5 @@
 {
-  "bytes": 9201969,
+  "bytes": 9220826,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -94,6 +94,8 @@
     "js/craft-path-line.js",
     "js/craft-view.js",
     "js/cutscene.js",
+    "js/delta-v-map-view.js",
+    "js/delta-v-map.js",
     "js/destinations.js",
     "js/detail-meshes.js",
     "js/dock-buttons.js",
