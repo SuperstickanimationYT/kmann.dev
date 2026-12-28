@@ -2,8 +2,7 @@ import { createEditor } from './editor.js';
 import { parseProgram } from './language.js';
 import { createBrentLoopDetector, createMachine } from './machine.js';
 import { createProgramMenu } from './program-menu.js';
-import { createRegisterTable } from './registers.js';
-import { enableSplitter } from './splitter.js';
+import { createRegisterCards } from './registers.js';
 import { adoptPrograms, loadState, onSavedElsewhere, openProgram, saveState } from './store.js';
 
 const RUN_SLICE_MS = 10;
@@ -45,8 +44,8 @@ const editor = createEditor({
   },
 });
 
-const registers = createRegisterTable({
-  body: find('registers'),
+const registers = createRegisterCards({
+  list: find('registers'),
   onStartChange(register, count) {
     const { starts } = current();
     while (starts.length < register) starts.push(0);
@@ -209,24 +208,9 @@ function showProgram() {
   loadProgram();
 }
 
-function showTab(name) {
-  for (const tab of document.querySelectorAll('[data-tab]')) {
-    const chosen = tab.dataset.tab === name;
-    tab.setAttribute('aria-selected', chosen);
-    document.getElementById(tab.getAttribute('aria-controls')).hidden = !chosen;
-  }
-}
-
-function startAndShowOutput(action) {
-  return () => {
-    showTab('output');
-    action();
-  };
-}
-
-runButton.addEventListener('click', startAndShowOutput(run));
-visualizeButton.addEventListener('click', startAndShowOutput(visualize));
-find('step').addEventListener('click', startAndShowOutput(step));
+runButton.addEventListener('click', run);
+visualizeButton.addEventListener('click', visualize);
+find('step').addEventListener('click', step);
 resetButton.addEventListener('click', reset);
 speedInput.addEventListener('input', showSpeed);
 document.addEventListener('keydown', (event) => {
@@ -234,7 +218,6 @@ document.addEventListener('keydown', (event) => {
   event.preventDefault();
   runButton.click();
 });
-for (const tab of document.querySelectorAll('[data-tab]')) tab.addEventListener('click', () => showTab(tab.dataset.tab));
 for (const button of document.querySelectorAll('[data-version]')) {
   button.addEventListener('click', () => {
     state.version = button.dataset.version;
@@ -254,6 +237,5 @@ onSavedElsewhere((saved) => {
   else showProgram();
 });
 
-enableSplitter({ handle: find('splitter'), workspace: find('workspace'), editorPane: find('editor-pane'), outputPane: find('output-pane') });
 showSpeed();
 showProgram();
