@@ -57,6 +57,8 @@ TRIANGLE_CATALOGUE_STARS = (30, 60, 120)
 TRIANGLE_SHAPE_SLACK = 0.01
 TRIANGLE_VOTERS = 60
 TRIANGLE_VOTE_RADIUS_PX = 2.5
+PIXEL_DIAGONAL = math.sqrt(2)
+AFFINES_PER_BATCH = 2000
 SIMILARITY_ASPECT = 0.9
 GAIA_CONE = 'https://vizier.cfa.harvard.edu/viz-bin/asu-tsv'
 GAIA_CONE_DEGREES = 1.5
@@ -407,29 +409,74 @@ def triangle_shapes(points, triples):
     return np.stack([sides[:, 1] / sides[:, 2], sides[:, 0] / sides[:, 1]], 1), np.take_along_axis(triples, order, 1)
 
 
+def affines_through(sky_triangles, pixel_triangles):
+    sky_edges = sky_triangles[:, 1:] - sky_triangles[:, :1]
+    pixel_edges = pixel_triangles[:, 1:] - pixel_triangles[:, :1]
+    solvable = np.abs(np.linalg.det(sky_edges)) > 0
+    linear = np.linalg.solve(sky_edges[solvable], pixel_edges[solvable])
+    offset = pixel_triangles[solvable, 0] - np.einsum('ni,nij->nj', sky_triangles[solvable, 0], linear)
+    return np.concatenate([linear, offset[:, None]], 1)
+
+
+def near_similarities(affines):
+    stretch = np.linalg.svd(affines[:, :2], compute_uv=False)
+    return affines[stretch[:, 1] >= SIMILARITY_ASPECT * stretch[:, 0]]
+
+
+def vote_limit_map(voters, width, height):
+    empty = np.ones((height + 1, width + 1), bool)
+    columns, rows = np.floor(voters).astype(int).T
+    empty[rows, columns] = False
+    reachable = distance_transform_edt(empty) <= TRIANGLE_VOTE_RADIUS_PX + PIXEL_DIAGONAL
+    reachable[-1], reachable[:, -1] = False, False
+    return reachable
+
+
+def vote_limits(affines, standard, reachable):
+    height, width = reachable.shape[0] - 1, reachable.shape[1] - 1
+    limits = []
+    for start in range(0, len(affines), AFFINES_PER_BATCH):
+        batch = affines[start:start + AFFINES_PER_BATCH]
+        landed = standard @ batch[:, :2] + batch[:, 2:]
+        columns = np.where((landed[..., 0] > 0) & (landed[..., 0] < width), landed[..., 0], width).astype(np.intp)
+        rows = np.where((landed[..., 1] > 0) & (landed[..., 1] < height), landed[..., 1], height).astype(np.intp)
+        limits.append(reachable[rows, columns].sum(axis=1))
+    return np.concatenate(limits)
+
+
+def votes_for(affine, standard, voter_tree, width, height):
+    landed = standard @ affine[:2] + affine[2]
+    inside = (landed[:, 0] > 0) & (landed[:, 0] < width) & (landed[:, 1] > 0) & (landed[:, 1] < height)
+    distances, _ = voter_tree.query(landed[inside], distance_upper_bound=TRIANGLE_VOTE_RADIUS_PX)
+    return np.isfinite(distances).sum()
+
+
 def triangle_match(stars, width, height, standard):
     detected = stars[:TRIANGLE_DETECTIONS, :2]
     shapes, corners = triangle_shapes(detected, np.array(list(itertools.combinations(range(len(detected)), 3))))
-    voter_tree = cKDTree(stars[:TRIANGLE_VOTERS, :2])
-    lifted = np.c_[standard, np.ones(len(standard))]
-    best = (0, None)
+    voters = stars[:TRIANGLE_VOTERS, :2]
+    voter_tree = cKDTree(voters)
+    reachable = vote_limit_map(voters, width, height)
+    best_votes, best = 0, None
     for count in TRIANGLE_CATALOGUE_STARS:
         triples = np.array(list(itertools.combinations(range(min(count, len(standard))), 3)))
         catalogue_shapes, catalogue_corners = triangle_shapes(standard, triples)
         matches = cKDTree(catalogue_shapes).query_ball_point(shapes, TRIANGLE_SHAPE_SLACK)
-        for detected_index, candidates in enumerate(matches):
-            for candidate in candidates:
-                affine, *_ = np.linalg.lstsq(lifted[catalogue_corners[candidate]], detected[corners[detected_index]], rcond=None)
-                stretch = np.linalg.svd(affine[:2], compute_uv=False)
-                if stretch[1] / stretch[0] < SIMILARITY_ASPECT:
-                    continue
-                landed = lifted @ affine
-                inside = (landed[:, 0] > 0) & (landed[:, 0] < width) & (landed[:, 1] > 0) & (landed[:, 1] < height)
-                distances, _ = voter_tree.query(landed[inside], distance_upper_bound=TRIANGLE_VOTE_RADIUS_PX)
-                votes = np.isfinite(distances).sum()
-                if votes > best[0]:
-                    best = (votes, affine)
-    return None if best[1] is None else best[1][[2, 0, 1]]
+        detected_index = np.repeat(np.arange(len(matches)), [len(candidates) for candidates in matches])
+        if not len(detected_index):
+            continue
+        candidates = np.concatenate(matches).astype(int)
+        affines = near_similarities(affines_through(standard[catalogue_corners[candidates]], detected[corners[detected_index]]))
+        if not len(affines):
+            continue
+        limits = vote_limits(affines, standard, reachable)
+        for index in np.argsort(-limits, kind='stable'):
+            if limits[index] <= best_votes:
+                break
+            votes = votes_for(affines[index], standard, voter_tree, width, height)
+            if votes > best_votes:
+                best_votes, best = votes, affines[index]
+    return None if best is None else best[[2, 0, 1]]
 
 
 def roundness(region):
