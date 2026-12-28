@@ -45,13 +45,14 @@
   --chosen: rgba(140, 198, 255, 0.22);
   --match: #f0cd8a;
   --match-head: #e5533d;
-  --match-width: 5px;
-  --match-pitch: 10px;
-  --match-height: 42px;
-  --radius: 16px;
+  --match-width: 4px;
+  --match-pitch: 8px;
+  --match-height: 30px;
+  --radius-frame: 24px;
+  --radius: 14px;
   --radius-control: 12px;
   --radius-inner: 9px;
-  --gap: 12px;
+  --gap: 10px;
   --font: "D-DIN", "Barlow", system-ui, sans-serif;
   --figures: "Barlow", system-ui, sans-serif;
   --mono: "Cascadia Mono", Consolas, "DejaVu Sans Mono", Menlo, monospace;
@@ -86,81 +87,116 @@ button {
   outline-offset: 2px;
 }
 
-:is(.dock, .program-actions) button,
-h1,
-h2,
+:is(.controls, .program-actions) button,
 .register-name {
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
 
-.bar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--gap);
-  height: 52px;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--edge);
-}
-
-.bar .mark {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  filter: none;
-}
-
-.bar h1 {
-  flex: 1;
-  min-width: 0;
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
   margin: 0;
   overflow: hidden;
-  font-size: 16px;
-  letter-spacing: 0.14em;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--text-strong);
+  clip-path: inset(50%);
 }
 
-.save-offline {
-  flex: none;
-}
-
-main {
-  display: grid;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr) clamp(400px, 38vw, 640px);
-  gap: var(--gap);
-  min-height: 0;
-  padding: var(--gap);
-}
-
+.bar,
 .program,
-.register,
-.instructions,
-.dock,
-.programs {
+.side {
   border: 1px solid var(--edge);
-  border-radius: var(--radius);
   background: var(--panel);
 }
 
+.bar {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  margin: var(--gap) var(--gap) 0;
+  padding: 10px 14px;
+  border-radius: var(--radius-frame) var(--radius-frame) 0 0;
+}
+
+.choices {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bar .mark {
+  justify-self: end;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  filter: none;
+}
+
+main {
+  position: relative;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr) auto minmax(0, var(--side-width, 340px));
+  min-height: 0;
+  margin: -1px var(--gap) var(--gap);
+  padding: 0;
+}
+
+.program,
+.side {
+  min-width: 0;
+  border-radius: 0 0 var(--radius-frame) var(--radius-frame);
+}
+
 .program {
-  grid-column: 2;
   display: flex;
   flex-direction: column;
-  min-width: 0;
+  margin-right: -1px;
   overflow: hidden;
 }
 
-.program-bar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px;
-  border-bottom: 1px solid var(--edge);
+.side {
+  overflow: auto;
+  padding: var(--gap) 4px var(--gap) 14px;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+
+.divider {
+  position: relative;
+  z-index: 1;
+  width: 0;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.divider:focus-visible {
+  outline: 0;
+}
+
+.divider::before {
+  content: "";
+  position: absolute;
+  inset: 0 -7px;
+}
+
+.divider::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 40px);
+  left: -8px;
+  width: 15px;
+  height: 80px;
+  border: 1px solid var(--edge-bright);
+  border-radius: 6px;
+  background: repeating-linear-gradient(#aeb9c6 0 1px, transparent 1px 6px) 50% 50% / 7px 55px no-repeat #27303c;
+}
+
+.divider:hover::after,
+.divider:focus-visible::after {
+  border-color: var(--link);
 }
 
 .program-switch {
@@ -242,7 +278,7 @@ main {
 }
 
 .scroller,
-.machine-scroll,
+.side,
 .programs {
   scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
 }
@@ -337,28 +373,16 @@ main {
   background: rgba(140, 198, 255, 0.32);
 }
 
-.machine {
-  grid-area: 1 / 1;
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap);
-  min-width: 0;
-  min-height: 0;
-  container-type: inline-size;
-}
-
-.machine-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-}
-
 .status {
+  flex: none;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 20px;
-  padding: 10px 6px 16px;
+  max-height: 32%;
+  padding: 10px 20px 12px;
+  border-top: 1px solid var(--edge);
+  overflow: auto;
 }
 
 .status p {
@@ -366,7 +390,7 @@ main {
 }
 
 .message {
-  font-size: 20px;
+  font-size: 17px;
   line-height: 1.4;
   white-space: pre-line;
   color: var(--text-strong);
@@ -381,7 +405,6 @@ main {
 }
 
 .message[data-tone="bad"] {
-  font-size: 17px;
   color: var(--bad);
 }
 
@@ -393,25 +416,21 @@ main {
 
 .registers {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--gap);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-@container (min-width: 1080px) {
-  .registers {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
 .register {
   display: grid;
   grid-template: auto minmax(var(--match-height), 1fr) / minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
-  padding: 14px 16px;
+  gap: 7px 10px;
+  padding: 10px 14px 12px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  background: rgba(255, 255, 255, 0.03);
 }
 
 .register-name {
@@ -421,7 +440,7 @@ main {
 }
 
 .register-now {
-  font: 600 32px/1 var(--figures);
+  font: 600 26px/1 var(--figures);
   font-variant-numeric: tabular-nums;
   color: var(--text-strong);
 }
@@ -441,7 +460,7 @@ main {
   align-self: start;
   display: flex;
   flex-wrap: wrap;
-  gap: 8px calc(2 * var(--match-pitch) - var(--match-width));
+  gap: 6px calc(2 * var(--match-pitch) - var(--match-width));
 }
 
 .matches.is-negative {
@@ -478,10 +497,10 @@ main {
 
 .register-start,
 .programs input {
-  height: 38px;
+  height: 34px;
   padding: 0 10px;
   border: 1px solid var(--edge);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-inner);
   font-size: 16px;
   color: var(--text-strong);
   background: rgba(255, 255, 255, 0.06);
@@ -493,48 +512,28 @@ main {
 }
 
 .instructions {
-  margin-top: var(--gap);
-  padding: 16px;
+  padding: 6px 4px;
   line-height: 1.45;
 }
 
-.instructions h2 {
-  margin: 0 0 12px;
-  font-size: 14px;
-  color: var(--text-dim);
-}
-
 .instructions dl {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 66ch);
-  gap: 8px 22px;
-  margin: 0 0 16px;
+  margin: 0 0 18px;
 }
 
 .instructions dd {
-  margin: 0;
-}
-
-@container (min-width: 1080px) {
-  .instructions {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 40px;
-  }
-
-  .instructions h2 {
-    grid-column: 1 / -1;
-  }
+  max-width: 62ch;
+  margin: 2px 0 12px;
 }
 
 .instructions p {
-  max-width: 74ch;
-  margin: 0 0 10px;
+  max-width: 66ch;
+  margin: 0 0 12px;
   color: var(--text-dim);
 }
 
-.instructions p:last-child {
-  margin: 0;
+.side .save-offline {
+  display: block;
+  margin: 14px 4px 2px;
 }
 
 code {
@@ -543,22 +542,16 @@ code {
   color: var(--link);
 }
 
-.dock {
-  flex: none;
-  align-self: center;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
+.controls {
+  display: grid;
+  grid-template-columns: repeat(5, auto);
   gap: 8px;
-  max-width: 100%;
-  padding: 8px;
 }
 
-.dock button,
+.controls button,
 .program-actions button {
-  height: 44px;
-  padding: 0 18px;
+  height: 40px;
+  padding: 0 16px;
   border: 1px solid var(--edge);
   border-radius: var(--radius-control);
   font-size: 14px;
@@ -568,21 +561,26 @@ code {
   background: var(--button);
 }
 
-:is(.dock, .program-actions) button:hover:not(:disabled) {
+:is(.controls, .program-actions) button:hover:not(:disabled) {
   background: var(--button-hover);
 }
 
-.dock button:disabled {
+.controls button:disabled {
   color: #8390a0;
   background: none;
   cursor: default;
 }
 
-.dock .visualize {
-  min-width: 124px;
+.controls .visualize {
+  min-width: 120px;
 }
 
-.dock .run {
+.controls .instructions-button[aria-pressed="true"] {
+  border-color: var(--link);
+  background: var(--chosen);
+}
+
+.controls .run {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -593,7 +591,7 @@ code {
   background: #fff;
 }
 
-.dock .run:hover:not(:disabled) {
+.controls .run:hover:not(:disabled) {
   background: #d3d9e1;
 }
 
@@ -613,54 +611,31 @@ code {
 
 .speed {
   display: flex;
+  grid-column: 1 / -1;
   align-items: center;
-  gap: 10px;
-  padding: 0 10px;
+  justify-content: center;
+  gap: 12px;
   font-size: 15px;
   color: var(--text-dim);
 }
 
 .speed input {
-  width: 110px;
+  width: 190px;
+  margin: 0;
   accent-color: var(--link);
 }
 
 .speed output {
-  min-width: 17ch;
+  width: 18ch;
   font-family: var(--figures);
-}
-
-@container (max-width: 880px) {
-  .speed span {
-    display: none;
-  }
-}
-
-@container (max-width: 740px) {
-  .dock {
-    align-self: stretch;
-  }
-
-  .dock button {
-    flex: 1 1 auto;
-    padding: 0 10px;
-  }
-
-  .dock .run,
-  .dock .visualize {
-    min-width: 0;
-  }
-
-  .speed {
-    flex: 1 0 100%;
-    justify-content: center;
-  }
 }
 
 .programs {
   position: fixed;
   inset: auto;
   width: min(350px, 100vw - 16px);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
   margin: 6px 0 0;
   padding: 16px;
   overflow: auto;
@@ -740,22 +715,30 @@ code {
   display: none;
 }
 
-@media (max-width: 860px) {
-  :root {
-    --match-width: 4px;
-    --match-pitch: 8px;
-    --match-height: 30px;
+@media (max-width: 1240px) {
+  .bar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
   }
 
+  .controls {
+    grid-area: 2 / 1 / auto / span 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .speed input {
+    width: 110px;
+  }
+}
+
+@media (max-width: 860px) {
   body {
     height: auto;
     min-height: 100dvh;
-    padding-bottom: 128px;
-  }
-
-  .bar h1 {
-    font-size: 14px;
-    letter-spacing: 0.02em;
+    padding-bottom: 118px;
   }
 
   main {
@@ -763,29 +746,29 @@ code {
     flex-direction: column;
   }
 
+  .divider {
+    display: none;
+  }
+
   .program {
-    height: 44vh;
+    height: 46vh;
     min-height: 300px;
+    margin-right: 0;
+    border-radius: 0;
   }
 
-  .program-switch {
-    padding: 0 8px;
-  }
-
-  .machine {
-    container-type: normal;
-  }
-
-  .machine-scroll {
+  .side {
+    margin: -1px 0 0;
+    padding-right: 14px;
     overflow: visible;
   }
 
-  .register {
-    padding: 12px;
+  .registers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .register-now {
-    font-size: 26px;
+  .register {
+    padding: 10px 12px 12px;
   }
 
   .register-start {
@@ -793,31 +776,58 @@ code {
     width: 0;
   }
 
-  .dock {
+  .bar .mark {
+    width: 40px;
+    height: 40px;
+  }
+
+  .program-switch {
+    padding: 0 8px;
+  }
+
+  .controls {
     position: fixed;
     inset: auto 8px 8px;
-    z-index: 1;
+    z-index: 2;
+    padding: 8px;
+    border: 1px solid var(--edge);
+    border-radius: 18px;
     background: var(--surface);
   }
 
-  .dock button {
+  .controls button {
     flex: 1 1 auto;
+    height: 44px;
     min-width: 0;
     padding: 0 8px;
     font-size: 13px;
   }
 
-  .dock .run,
-  .dock .visualize {
+  .controls .run,
+  .controls .visualize {
     min-width: 0;
   }
 
-  .speed span {
-    display: none;
+  .controls .instructions-button {
+    flex: none;
+    order: 1;
+    padding: 0 12px;
   }
 
   .speed {
-    flex: 1 0 100%;
-    justify-content: center;
+    flex: 1;
+    order: 2;
+    min-width: 0;
+  }
+
+  .speed input {
+    flex: 1;
+    width: 0;
+    min-width: 40px;
+  }
+
+  .speed output {
+    flex: none;
+    width: auto;
   }
 }

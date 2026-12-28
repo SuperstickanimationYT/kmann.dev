@@ -12,38 +12,49 @@
 </head>
 <body>
 
+<h1 class="visually-hidden">WDR Paper Computer</h1>
+
 <header class="bar">
-  <a class="mark" href="../../" aria-label="All projects">
+  <div class="choices">
+    <div class="versions" role="group" aria-label="Language version">
+      <button type="button" data-version="original" title="jmp takes a line number">Original</button>
+      <button type="button" data-version="kmann314" title="jmp takes a number of lines to move">kmann314</button>
+    </div>
+    <button type="button" class="program-switch" popovertarget="programs" title="Your programs" data-programs-button><span data-open-program></span></button>
+  </div>
+  <div class="controls">
+    <button type="button" data-reset>Reset</button>
+    <button type="button" data-step>Step</button>
+    <button type="button" class="visualize" data-visualize>Visualize</button>
+    <button type="button" class="instructions-button" aria-pressed="false" data-instructions-button>Instructions</button>
+    <button type="button" class="run" data-run title="Run (Ctrl+Enter)"><span>Run</span></button>
+    <label class="speed">
+      <input type="range" min="0" max="6" step="1" value="2" aria-label="Visualize speed" data-speed>
+      <output data-speed-value></output>
+    </label>
+  </div>
+  <a class="mark" href="../../" aria-label="All projects" title="All projects">
     <img src="../../assets/img/mark.svg" alt="">
   </a>
-  <h1>WDR Paper Computer</h1>
-  <button type="button" class="save-offline" data-save-offline hidden></button>
+  <div class="programs" id="programs" popover data-programs>
+    <label>Name <input type="text" maxlength="60" autocomplete="off" data-program-name></label>
+    <div class="program-actions">
+      <button type="button" data-new-program>New program</button>
+      <button type="button" data-delete-program>Delete</button>
+    </div>
+    <div class="program-list" data-program-list></div>
+    <p>Programs save as you type, in this browser only. Clearing its site data deletes them, so keep a backup file.</p>
+    <div class="program-actions">
+      <button type="button" data-back-up>Back up to file</button>
+      <button type="button" data-restore>Restore from file</button>
+      <input type="file" accept=".json,application/json" aria-label="Backup file" hidden data-backup-file>
+    </div>
+    <p class="backup-notice" role="status" data-backup-notice></p>
+  </div>
 </header>
 
-<main>
+<main data-workspace>
   <section class="program" aria-label="Program">
-    <div class="program-bar">
-      <button type="button" class="program-switch" popovertarget="programs" title="Your programs" data-programs-button><span data-open-program></span></button>
-      <div class="versions" role="group" aria-label="Language version">
-        <button type="button" data-version="original" title="jmp takes a line number">Original</button>
-        <button type="button" data-version="kmann314" title="jmp takes a number of lines to move">kmann314</button>
-      </div>
-    </div>
-    <div class="programs" id="programs" popover data-programs>
-      <label>Name <input type="text" maxlength="60" autocomplete="off" data-program-name></label>
-      <div class="program-actions">
-        <button type="button" data-new-program>New program</button>
-        <button type="button" data-delete-program>Delete</button>
-      </div>
-      <div class="program-list" data-program-list></div>
-      <p>Programs save as you type, in this browser only. Clearing its site data deletes them, so keep a backup file.</p>
-      <div class="program-actions">
-        <button type="button" data-back-up>Back up to file</button>
-        <button type="button" data-restore>Restore from file</button>
-        <input type="file" accept=".json,application/json" aria-label="Backup file" hidden data-backup-file>
-      </div>
-      <p class="backup-notice" role="status" data-backup-notice></p>
-    </div>
     <p class="save-warning" role="alert" hidden data-save-warning>This browser isn't saving your programs. Back them up to a file before you leave.</p>
     <div class="scroller" data-scroller>
       <div class="sheet">
@@ -51,44 +62,32 @@
         <textarea data-source aria-label="Program source" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off"></textarea>
       </div>
     </div>
+    <div class="status">
+      <p class="message" role="status" data-message></p>
+      <p class="step-count" data-step-count></p>
+    </div>
   </section>
 
-  <section class="machine" aria-label="Machine">
-    <div class="machine-scroll">
-      <div class="status">
-        <p class="message" role="status" data-message></p>
-        <p class="step-count" data-step-count></p>
-      </div>
-      <ul class="registers" data-registers></ul>
-      <section class="instructions">
-        <h2>Instructions</h2>
-        <dl>
-          <dt><code>inc x</code></dt><dd>Add 1 match to register x.</dd>
-          <dt><code>dec x</code></dt><dd>Remove 1 match from register x. Below 0 it holds negative matches, drawn with the colors of the stick and the tip swapped.</dd>
-          <dt><code>jmp x</code></dt>
-          <dd data-only="original">Jump to line x. The first line is 1.</dd>
-          <dd data-only="kmann314">Jump x lines forward, or backward if x is negative. <code>jmp 1</code> goes to the next line, <code>jmp -1</code> to the line before, and <code>jmp 0</code> stays put forever.</dd>
-          <dt><code>isz x</code></dt><dd>Skip the next line if register x has exactly 0 matches.</dd>
-          <dt><code>stp</code></dt><dd>End the program.</dd>
-        </dl>
-        <div>
-          <p>Text after <code>#</code> is a comment. Blank lines and comment lines get no line number, so jumps and skips ignore them.</p>
-          <p data-only="kmann314">Relative jumps keep working when you paste a block of code into another program. The editor shows the line each jump lands on.</p>
-          <p>You have 4 registers. Name a higher one in your program, up to 64, and it appears above.</p>
-          <p>Wolfgang Back and Ulrich Rohde made the paper computer for the German TV programme WDR Computerclub in 1983. You ran it by hand, with a pen on the current line and matches in the registers.</p>
-        </div>
-      </section>
+  <div class="divider" data-divider role="separator" tabindex="0" aria-label="Resize the registers" aria-orientation="vertical"></div>
+
+  <section class="side" aria-label="Registers and instructions" data-side>
+    <ul class="registers" data-registers></ul>
+    <div class="instructions" hidden data-instructions>
+      <dl>
+        <dt><code>inc x</code></dt><dd>Add 1 match to register x.</dd>
+        <dt><code>dec x</code></dt><dd>Remove 1 match from register x. Below 0 it holds negative matches, drawn with the colors of the stick and the tip swapped.</dd>
+        <dt><code>jmp x</code></dt>
+        <dd data-only="original">Jump to line x. The first line is 1.</dd>
+        <dd data-only="kmann314">Jump x lines forward, or backward if x is negative. <code>jmp 1</code> goes to the next line, <code>jmp -1</code> to the line before, and <code>jmp 0</code> stays put forever.</dd>
+        <dt><code>isz x</code></dt><dd>Skip the next line if register x has exactly 0 matches.</dd>
+        <dt><code>stp</code></dt><dd>End the program.</dd>
+      </dl>
+      <p>Text after <code>#</code> is a comment. Blank lines and comment lines get no line number, so jumps and skips ignore them.</p>
+      <p data-only="kmann314">Relative jumps keep working when you paste a block of code into another program. The editor shows the line each jump lands on.</p>
+      <p>You have 4 registers. Name a higher one in your program, up to 64, and it gets a card too.</p>
+      <p>Wolfgang Back and Ulrich Rohde made the paper computer for the German TV programme WDR Computerclub in 1983. You ran it by hand, with a pen on the current line and matches in the registers.</p>
     </div>
-    <div class="dock">
-      <button type="button" data-reset>Reset</button>
-      <button type="button" data-step>Step</button>
-      <button type="button" class="visualize" data-visualize>Visualize</button>
-      <button type="button" class="run" data-run title="Run (Ctrl+Enter)"><span>Run</span></button>
-      <label class="speed"><span>Visualize speed</span>
-        <input type="range" min="0" max="6" step="1" value="2" aria-label="Visualize speed" data-speed>
-        <output data-speed-value></output>
-      </label>
-    </div>
+    <button type="button" class="save-offline" data-save-offline hidden></button>
   </section>
 </main>
 

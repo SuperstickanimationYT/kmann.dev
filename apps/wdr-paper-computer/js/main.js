@@ -1,3 +1,4 @@
+import { enableDivider } from './divider.js';
 import { createEditor } from './editor.js';
 import { parseProgram } from './language.js';
 import { createBrentLoopDetector, createMachine } from './machine.js';
@@ -15,6 +16,7 @@ const resetButton = find('reset');
 const speedInput = find('speed');
 const message = find('message');
 const stepCount = find('step-count');
+const instructionsButton = find('instructions-button');
 
 const state = loadState();
 let program;
@@ -208,9 +210,23 @@ function showProgram() {
   loadProgram();
 }
 
-runButton.addEventListener('click', run);
-visualizeButton.addEventListener('click', visualize);
-find('step').addEventListener('click', step);
+function showInstructions(shown) {
+  instructionsButton.setAttribute('aria-pressed', shown);
+  find('instructions').hidden = !shown;
+  find('registers').hidden = shown;
+}
+
+function withRegistersShowing(action) {
+  return () => {
+    showInstructions(false);
+    action();
+  };
+}
+
+runButton.addEventListener('click', withRegistersShowing(run));
+visualizeButton.addEventListener('click', withRegistersShowing(visualize));
+find('step').addEventListener('click', withRegistersShowing(step));
+instructionsButton.addEventListener('click', () => showInstructions(find('instructions').hidden));
 resetButton.addEventListener('click', reset);
 speedInput.addEventListener('input', showSpeed);
 document.addEventListener('keydown', (event) => {
@@ -237,5 +253,6 @@ onSavedElsewhere((saved) => {
   else showProgram();
 });
 
+enableDivider({ handle: find('divider'), workspace: find('workspace'), sidePane: find('side') });
 showSpeed();
 showProgram();

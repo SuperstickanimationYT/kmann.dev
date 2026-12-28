@@ -1,5 +1,5 @@
 {
-  "bytes": 150252,
+  "bytes": 152545,
   "files": [
     "./",
     "fonts/OFL-barlow.txt",
@@ -9,6 +9,7 @@
     "fonts/d-din-400.woff2",
     "fonts/d-din-700.woff2",
     "index.html",
+    "js/divider.js",
     "js/editor.js",
     "js/language.js",
     "js/machine.js",
