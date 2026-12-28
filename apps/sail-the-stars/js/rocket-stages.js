@@ -198,7 +198,8 @@ export const touching = (a, b) => anyPair(surfacesOf(a), surfacesOf(b), rectsTou
 
 const rests = (upper, lower) => anyPair(rectsOf(upper), rectsOf(lower), (p, q) => Math.abs(p.bottom - q.top) < TOUCHING_M && overlap(p.left, p.right, q.left, q.right));
 
-export const activatedByStaging = (type) => Boolean(PARTS[type].separates) || type === 'parachute';
+export const isParachute = ({ type }) => type === 'parachute';
+export const activatedByStaging = (type) => Boolean(PARTS[type].separates) || isParachute({ type });
 
 function stagesFrom(stages, parts) {
   if (!Array.isArray(stages)) return null;
@@ -388,7 +389,7 @@ export function autoStages(vehicle) {
     stages.push(firing.map(({ id }) => id));
     fireSeparators(copy, firing);
   }
-  const parachutes = attachedEntries(vehicle).filter(({ type }) => type === 'parachute');
+  const parachutes = attachedEntries(vehicle).filter(isParachute);
   if (parachutes.length) stages.push(parachutes.map(({ id }) => id));
   return stages;
 }
@@ -403,12 +404,19 @@ export const stagesAhead = (vehicle) =>
 
 export const stagesLeft = (vehicle) => stagesAhead(vehicle).length;
 
-export function fireStage(vehicle) {
+function keepAsNextStage(vehicle, parts) {
+  const kept = vehicle.nextStage - 1;
+  vehicle.stages = vehicle.stages.map((group, k) => (k === kept ? parts.map(({ id }) => id) : group));
+  vehicle.nextStage = kept;
+}
+
+export function fireStage(vehicle, { keepsParachutes = false } = {}) {
   while (vehicle.nextStage < vehicle.stages.length) {
     const group = stillAttached(vehicle, vehicle.stages[vehicle.nextStage++]);
     if (!group.length) continue;
-    const opensParachute = group.some(({ type }) => type === 'parachute');
-    return { fired: true, opensParachute, dropped: fireSeparators(vehicle, group.filter(({ type }) => PARTS[type].separates)) };
+    const parachutes = group.filter(isParachute);
+    if (keepsParachutes) keepAsNextStage(vehicle, parachutes);
+    return { fired: true, opensParachute: parachutes.length > 0 && !keepsParachutes, dropped: fireSeparators(vehicle, group.filter(({ type }) => PARTS[type].separates)) };
   }
   return { fired: false, opensParachute: false, dropped: [] };
 }
