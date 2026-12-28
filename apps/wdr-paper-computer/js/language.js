@@ -10,15 +10,25 @@ const OPERATIONS = {
   inc: { argument: 'register' },
   dec: { argument: 'register' },
   isz: { argument: 'register' },
+  isn: { argument: 'register', onlyIn: 'kmann314' },
   jmp: { argument: 'jump' },
   stp: { argument: null },
 };
 const SPELLINGS = { stop: 'stp' };
 
-export function operationNamed(word) {
+const isIn = (version) => (operation) => [undefined, version].includes(OPERATIONS[operation].onlyIn);
+
+export function operationNamed(word, version) {
   const name = word.toLowerCase();
   const operation = SPELLINGS[name] || name;
-  return Object.hasOwn(OPERATIONS, operation) ? operation : null;
+  return Object.hasOwn(OPERATIONS, operation) && isIn(version)(operation) ? operation : null;
+}
+
+function unknownWordProblem(word, version) {
+  const { onlyIn } = OPERATIONS[word.toLowerCase()] || {};
+  if (onlyIn) return `${word} only works in the ${onlyIn} version.`;
+  const choices = Object.keys(OPERATIONS).filter(isIn(version));
+  return `"${word}" isn't an instruction. Use ${choices.slice(0, -1).join(', ')} or ${choices.at(-1)}.`;
 }
 
 export function splitComment(line) {
@@ -26,10 +36,10 @@ export function splitComment(line) {
   return start < 0 ? [line, ''] : [line.slice(0, start), line.slice(start)];
 }
 
-function readInstruction(code) {
+function readInstruction(code, version) {
   const [word, ...rest] = code.trim().split(/\s+/);
-  const operation = operationNamed(word);
-  if (!operation) return { problem: `"${word}" isn't an instruction. Use inc, dec, jmp, isz or stp.` };
+  const operation = operationNamed(word, version);
+  if (!operation) return { problem: unknownWordProblem(word, version) };
 
   const kind = OPERATIONS[operation].argument;
   if (!kind) return rest.length ? { problem: `${operation} takes no number.` } : { operation };
@@ -57,7 +67,7 @@ export function parseProgram(source, version) {
     const [code] = splitComment(line);
     if (!code.trim()) return { index: null };
     const index = instructions.length;
-    instructions.push(readInstruction(code));
+    instructions.push(readInstruction(code, version));
     return { index };
   });
 

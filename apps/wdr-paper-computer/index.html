@@ -80,6 +80,7 @@
         <dd data-only="original">Jump to line x. The first line is 1.</dd>
         <dd data-only="kmann314">Jump x lines forward, or backward if x is negative. <code>jmp 1</code> goes to the next line, <code>jmp -1</code> to the line before, and <code>jmp 0</code> stays put forever.</dd>
         <dt><code>isz x</code></dt><dd>Skip the next line if register x has exactly 0 matches.</dd>
+        <dt data-only="kmann314"><code>isn x</code></dt><dd data-only="kmann314">Skip the next line if register x is negative.</dd>
         <dt><code>stp</code></dt><dd>End the program.</dd>
       </dl>
       <p>Text after <code>#</code> is a comment. Blank lines and comment lines get no line number, so jumps and skips ignore them.</p>
