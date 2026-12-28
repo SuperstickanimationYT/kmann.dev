@@ -7,15 +7,15 @@ function span(className, text) {
   return element;
 }
 
-function highlightedWord(word) {
-  if (operationNamed(word)) return span('token-operation', word);
+function highlightedWord(word, version) {
+  if (operationNamed(word, version)) return span('token-operation', word);
   if (/^[+-]?\d+$/.test(word)) return span('token-number', word);
   return word;
 }
 
-function highlighted(line) {
+function highlighted(line, version) {
   const [code, comment] = splitComment(line);
-  const words = code.split(/(\s+)/).filter(Boolean).map(highlightedWord);
+  const words = code.split(/(\s+)/).filter(Boolean).map((word) => highlightedWord(word, version));
   return comment ? [...words, span('token-comment', comment)] : words;
 }
 
@@ -44,7 +44,8 @@ export function createEditor({ scroller, rowList, input, onEdit }) {
   });
 
   return {
-    show(source, { rows, instructions }, { showJumpTargets }) {
+    show(source, { rows, instructions }, version) {
+      const showJumpTargets = version === 'kmann314';
       if (input.value !== source) {
         input.value = source;
         input.setSelectionRange(0, 0);
@@ -54,7 +55,7 @@ export function createEditor({ scroller, rowList, input, onEdit }) {
         const row = document.createElement('div');
         row.className = 'row';
         const code = span('code', '');
-        code.append(...highlighted(line));
+        code.append(...highlighted(line, version));
         row.append(span('line-number', index === null ? '' : index + 1), code);
         if (index !== null) {
           row.dataset.index = index;

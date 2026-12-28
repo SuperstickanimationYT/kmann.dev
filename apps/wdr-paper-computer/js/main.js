@@ -105,7 +105,7 @@ function reset() {
 
 function loadProgram() {
   program = parseProgram(current().source, state.version);
-  editor.show(current().source, program, { showJumpTargets: state.version === 'kmann314' });
+  editor.show(current().source, program, state.version);
   reset();
 }
 

@@ -65,6 +65,72 @@ test('isz skips one line only when the register holds exactly 0', () => {
   assert.deepEqual(finish(source, 'original', [-1]).registers, [-1, 1, 1, 0]);
 });
 
+test('isn skips one line only when the register is negative', () => {
+  const source = 'isn 1\ninc 2\ninc 3\nstp';
+  assert.deepEqual(finish(source, 'kmann314', [-1]).registers, [-1, 0, 1, 0]);
+  assert.deepEqual(finish(source, 'kmann314', [0]).registers, [0, 1, 1, 0]);
+  assert.deepEqual(finish(source, 'kmann314', [1]).registers, [1, 1, 1, 0]);
+});
+
+test('isn belongs to kmann314 only', () => {
+  assert.deepEqual(parseProgram('isn 1\nstp', 'original').problems, [{ index: 0, message: 'isn only works in the kmann314 version.' }]);
+  assert.match(parseProgram('add 1', 'original').problems[0].message, /Use inc, dec, isz, jmp or stp\.$/);
+  assert.match(parseProgram('add 1', 'kmann314').problems[0].message, /Use inc, dec, isz, isn, jmp or stp\.$/);
+});
+
+const MOVE_POSITIVE_ONLY = 'isz 1\njmp 2\nstp\ndec 1\ninc 2\njmp -5';
+const MOVE_ANY_SIGN = `isn 1
+jmp 7
+#negative
+isz 1
+jmp 2
+stp
+inc 1
+dec 2
+jmp -5
+#positive
+isz 1
+jmp 2
+stp
+dec 1
+inc 2
+jmp -5`;
+const MOVE_ANY_SIGN_FASTER = `isn 1
+jmp 6
+#negative
+inc 1
+dec 2
+isz 1
+jmp -3
+stp
+#zero or positive
+jmp 3
+dec 1
+inc 2
+isz 1
+jmp -3
+stp`;
+
+test('moving a negative register without isn runs away from 0', () => {
+  assert.deepEqual(finish(MOVE_POSITIVE_ONLY, 'kmann314', [3, 4]).registers, [0, 7, 0, 0]);
+  const { outcome, registers } = finish(MOVE_POSITIVE_ONLY, 'kmann314', [-3, 4]);
+  assert.equal(outcome, null);
+  assert.ok(registers[0] < -1000);
+});
+
+for (const [name, source] of Object.entries({ MOVE_ANY_SIGN, MOVE_ANY_SIGN_FASTER })) {
+  test(`${name} moves every count from -9 to 9`, () => {
+    for (let moved = -9; moved <= 9; moved += 1) {
+      for (const already of [-4, 0, 4]) {
+        const { registers, outcome } = finish(source, 'kmann314', [moved, already]);
+        assert.equal(outcome.kind, 'stopped');
+        assert.equal(registers[0], 0);
+        assert.equal(registers[1], moved + already);
+      }
+    }
+  });
+}
+
 test('dec takes a register below 0 and inc brings it back', () => {
   const { outcome, registers } = finish('dec 3\ndec 3\ninc 3\ninc 4\nstp', 'original', [0, 0, 0, -1]);
   assert.equal(outcome.kind, 'stopped');

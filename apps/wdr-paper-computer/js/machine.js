@@ -13,6 +13,8 @@ export function createMachine({ instructions, registerCount }, starts = []) {
         return machine.next + 1;
       case 'isz':
         return machine.next + (registers[register] === 0 ? 2 : 1);
+      case 'isn':
+        return machine.next + (registers[register] < 0 ? 2 : 1);
       case 'jmp':
         return target;
     }
