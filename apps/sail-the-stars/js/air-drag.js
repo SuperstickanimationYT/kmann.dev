@@ -110,7 +110,7 @@ const FALL_STEP_SECONDS = [0.05, 20];
 const FALL_LONGEST_SECONDS = 6 * 3600;
 const FALL_PATH_POINTS = 256;
 
-export function fallThroughAir(start, { air, gm, craft, groundKm }) {
+export function fallThroughAir(start, { air, gm, craft, groundKm, untilSlowerThanKmS = 0 }) {
   let state = start;
   let seconds = 0;
   const pointsKm = [start.positionKm];
@@ -123,6 +123,10 @@ export function fallThroughAir(start, { air, gm, craft, groundKm }) {
     const distanceKm = Math.hypot(...state.positionKm);
     if (distanceKm < groundKm) {
       end = 'ground';
+      break;
+    }
+    if (Math.hypot(...state.velocityKmS) < untilSlowerThanKmS) {
+      end = 'slow enough';
       break;
     }
     if (!insideAir(air, state.positionKm) && dot(state.positionKm, state.velocityKmS) > 0) {

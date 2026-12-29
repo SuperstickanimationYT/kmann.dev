@@ -284,6 +284,7 @@
       </div>
       <ol class="fh-editor-stages" data-editor-stages></ol>
       <p data-editor-total></p>
+      <button type="button" class="fh-map-open" data-editor-map aria-expanded="false" aria-description="Where this rocket can go, and what each trip costs"></button>
       <p data-editor-cost hidden></p>
       <p class="fh-editor-hint">&#9650; and &#9660; move a part to an earlier or later stage. A separator drops everything below or beside it; engines fire once their stage has fuel and nothing under the nozzle. The numbers assume each stage goes as soon as the engines it drops run dry.</p>
       <ul class="fh-editor-warnings" data-editor-warnings></ul>
@@ -293,6 +294,20 @@
         <button type="button" data-editor-clear>Clear</button>
       </div>
     </div>
+    <section class="fh-map" data-editor-map-panel aria-labelledby="fh-map-title" hidden>
+      <header class="fh-map-head">
+        <h3 id="fh-map-title">Delta-V map</h3>
+        <button type="button" data-map-close aria-keyshortcuts="Escape">Close</button>
+      </header>
+      <p data-map-summary aria-live="polite"></p>
+      <p class="fh-map-key"><span data-reach="within">In reach</span> <span data-reach="tight">Under 15% to spare</span> <span data-reach="beyond">Out of reach</span></p>
+      <div class="fh-map-scroll">
+        <ol class="fh-map-rows" data-map-start></ol>
+        <div class="fh-map-row fh-map-columns" aria-hidden="true"><span>km/s</span><span>Fly past</span><span>Orbit</span><span>Land</span></div>
+        <ol class="fh-map-rows" data-map-rows></ol>
+        <p class="fh-editor-hint">Numbers on a line are what that step costs. Numbers under a stop are the whole trip from the start. All are one way, with efficient flying at a good launch window; Mercury and the dwarf planets often cost several km/s more. Landing where there is air counts on a heat shield and a parachute if your rocket has both.</p>
+      </div>
+    </section>
   </section>
   <div class="fh-intro" data-intro hidden>
     <p data-intro-text aria-live="polite"></p>

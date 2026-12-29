@@ -36,7 +36,7 @@ const CORRECTION_NEAR_SHARE = 0.3;
 
 const lengthOf = (vector) => Math.hypot(...vector);
 const evenly = (count, from, to) => Array.from({ length: count }, (_, k) => from + ((to - from) * k) / (count - 1));
-const lineage = (wells, name) => (name ? [name, ...lineage(wells, wells.get(name).parent)] : []);
+export const lineage = (wells, name) => (name ? [name, ...lineage(wells, wells.get(name).parent)] : []);
 
 export function nextStop(wells, holder, target) {
   const upFromTarget = lineage(wells, target);
@@ -46,7 +46,7 @@ export function nextStop(wells, holder, target) {
   return { way: 'outward', stop: parent };
 }
 
-function aimedDistanceKm(well, airTopKm) {
+export function aimedDistanceKm(well, airTopKm) {
   const { radiusKm } = well.body;
   const wanted = airTopKm > 0 ? airTopKm * AIM_ABOVE_AIR : radiusKm * AIM_ABOVE_GROUND;
   return Math.min(wanted, radiusKm + AIM_SHARE_OF_REACH * (well.reachKm - radiusKm));

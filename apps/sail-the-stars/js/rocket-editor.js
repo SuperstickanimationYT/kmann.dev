@@ -1,3 +1,4 @@
+import { createDeltaVMapView } from './delta-v-map-view.js';
 import { paintPart, paintShroud, partBox } from './part-art.js';
 import { formatMoney, MADE_UP_PRICES_M } from './launch-cost.js';
 import { PART_NAMES } from './part-names.js';
@@ -193,6 +194,7 @@ export function createRocketEditor(panel, { costOf, lockOn, unlock }) {
   const total = panel.querySelector('[data-editor-total]');
   const cost = panel.querySelector('[data-editor-cost]');
   const warnings = panel.querySelector('[data-editor-warnings]');
+  const mapView = createDeltaVMapView({ openButton: panel.querySelector('[data-editor-map]'), panel: panel.querySelector('[data-editor-map-panel]') });
   const removeButton = panel.querySelector('[data-editor-remove]');
   const undoButton = panel.querySelector('[data-editor-undo]');
   const redoButton = panel.querySelector('[data-editor-redo]');
@@ -598,12 +600,14 @@ export function createRocketEditor(panel, { costOf, lockOn, unlock }) {
     if (!design.parts.length) {
       loose = new Set();
       total.textContent = 'Drag parts onto the grid, or click one to stack it on top.';
+      mapView.show(null);
       return;
     }
     const vehicle = assemble({ parts: design.parts, stages: stagingAsIndices() });
     loose = new Set(design.parts.filter((_, id) => !vehicle.attached.has(id)));
     const stages = stageSummaries(vehicle);
     describeStaging(stages);
+    mapView.show(vehicle);
     const deltaVMS = stages.reduce((sum, { deltaVMS: part }) => sum + part, 0);
     const heights = design.parts.map(rectOf);
     total.textContent = `${formatKmS(deltaVMS)} in vacuum, ${formatTonnes(stages[0].startKg)}, ${Math.round(Math.max(...heights.map(({ top }) => top)) - Math.min(...heights.map(({ bottom }) => bottom)))} m tall.`;
@@ -1043,6 +1047,7 @@ export function createRocketEditor(panel, { costOf, lockOn, unlock }) {
     panel.hidden = true;
     document.body.classList.remove('fh-building');
     openGroupMenu(false);
+    mapView.close();
     drag = null;
     resize = null;
     pan = null;
@@ -1051,7 +1056,8 @@ export function createRocketEditor(panel, { costOf, lockOn, unlock }) {
   }
 
   return {
-    open(current) {
+    open(current, map) {
+      mapView.useMap(map);
       panel.hidden = false;
       document.body.classList.add('fh-building');
       if (design) change(() => useDesign(current));
@@ -1081,5 +1087,6 @@ export function createRocketEditor(panel, { costOf, lockOn, unlock }) {
       return settled({ parts: design.parts, stages: stagingAsIndices() });
     },
     leave,
+    closeMap: mapView.close,
   };
 }
