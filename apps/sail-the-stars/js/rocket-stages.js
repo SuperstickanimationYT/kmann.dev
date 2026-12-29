@@ -236,13 +236,13 @@ export function settled(design) {
   return { ...design, parts: design.parts.map((part) => ({ ...part, y: rounded(part.y - lowest) })) };
 }
 
-export function assemble(design) {
+export function assemble(design, { engineEfficiency = 1 } = {}) {
   const entries = withShrouds(design.parts).map((part, id) => ({ ...part, id, fuelKg: (specOf(part).fuelKg ?? 0) * part.copies, strandedKg: 0, rcsKg: fullRcsKg(part) }));
   const links = entries.map((entry) => entries.filter((other) => other !== entry && touching(entry, other)).map(({ id }) => id));
   const shroudedBy = entries.map((entry) => entries.filter((other) => inShroudOf(other, entry)).map(({ id }) => id));
   const capsule = entries.find(({ type }) => type === 'capsule');
   const root = capsule ? capsule.id : entries.reduce((top, entry) => (rectOf(entry).top > rectOf(top).top ? entry : top)).id;
-  const vehicle = { entries, links, shroudedBy, root, attached: new Set(entries.map(({ id }) => id)), stages: [], nextStage: 0 };
+  const vehicle = { entries, engineEfficiency, links, shroudedBy, root, attached: new Set(entries.map(({ id }) => id)), stages: [], nextStage: 0 };
   vehicle.attached = reachable(vehicle, root, () => true);
   vehicle.stages = stagesFrom(design.stages, design.parts) ?? autoStages(vehicle);
   return vehicle;
@@ -315,10 +315,10 @@ export function boilOff(vehicle, seconds) {
   }
 }
 
-export function engineAt(type, pressureShare) {
+export function engineAt(type, pressureShare, efficiency = 1) {
   const { vacuumThrustN, ispS } = PARTS[type];
-  const flowKgS = vacuumThrustN / (ispS.vacuum * STANDARD_GRAVITY);
-  const isp = Math.max(0, ispS.vacuum - (ispS.vacuum - ispS.sea) * pressureShare);
+  const flowKgS = vacuumThrustN / (efficiency * ispS.vacuum * STANDARD_GRAVITY);
+  const isp = efficiency * Math.max(0, ispS.vacuum - (ispS.vacuum - ispS.sea) * pressureShare);
   return { ispS: isp, flowKgS, thrustN: flowKgS * isp * STANDARD_GRAVITY };
 }
 
@@ -331,16 +331,16 @@ function firingSections(vehicle) {
 export const firingEngines = (vehicle) => firingSections(vehicle).flatMap(({ engines }) => engines);
 
 const summedOver = (engines, read) => engines.reduce((sum, engine) => sum + engine.copies * read(engine), 0);
-const flowOf = (engines) => summedOver(engines, ({ type }) => engineAt(type, 0).flowKgS);
+const flowOf = ({ engineEfficiency }, engines) => summedOver(engines, ({ type }) => engineAt(type, 0, engineEfficiency).flowKgS);
 
 export function thrustOf(vehicle, pressureShare) {
   const engines = firingEngines(vehicle);
-  return { thrustN: summedOver(engines, ({ type }) => engineAt(type, pressureShare).thrustN), flowKgS: flowOf(engines), engines: summedOver(engines, () => 1) };
+  return { thrustN: summedOver(engines, ({ type }) => engineAt(type, pressureShare).thrustN), flowKgS: flowOf(vehicle, engines), engines: summedOver(engines, () => 1) };
 }
 
 export function burn(vehicle, seconds, throttle) {
   for (const section of firingSections(vehicle)) {
-    let wanted = flowOf(section.engines) * throttle * seconds;
+    let wanted = flowOf(vehicle, section.engines) * throttle * seconds;
     const tanks = [...section.tanks].sort((a, b) => a.fuelKg - b.fuelKg);
     tanks.forEach((tank, k) => {
       const share = Math.min(tank.fuelKg, wanted / (tanks.length - k));
@@ -445,7 +445,7 @@ export function stageSummaries(vehicle) {
       if (dropped.length) begin(group);
       continue;
     }
-    const seconds = Math.min(...firing.map(({ engines, tanks }) => tanks.reduce((sum, tank) => sum + tank.fuelKg, 0) / flowOf(engines)));
+    const seconds = Math.min(...firing.map(({ engines, tanks }) => tanks.reduce((sum, tank) => sum + tank.fuelKg, 0) / flowOf(copy, engines)));
     const before = massKg(copy);
     const { thrustN, flowKgS } = thrustOf(copy, 0);
     burn(copy, seconds, 1);

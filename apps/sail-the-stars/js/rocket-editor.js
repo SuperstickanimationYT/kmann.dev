@@ -154,9 +154,9 @@ function axisIcon(aroundBooster) {
 
 const formatSquares = (metres) => `${Math.round(metres / SQUARE_M)} ${Math.round(metres / SQUARE_M) === 1 ? 'square' : 'squares'} (${metres.toFixed(1)} m)`;
 const formatKmS = (metresPerSecond) => `${(metresPerSecond / 1000).toFixed(2)} km/s`;
-function engineNote(type) {
+function engineNote(type, efficiency) {
   const strengthIn = (pressureShare) => {
-    const { thrustN, ispS } = engineAt(type, pressureShare);
+    const { thrustN, ispS } = engineAt(type, pressureShare, efficiency);
     return `${(thrustN / 1e6).toFixed(2)}\u00a0MN, ${Math.round(ispS)}\u00a0s`;
   };
   return `sea level ${strengthIn(1)}; vacuum ${strengthIn(0)}`;
@@ -182,7 +182,7 @@ function sameBuild(a, b) {
   return listed(a) === listed(b);
 }
 
-export function createRocketEditor(panel, { costOf, lockOn, unlock }) {
+export function createRocketEditor(panel, { costOf, lockOn, unlock, engineEfficiency }) {
   const grid = panel.querySelector('[data-editor-grid]');
   const partsList = panel.querySelector('[data-editor-parts]');
   const groupButton = panel.querySelector('[data-editor-group]');
@@ -603,7 +603,7 @@ export function createRocketEditor(panel, { costOf, lockOn, unlock }) {
       mapView.show(null);
       return;
     }
-    const vehicle = assemble({ parts: design.parts, stages: stagingAsIndices() });
+    const vehicle = assemble({ parts: design.parts, stages: stagingAsIndices() }, { engineEfficiency: engineEfficiency() });
     loose = new Set(design.parts.filter((_, id) => !vehicle.attached.has(id)));
     const stages = stageSummaries(vehicle);
     describeStaging(stages);
@@ -784,7 +784,7 @@ export function createRocketEditor(panel, { costOf, lockOn, unlock }) {
     const { kg, fuelKg = 0 } = PARTS[type];
     const label = document.createElement('span');
     const price = pricesShown() ? formatMoney(MADE_UP_PRICES_M[type]) : '';
-    label.append(PART_NAMES[type], Object.assign(document.createElement('small'), { textContent: [price, fuelKg ? `${formatTonnes(kg)} + ${formatTonnes(fuelKg)} fuel` : formatTonnes(kg), isEngine(type) ? engineNote(type) : (AIR_NOTES[type] ?? powerNote(PARTS[type]))].filter(Boolean).join(', ') }));
+    label.append(PART_NAMES[type], Object.assign(document.createElement('small'), { textContent: [price, fuelKg ? `${formatTonnes(kg)} + ${formatTonnes(fuelKg)} fuel` : formatTonnes(kg), isEngine(type) ? engineNote(type, engineEfficiency()) : (AIR_NOTES[type] ?? powerNote(PARTS[type]))].filter(Boolean).join(', ') }));
     button.append(paletteIcon(type), label);
     button.addEventListener('pointerdown', (event) => startDrag(event, { type, ring: ringWanted(), from: null, grabY: PARTS[type].heightM / 2 }));
     button.addEventListener('keydown', (event) => (event.key === 'Enter' || event.key === ' ') && (event.preventDefault(), stackOnTop(type)));
