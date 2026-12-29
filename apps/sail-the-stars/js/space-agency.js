@@ -148,7 +148,7 @@ export function createSpaceAgency(host) {
   const transferNewsLine = $('[data-pick-transfer-news]');
   let rocketDesign = recallDesign();
   const exhaust = createExhaust();
-  const editor = createRocketEditor(editorPanel, { costOf: career.costOf, lockOn: career.lockOn, unlock: career.unlock });
+  const editor = createRocketEditor(editorPanel, { costOf: career.costOf, lockOn: career.lockOn, unlock: career.unlock, engineEfficiency: () => agencyRules().engineEfficiency });
   const flightHud = createFlightHud($('[data-flight]'), { fireNextStage, toggleEngines, toggleSas, setThrottle: setThrottleNear, stepThrottle: (steps) => rocket && stepThrottle(steps), openTimePanel: () => timeButton.click(), runToDay, formatDate: host.formatSimDate });
 
   function recallDesign() {
@@ -272,7 +272,7 @@ export function createSpaceAgency(host) {
   }
 
   function rebuildRocket(design) {
-    rocket.vehicle = assemble(design);
+    rocket.vehicle = assemble(design, agencyRules());
     rocket.partsBuilt = attachedEntries(rocket.vehicle);
     rocket.power = freshPower(rocket.vehicle, simNow());
     rocket.liftedOff = false;
