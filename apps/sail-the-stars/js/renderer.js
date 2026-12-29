@@ -2174,7 +2174,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
       }
     }
     const plumed = plumes && !warp && bodies?.find(({ body }) => body.plumes);
-    if (plumed) plumeView.draw(plumed, { view, clock: plumes, light: systemLight, groundDepth: ground?.body?.plumes ? groundView?.depth : null, textureUnit: PLUME_UNIT });
+    if (plumed) plumeView.draw(plumed, { view, clock: plumes, light: systemLight, ground: mapRanges[mapSlotOf(plumed.body.name)], groundDepth: ground?.body?.plumes ? groundView?.depth : null, textureUnit: PLUME_UNIT });
     if (craft.length && !warp) craftView.draw({ craft, bodies, ground, groundDepth: groundView?.depth ?? null, view, width: canvas.width, height: canvas.height, light: systemLight, drawInto: null, cloudsBefore: (seen) => drawCloudsBefore(seen, view, bodies, ground, groundView?.clouds) });
     gl.colorMask(false, false, false, true);
     gl.clearColor(0, 0, 0, 1);

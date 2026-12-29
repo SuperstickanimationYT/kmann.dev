@@ -4433,6 +4433,12 @@ const float SHADOW_MAP_SIZE = ${SHADOW_MAP_SIZE}.0;
 const float SHADOW_NORMAL_OFFSET_TEXELS = 1.5;
 const float SHADOW_DEPTH_BIAS_TEXELS = 1.0;
 const float SHADOW_MAP_EDGE = 0.98;
+const float FARTHEST_SHADOW_MAP_DEPTH = 1.0;
+
+float depthInShadowMap(vec3 p, float reach, float texel) {
+  float depth = 0.5 - 0.5 * dot(p, uShadowSun) / reach - texel * SHADOW_DEPTH_BIAS_TEXELS / (2.0 * reach);
+  return min(depth, FARTHEST_SHADOW_MAP_DEPTH);
+}
 
 float sunVisibleAt(vec3 fromCamera, vec3 normal) {
   if (uShadowsOn < 0.5) return 1.0;
@@ -4442,7 +4448,7 @@ float sunVisibleAt(vec3 fromCamera, vec3 normal) {
     vec3 p = fromCamera + normal * texel * SHADOW_NORMAL_OFFSET_TEXELS;
     vec2 across = (vec2(dot(p, uShadowRight), dot(p, uShadowUp)) - cascade.xy) / cascade.z;
     if (max(abs(across.x), abs(across.y)) > SHADOW_MAP_EDGE) continue;
-    float depth = 0.5 - 0.5 * dot(p, uShadowSun) / cascade.w - texel * SHADOW_DEPTH_BIAS_TEXELS / (2.0 * cascade.w);
+    float depth = depthInShadowMap(p, cascade.w, texel);
     vec2 uv = across * 0.5 + 0.5;
     float lit = 0.0;
     for (int tap = 0; tap < 4; tap++) lit += texture(uShadowMaps, vec4(uv + (vec2(tap & 1, tap >> 1) - 0.5) / SHADOW_MAP_SIZE, float(i), depth));
@@ -4679,7 +4685,7 @@ float sunPastRocks(vec3 fromCamera, vec3 normal) {
   vec2 across = (vec2(dot(p, uShadowRight), dot(p, uShadowUp)) - uRockShadow.xy) / uRockShadow.z;
   float outward = max(abs(across.x), abs(across.y));
   if (outward > SHADOW_MAP_EDGE) return 1.0;
-  float depth = 0.5 - 0.5 * dot(p, uShadowSun) / uRockShadow.w - texel * SHADOW_DEPTH_BIAS_TEXELS / (2.0 * uRockShadow.w);
+  float depth = depthInShadowMap(p, uRockShadow.w, texel);
   float lit = 0.0;
   for (int tap = 0; tap < 4; tap++) lit += texture(uShadowMaps, vec4(across * 0.5 + 0.5 + (vec2(tap & 1, tap >> 1) - 0.5) / SHADOW_MAP_SIZE, float(${ROCK_SHADOW_LAYER}), depth));
   return mix(lit * 0.25, 1.0, smoothstep(ROCK_SHADOW_FADES_FROM, SHADOW_MAP_EDGE, outward));

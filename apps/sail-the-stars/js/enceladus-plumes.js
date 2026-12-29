@@ -2,6 +2,7 @@ import { createProgram, createTarget, setUniforms } from './gl.js';
 import { DEGREES } from './milky-way.js';
 import { FARTHEST_SEEN_METRES, FULLSCREEN_VERTEX, NEAREST_SEEN_METRES } from './shaders.js';
 import { satelliteMeanAnomaly } from './solar-system.js';
+import { mappedHeightKm } from './terrain.js';
 import { cross, dot, scale } from './vectors.js';
 
 const PORCO_2014_JETS = [
@@ -72,6 +73,7 @@ uniform vec3 uLight;
 uniform vec2 uTanHalf;
 uniform float uPixelAngle;
 uniform float uRadiusKm;
+uniform float uLowestJetKm;
 uniform float uEscapeKmPerS;
 uniform float uCycles;
 uniform float uGrainsPerSpeck;
@@ -80,6 +82,7 @@ out float vSeenZ;
 out float vSigmaPixels;
 out float vSizePixels;
 const int JETS = ${jetVectors.length};
+uniform float uJetGroundKm[JETS];
 const int SPECKS_PER_JET = ${SPECKS_PER_JET};
 const float CYCLE_SECONDS = ${CYCLE_SECONDS.toFixed(1)};
 const float RISE_SCALE = ${(MEAN_RISE_KM_PER_S * Math.sqrt(Math.PI)).toFixed(6)};
@@ -116,7 +119,8 @@ bool behindBody(vec3 seen) {
   float distance = length(seen);
   float along = dot(uOffset, seen) / distance;
   float missSquared = dot(uOffset, uOffset) - along * along;
-  float radiusSquared = uRadiusKm * uRadiusKm;
+  float solidKm = uRadiusKm + uLowestJetKm;
+  float radiusSquared = solidKm * solidKm;
   return missSquared < radiusSquared && along - sqrt(radiusSquared - missSquared) < distance;
 }
 
@@ -136,7 +140,8 @@ void main() {
   vec3 aim = spreadAround(JET_AIM[jet], unit(launch + 1u), unit(launch + 2u));
   float rise = speed * dot(aim, up);
   float pull = max(uEscapeKmPerS * uEscapeKmPerS - rise * rise, 0.0) / (2.0 * uRadiusKm);
-  vec3 place = up * uRadiusKm + aim * speed * age - up * (0.5 * pull * age * age);
+  vec3 start = up * (uRadiusKm + uJetGroundKm[jet]);
+  vec3 place = start + aim * speed * age - up * (0.5 * pull * age * age);
   vec3 seen = uOffset + uToCamera * place;
   bool aloft = rise > 0.0 && (pull <= 0.0 || age < 2.0 * rise / pull);
   if (!aloft || seen.z <= 0.0 || behindBody(seen) || inShadow(place)) {
@@ -149,7 +154,7 @@ void main() {
   float phase = (1.0 - G * G) / pow(1.0 + G * G - 2.0 * G * scatterCos, 1.5);
   float distanceMetres = 1000.0 * distanceKm;
   float brightnessArea = uGrainsPerSpeck * JET_UP[jet].w * CROSS_SECTION_M2 * phase / (4.0 * distanceMetres * distanceMetres);
-  float sigma = max((${SPECK_SMALLEST_KM.toFixed(2)} + ${SPECK_GROWTH.toFixed(2)} * length(place - up * uRadiusKm)) / distanceKm, ${SPECK_SMALLEST_PIXELS.toFixed(2)} * uPixelAngle);
+  float sigma = max((${SPECK_SMALLEST_KM.toFixed(2)} + ${SPECK_GROWTH.toFixed(2)} * length(place - start)) / distanceKm, ${SPECK_SMALLEST_PIXELS.toFixed(2)} * uPixelAngle);
   vColour = ${SUMMED_SCALE.toFixed(1)} * uLight * brightnessArea / (6.2831853 * sigma * sigma);
   vSeenZ = 1000.0 * seen.z;
   vSigmaPixels = sigma / uPixelAngle;
@@ -204,15 +209,19 @@ function launchedPerSecond(radiusKm) {
   return { escapeKmPerS, rate: GRAINS_ESCAPING_PER_SECOND / Math.exp(-((escapeKmPerS / riseScale) ** 2)) };
 }
 
+const jetGroundOf = (ground) => jetVectors.map(({ up }) => (ground ? mappedHeightKm(ground, up) : 0));
+
 export function createPlumeView(gl, emptyVao) {
   let program = null;
   let shown = null;
   let summed = null;
+  let standingOn = { ground: undefined, jetsKm: jetGroundOf() };
   const specks = jetVectors.length * SPECKS_PER_JET;
 
-  function draw({ body, offsetKm }, { view, clock, light, groundDepth, textureUnit }) {
+  function draw({ body, offsetKm }, { view, clock, light, ground, groundDepth, textureUnit }) {
     const { basis, tanHalf, pixelAngle } = view;
     if (body.radiusKm / Math.hypot(...offsetKm) / pixelAngle < SMALLEST_SHOWN_PIXELS) return;
+    if (standingOn.ground !== ground) standingOn = { ground, jetsKm: jetGroundOf(ground) };
     program ??= createProgram(gl, PLUME_VERTEX, PLUME_FRAGMENT);
     shown ??= createProgram(gl, FULLSCREEN_VERTEX, SHOWN_FRAGMENT);
     const [width, height] = [gl.drawingBufferWidth, gl.drawingBufferHeight];
@@ -238,6 +247,8 @@ export function createPlumeView(gl, emptyVao) {
       uTanHalf: tanHalf,
       uPixelAngle: pixelAngle,
       uRadiusKm: body.radiusKm,
+      uJetGroundKm: { floats: standingOn.jetsKm },
+      uLowestJetKm: Math.min(0, ...standingOn.jetsKm),
       uEscapeKmPerS: escapeKmPerS,
       uCycles: clock.cycles,
       uGrainsPerSpeck: (rate * clock.output * CYCLE_SECONDS) / specks,
