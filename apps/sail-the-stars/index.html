@@ -163,13 +163,16 @@
       <span>Date and time (UTC)</span>
       <input type="datetime-local" data-sim-date-input min="1800-01-01T00:00" max="100000-01-01T00:00" step="60">
     </label>
-    <p>Running: <strong data-time-rate></strong></p>
-    <div class="fh-actions">
+    <div class="fh-actions fh-time-pace">
       <button type="button" data-time-slower title="Slower, then backward (,)" aria-label="Slower">&#9664;&#9664;</button>
       <button type="button" data-time-pause title="Pause or play (/)">Pause</button>
       <button type="button" data-time-faster title="Faster (.)" aria-label="Faster">&#9654;&#9654;</button>
-      <button type="button" data-time-now>Now</button>
     </div>
+    <div class="fh-actions">
+      <button type="button" data-time-now>Now</button>
+      <button type="button" data-time-undo-now title="Go back to the date you left by pressing Now" disabled>Undo</button>
+    </div>
+    <p>Running: <strong data-time-rate></strong></p>
   </aside>
   <p class="fh-status" data-status hidden></p>
   <nav class="fh-dock" data-dock aria-label="Controls">

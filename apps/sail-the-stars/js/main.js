@@ -41,7 +41,7 @@ import { drawCraftMarks, drawCraftPath, drawOrbits } from './orbits.js';
 import { cruiseOf, cruisePoint, flightDates, isOut, loadSpacecraft, placeSpacecraft } from './spacecraft.js';
 import { createPathTracer } from './craft-path-line.js';
 import { offsetInStretch } from './spacecraft-paths.js';
-import { backToNow, borrowClock, describeRate, EARLIEST_MS, faster, fasterForward, hitTimeLimit, holdTime, jumpTo, keepForward, LATEST_MS, newsOfReachedStop, ownSimNow, paused, playFrom, realTime, releaseTime, returnClock, simNow, simYearsSinceJ2000, slower, slowerForward, togglePause } from './sim-clock.js';
+import { backToNow, borrowClock, canUndoNow, describeRate, EARLIEST_MS, faster, fasterForward, hitTimeLimit, holdTime, jumpTo, keepForward, LATEST_MS, newsOfReachedStop, ownSimNow, paused, playFrom, realTime, releaseTime, returnClock, simNow, simYearsSinceJ2000, slower, slowerForward, togglePause, undoNow } from './sim-clock.js';
 import { nearestStar, sunDiscSeen } from './sun-sight.js';
 import { EYE_HEIGHT_METRES, groundFrame, groundHeightMetres, mappedHeightKm } from './terrain.js';
 import { createGroundPatches } from './ground-patches.js';
@@ -632,6 +632,7 @@ function showSimTime(now) {
   $('[data-sim-date]').textContent = describeRate() === 'real time' ? shown : `${shown} · ${describeRate()}`;
   $('[data-time-rate]').textContent = describeRate();
   $('[data-time-pause]').textContent = paused() ? 'Play' : 'Pause';
+  $('[data-time-undo-now]').disabled = !canUndoNow();
   if (document.activeElement !== simDateInput) simDateInput.value = utcMinute(simNow());
 }
 
@@ -2815,6 +2816,7 @@ $('[data-time-slower]').addEventListener('click', () => changeTime(game.mode.roc
 $('[data-time-faster]').addEventListener('click', () => changeTime(game.mode.rocket ? fasterForward : faster));
 $('[data-time-pause]').addEventListener('click', () => changeTime(togglePause));
 $('[data-time-now]').addEventListener('click', () => changeTime(backToNow));
+$('[data-time-undo-now]').addEventListener('click', () => changeTime(undoNow));
 simDateInput.addEventListener('change', () => {
   const chosen = parseUtcMinute(simDateInput.value);
   if (Number.isFinite(chosen)) changeTime(() => jumpTo(chosen));
