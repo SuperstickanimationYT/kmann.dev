@@ -1,5 +1,5 @@
 {
-  "bytes": 9717002,
+  "bytes": 9750877,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -135,6 +135,8 @@
     "js/lander-models.js",
     "js/launch-cost.js",
     "js/light-bending.js",
+    "js/lightning-bolt.js",
+    "js/lightning-view.js",
     "js/lineup.js",
     "js/loading-screen.js",
     "js/m31-star-forming-regions.js",
@@ -223,6 +225,8 @@
     "js/terraforming.js",
     "js/terrain-worker.js",
     "js/terrain.js",
+    "js/thunder.js",
+    "js/thunderstorms.js",
     "js/toggle-menu.js",
     "js/touch-controls.js",
     "js/transfer-planner.js",

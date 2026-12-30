@@ -37,6 +37,7 @@
   <symbol id="icon-recent" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M3.5 3.5v4h4M12 8v4.2l2.8 1.8"/></symbol>
   <symbol id="icon-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
   <symbol id="icon-atmospheres" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="9.5" stroke-dasharray="2.2 2.6"/></symbol>
+  <symbol id="icon-lightning" viewBox="0 0 24 24"><path d="M13.5 2.5L5 13.5h6.5L10 21.5l9-11.5h-6.5z"/></symbol>
   <symbol id="icon-stars" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="5" cy="6" r="1.5"/><circle cx="14" cy="4.5" r="1.1"/><circle cx="19" cy="11" r="1.8"/><circle cx="9" cy="13" r="1.2"/><circle cx="5.5" cy="19" r="1.1"/><circle cx="15" cy="18.5" r="1.5"/></g></symbol>
   <symbol id="icon-airy-disks" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="9" stroke-opacity="0.5"/></symbol>
   <symbol id="icon-spikes" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20"/><path d="M5.5 5.5l13 13M18.5 5.5l-13 13" stroke-opacity="0.5"/></symbol>
@@ -198,7 +199,7 @@
       <button type="button" data-telescope aria-description="Turn the rocket to the selected target and take a picture with its telescope" aria-keyshortcuts="K" hidden><svg class="fh-icon" aria-hidden="true"><use href="#icon-photo"/></svg><span class="fh-name">Telescope</span></button>
       <button type="button" data-follow aria-pressed="true" aria-description="Move along with it" hidden><svg class="fh-icon" aria-hidden="true"><use href="#icon-follow"/></svg><span class="fh-name">Follow</span></button>
       <button type="button" data-rotate-with aria-pressed="false" aria-description="Turn along with its spin" hidden><svg class="fh-icon" aria-hidden="true"><use href="#icon-rotate"/></svg><span class="fh-name">Rotate with</span></button>
-      <button type="button" data-visibility-open aria-expanded="false" aria-controls="fh-visibility" aria-description="Show or hide atmospheres, stars, nebulae, galaxies, planets, moons and orbits"><svg class="fh-icon" aria-hidden="true"><use href="#icon-eye"/></svg><span class="fh-name">Visibility</span></button>
+      <button type="button" data-visibility-open aria-expanded="false" aria-controls="fh-visibility" aria-description="Show or hide atmospheres, lightning, stars, nebulae, galaxies, planets, moons and orbits"><svg class="fh-icon" aria-hidden="true"><use href="#icon-eye"/></svg><span class="fh-name">Visibility</span></button>
       <button type="button" data-solar-filter aria-pressed="false" aria-description="Look through a solar filter: star disks dim enough to show their darker edges, their granules up close and the Sun's spots, everything else goes black" aria-keyshortcuts="H"><svg class="fh-icon" aria-hidden="true"><use href="#icon-solar-filter"/></svg><span class="fh-name">Solar filter</span></button>
       <button type="button" data-missions-open data-agency-only data-career-only aria-expanded="false" aria-controls="fh-missions" aria-description="Your money, what Career asks of your rockets, and what's done"><svg class="fh-icon" aria-hidden="true"><use href="#icon-missions"/></svg><span class="fh-name">Missions</span></button>
       <button type="button" data-cheats-open data-agency-only data-sandbox-only aria-expanded="false" aria-controls="fh-cheats" aria-description="Bend the rules for your rocket: gravity, crashes, drag, heat, daylight, fuel"><svg class="fh-icon" aria-hidden="true"><use href="#icon-cheats"/></svg><span class="fh-name">Cheats</span></button>
@@ -398,6 +399,10 @@
       <label class="fh-check" data-interstellar>
         <input type="checkbox" data-pulsar-sound>
         <span>Pulsar sound: hear a pulsar&rsquo;s pulses when its beam sweeps over you</span>
+      </label>
+      <label class="fh-check">
+        <input type="checkbox" data-thunder-sound checked>
+        <span>Thunder: hear lightning near you, 3 seconds late for each kilometre</span>
       </label>
       <label class="fh-check">
         <input type="checkbox" data-speculation>

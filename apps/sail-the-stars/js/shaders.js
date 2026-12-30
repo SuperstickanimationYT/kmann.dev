@@ -5305,6 +5305,11 @@ ${EYE_SHARED}
 uniform sampler2D uGroundView;
 uniform sampler2D uCloudView;
 uniform float uCloudsOn;
+uniform sampler2D uLightning;
+uniform float uLightningOn;
+
+const vec3 LIGHTNING_COLOUR = vec3(0.7, 0.8, 1.0);
+const float FAINTEST_LIGHTNING = 0.002;
 
 float starVeil = 0.0;
 float cloudSeen = 0.0;
@@ -5462,6 +5467,14 @@ vec4 sceneSeen(vec3 direction) {
   vec3 throughAir = behind * (1.0 - ground.a) + body.rgb * (1.0 - bodyVeil) + ground.rgb;
   return vec4(mix(throughAir + planet.rgb, planet.rgb, planet.a), max(max(body.a, ground.a), planet.a));
 }
+vec3 litByLightning(vec3 seen) {
+  if (uLightningOn < 0.5) return seen;
+  vec3 glow = textureLod(uLightning, vUv, 0.0).rgb;
+  float light = mix(glow.g, glow.r, cloudSeen) + glow.b;
+  if (light < FAINTEST_LIGHTNING) return seen;
+  return seen + max(1.0 - seen, 0.0) * (1.0 - exp(-1.6 * light * LIGHTNING_COLOUR));
+}
+
 void main() {
   vec3 direction = viewDirection();
   bool filtered = uSolarFilter > 0.5;
@@ -5475,7 +5488,7 @@ void main() {
     return;
   }
   if (uGround >= 0 && uWarpAxis.w < 0.5) scene = groundThroughHaze(scene, direction);
-  outColour = vec4(scene.rgb + sunGlare(direction), scene.a);
+  outColour = vec4(litByLightning(scene.rgb + sunGlare(direction)), scene.a);
 }`;
 
 const HOLE_BENDING = `${DEFLECTION}

@@ -35,6 +35,8 @@ import { blackHolesWithin, KNOWN_BLACK_HOLES, nearestBlackHole } from './black-h
 import { PULSAR_HOSTS, withExoplanetHosts } from './exoplanets.js';
 import { beamReaches, visibleFlash } from './pulsars.js';
 import { createPulsarSound } from './pulsar-sound.js';
+import { createThunder } from './thunder.js';
+import { createThunderstorms } from './thunderstorms.js';
 import { bodyWithoutAir, groundWithoutAir } from './without-air.js';
 import { knowStarsNearSun, nearestCivilization, otherSystems, SOLAR_SYSTEM, SYSTEM_REACH_PC, systemAround, systemNamed, systemNear, systemOf, systemPullingHarder, withinSystem } from './planetary-systems.js';
 import { drawCraftMarks, drawCraftPath, drawOrbits } from './orbits.js';
@@ -103,6 +105,8 @@ const GUIDE_FONT = 13;
 const MOTION_BLUR_STORAGE_KEY = 'sail-the-stars-motion-blur';
 const SHIP_TOOLS_STORAGE_KEY = 'sail-the-stars-ship-tools';
 const PULSAR_SOUND_STORAGE_KEY = 'sail-the-stars-pulsar-sound';
+const THUNDER_SOUND_STORAGE_KEY = 'sail-the-stars-thunder-sound';
+const LIGHTNING_SEEN_WITHIN_KM = 60000;
 const TRUE_SIZE_STORAGE_KEY = 'sail-the-stars-true-size';
 const MUSIC_STORAGE_KEY = 'find-home-music';
 const MENU_STEADY_PIXELS = 0.5;
@@ -152,6 +156,9 @@ const agencyRules = () => AGENCY_RULES[agencyRulesName];
 const cheats = cheatsInForce(chosenCheats, () => agencyRules().cheats);
 const pulsarSoundToggle = $('[data-pulsar-sound]');
 const pulsarSound = createPulsarSound();
+const thunderSoundToggle = $('[data-thunder-sound]');
+const thunder = createThunder();
+const thunderstorms = createThunderstorms();
 const fieldOfViewInput = $('[data-field-of-view]');
 const trueSizeToggle = $('[data-true-size]');
 const screenWidthInput = $('[data-screen-width]');
@@ -546,6 +553,19 @@ function pulsarSoundChanged() {
   if (pulsarSoundToggle.checked) pulsarSound.wake();
   try {
     localStorage.setItem(PULSAR_SOUND_STORAGE_KEY, pulsarSoundToggle.checked ? 'on' : 'off');
+  } catch {}
+}
+
+function recallThunderSound() {
+  try {
+    thunderSoundToggle.checked = localStorage.getItem(THUNDER_SOUND_STORAGE_KEY) !== 'off';
+  } catch {}
+}
+
+function thunderSoundChanged() {
+  if (thunderSoundToggle.checked) thunder.wake();
+  try {
+    localStorage.setItem(THUNDER_SOUND_STORAGE_KEY, thunderSoundToggle.checked ? 'on' : 'off');
   } catch {}
 }
 
@@ -1763,8 +1783,8 @@ function flashingEyeStar() {
   return star >= 0 ? { star, ...flashing.flash } : null;
 }
 
-const soundHeard = () => pulsarSoundToggle.checked && realTime() && solarFrame && !menu && document.visibilityState === 'visible';
-const heardPulsars = () => (soundHeard() ? seenFromCamera(solarBodies).filter((entry) => entry.body.pulsar && !entry.body.pulsar.radioQuiet && beamSweepsCamera(entry)).map(({ body }) => body.pulsar) : []);
+const soundHeard = (toggle) => toggle.checked && realTime() && solarFrame && !menu && document.visibilityState === 'visible';
+const heardPulsars = () => (soundHeard(pulsarSoundToggle) ? seenFromCamera(solarBodies).filter((entry) => entry.body.pulsar && !entry.body.pulsar.radioQuiet && beamSweepsCamera(entry)).map(({ body }) => body.pulsar) : []);
 
 function seenFromCamera(bodies) {
   const here = add(bodyNamed(solarFrame.holder).fromSunKm, solarFrame.offsetKm);
@@ -1772,6 +1792,28 @@ function seenFromCamera(bodies) {
 }
 
 const craftInView = () => (solarFrame ? seenFromCamera(solarCraft) : []);
+
+function lightningSeen(shown, passedSeconds) {
+  if (!visibility.lightning || !visibility.atmospheres || lineup || !shown) return null;
+  const earth = shown.find(({ body }) => body.name === 'Earth');
+  if (!earth || Math.hypot(...earth.offsetKm) > LIGHTNING_SEEN_WITHIN_KM) return null;
+  const { body, offsetKm } = earth;
+  const cameraLocalKm = toBodyLocal(body, scale(offsetKm, -1));
+  const flashes = thunderstorms.flashesSeenFrom(cameraLocalKm, {
+    ms: simNow(),
+    passedSeconds,
+    cloudTurn: body.cloudTurn,
+    sunLocal: toBodyLocal(body, body.sunward),
+    hurricanes: body.storms ?? [],
+    land: groundMaps.get('Earth')?.land ?? null,
+  });
+  return { body, offsetKm, cameraLocalKm, flashes };
+}
+
+function hearThunder(lightning) {
+  if (!soundHeard(thunderSoundToggle)) thunder.silence();
+  else if (lightning) thunder.hear(lightning.flashes, Math.max(0, Math.hypot(...lightning.cameraLocalKm) - lightning.body.radiusKm));
+}
 
 let skyStale = true;
 let skySharp = false;
@@ -1882,7 +1924,10 @@ function loadPictures() {
       .then((profile) => renderer.loadRingProfile(profile))
       .catch(() => showStatus("Saturn's ring profile failed to load; its rings are hidden.")),
     loadCloudMap(planets, CLOUD_MAP_SIZE)
-      .then((images) => renderer.loadCloudMap(images))
+      .then((images) => {
+        renderer.loadCloudMap(images);
+        thunderstorms.readClouds(images);
+      })
       .catch(() => showStatus("Earth's cloud map failed to load; Earth shows no clouds.")),
     loadStormTracks(planets).catch(() => showStatus('The storm tracks failed to load; Earth shows no hurricanes.')),
     loadCityLights(planets, renderer.widestTexture)
@@ -1912,6 +1957,7 @@ async function renewPicture() {
   const heldFrom = lastFrame;
   letGo();
   pulsarSound.hear([]);
+  thunder.silence();
   const photoLost = Boolean(photo);
   closePhoto();
   mapSlots.ignoreFetching();
@@ -1969,6 +2015,8 @@ function frame(now) {
     const shown = lineup ? lineupShown() : bodiesShown();
     const ground = lineup ? null : groundInView(shown);
     mapSlots?.approach(approachedMapped(shown, view.pixelAngle));
+    const lightning = lightningSeen(shown, paused() ? 0 : seconds);
+    hearThunder(lightning);
     renderer.renderEye({
       view,
       nebulae,
@@ -1981,6 +2029,7 @@ function frame(now) {
       bodies: shown,
       atmospheres: visibility.atmospheres,
       flash: flashingEyeStar(),
+      lightning,
       host: lineup ? hostBehindLineup() : hostEyeStar(),
       beyond: lineup ? null : seenThroughMouth(),
       craft: lineup ? [] : craftLit([...craftInView(), ...agency.inView()]),
@@ -2980,9 +3029,14 @@ motionBlurToggle.addEventListener('change', rememberMotionBlur);
 shipToolsToggle.addEventListener('change', shipToolsChanged);
 renderer?.hideLayers(hiddenLayers());
 createCheatsMenu({ openButton: $('[data-cheats-open]'), panel: $('[data-cheats]'), grid: $('[data-cheats-list]'), on: chosenCheats, changed: cheatChanged });
+recallThunderSound();
+thunderSoundToggle.addEventListener('change', thunderSoundChanged);
 recallPulsarSound();
 pulsarSoundToggle.addEventListener('change', pulsarSoundChanged);
-for (const gesture of ['pointerdown', 'keydown']) addEventListener(gesture, () => pulsarSoundToggle.checked && pulsarSound.wake(), { once: true });
+for (const gesture of ['pointerdown', 'keydown']) addEventListener(gesture, () => {
+  if (pulsarSoundToggle.checked) pulsarSound.wake();
+  if (thunderSoundToggle.checked) thunder.wake();
+}, { once: true });
 recallTrueSize();
 centimetresPerUnitShown = Number(trueSizeUnitSelect.value);
 trueSizeToggle.addEventListener('change', trueSizeChanged);

@@ -5,6 +5,7 @@ const ATMOSPHERES_STORAGE_KEY = 'sail-the-stars-atmospheres';
 
 export const VISIBILITY_LAYERS = [
   { key: 'atmospheres', name: 'Atmospheres', icon: 'icon-atmospheres', about: 'Air, haze, clouds and auroras. Off shows each world bare; rockets still feel the air.' },
+  { key: 'lightning', name: 'Lightning', icon: 'icon-lightning', about: 'Flashes and thunder from thunderstorms on Earth. Off at first if your device asks for less motion.', flashes: true },
   { key: 'stars', name: 'Stars', icon: 'icon-stars', about: 'Every star, the Sun included, and the Milky Way glow of stars too faint to see one by one. A hidden sun still lights its planets.' },
   { key: 'airyDisks', name: 'Airy disks', icon: 'icon-airy-disks', about: 'Stars, planets and moons too far away to show a disk: the eye sees each one only as a blur of light called an Airy disk. Off hides every one you are not close to.' },
   { key: 'spikes', name: 'Diffraction spikes', icon: 'icon-spikes', about: 'The rays the eye sees around bright stars and planets.' },
@@ -15,7 +16,8 @@ export const VISIBILITY_LAYERS = [
   { key: 'orbits', name: 'Orbits', icon: 'icon-orbits', about: 'The paths of planets and moons, and where spacecraft are. A rocket\'s whole-orbit view always shows those of the planets and larger moons.', hiddenAtFirst: true },
 ];
 
-const shownAtFirst = () => Object.fromEntries(VISIBILITY_LAYERS.map(({ key, hiddenAtFirst }) => [key, !hiddenAtFirst]));
+const prefersStillness = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const shownAtFirst = () => Object.fromEntries(VISIBILITY_LAYERS.map(({ key, hiddenAtFirst, flashes }) => [key, !hiddenAtFirst && !(flashes && prefersStillness())]));
 
 export function recallVisibility() {
   const shown = shownAtFirst();

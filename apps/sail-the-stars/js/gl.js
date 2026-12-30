@@ -99,6 +99,14 @@ function createColourTexture(gl, width, height) {
   return texture;
 }
 
+function createLightTexture(gl, width, height) {
+  const texture = createFloatTexture(gl, width, height);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R11F_G11F_B10F, width, height, 0, gl.RGB, gl.HALF_FLOAT, null);
+  return texture;
+}
+
+export const createLightTarget = (gl, width, height) => createTargetOf(gl, width, height, [createLightTexture(gl, width, height)]);
+
 export const createMaterialTarget = (gl, width, height) => createTargetOf(gl, width, height, [createFloatTexture(gl, width, height), createColourTexture(gl, width, height)]);
 
 export const createTarget = (gl, width, height, layers = 1) => createTargetOf(gl, width, height, Array.from({ length: layers }, () => createFloatTexture(gl, width, height)));
@@ -216,4 +224,22 @@ export function bindTextures(gl, program, textures) {
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.uniform1i(program.uniforms[name], unit);
   });
+}
+
+export function withTexturesBound(gl, bindings, drawing) {
+  const used = bindings.filter(([, texture]) => texture);
+  const before = used.map(([unit]) => {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    return gl.getParameter(gl.TEXTURE_BINDING_2D);
+  });
+  for (const [unit, texture] of used) {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+  }
+  drawing();
+  used.forEach(([unit], k) => {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, before[k]);
+  });
+  gl.activeTexture(gl.TEXTURE0);
 }
