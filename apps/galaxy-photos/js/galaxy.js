@@ -9,8 +9,8 @@ const share = (value) => value / 100;
 
 export const TELESCOPES = {
   hubble: {
-    psfSigma: 0.000519, haloRadius: 0.004, haloFraction: 0.07, wingRadius: 0.009, wingFraction: 0.14,
-    spikeLength: 0.003, spikeWidth: 0.0008, spikeStrength: 0.6, spikeDirections: 2, crossbar: 0,
+    psfSigma: 0.000519, haloRadius: 0.0065, haloFraction: 0.26, wingRadius: 0.009, wingFraction: 0.12,
+    spikeLength: 0.0035, spikeWidth: 0.0007, spikeStrength: 0.6, spikeDirections: 2, crossbar: 0,
     seeing: 0.0002, sky: 0.01, noise: 1,
   },
   jwst: {
@@ -33,7 +33,7 @@ export const TELESCOPES = {
 export function whiteBalanceOf(seed) {
   const random = createRandom(seed * 13 + 5);
   const warmth = -0.0146 + 0.045 * random.normal();
-  const greenness = 0.02 * random.normal();
+  const greenness = 0.007 * random.normal() - 0.004;
   return [Math.exp(warmth), Math.exp(greenness), Math.exp(-warmth)];
 }
 
@@ -69,9 +69,24 @@ export function morphologyOf(settings) {
     uGas: share(settings.gas),
     uDust: share(settings.dust),
     uDisorder: disorderOf(settings),
+    uArmStart: armStartOf(barShare > 0.04 ? DISK_SCALE * (0.45 + 0.85 * barShare) : 0),
   };
 }
 
+export function gasDiscOf(settings) {
+  const { uSeed, uArms, uPitch, uBarLength } = morphologyOf(settings);
+  const patchy = share(settings.flocculence);
+  return {
+    uSeed, uArms, uPitch, uBarLength,
+    uArmStart: armStartOf(uBarLength),
+    uArmForce: 0.07 * share(settings.armContrast) * (1 - 0.8 * patchy),
+    uBarForce: 0.12 * share(settings.bar),
+    uSelfGravity: 0.00012 + 0.00016 * patchy,
+    uBirthRate: 0.008 * (0.2 + share(settings.young)),
+  };
+}
+
+const armStartOf = (barLength) => Math.max(barLength, 0.3 * DISK_SCALE);
 const starFormingOf = ({ young }) => Math.min(1, share(young) / 0.5);
 
 export function resolvedSharesOf({ resolved, young }) {
@@ -104,7 +119,7 @@ export function lightingOf(settings) {
     uGasLight: 4,
     uClusterLight: 4,
     uThickness: thickness,
-    uDustOpacity: 25.1,
+    uDustOpacity: 17,
     uBulgeLight: bulgeLightOf(bulge),
     uBulgeRadius: bulgeRadius,
     uBulgeFlattening: bulgeFlattening,

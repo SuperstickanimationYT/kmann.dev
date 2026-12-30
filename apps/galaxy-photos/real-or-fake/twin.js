@@ -3,7 +3,7 @@ import { fakeSettingsFor } from './match.js';
 
 export const SHOWN_WIDTH = 800;
 export const SHOWN_HEIGHT = 600;
-const RENDER_SCALE = 2;
+const RENDER_SCALE = 1.28;
 
 const nextFrame = () => new Promise((resolve) => window.requestAnimationFrame(resolve));
 

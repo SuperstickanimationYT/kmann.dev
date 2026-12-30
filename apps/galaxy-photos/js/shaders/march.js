@@ -44,15 +44,15 @@ uniform vec2 uFineShift;
 const float FINE_TILE = ${FINE_TILE_KPC.toFixed(3)};
 const mat2 FINE_TURN = mat2(0.6, -0.8, 0.8, 0.6) * 2.37;
 
-const vec3 INNER_DISK_COLOUR = vec3(1.0, 0.975, 0.983);
-const vec3 OUTER_DISK_COLOUR = vec3(0.97, 0.98, 1.0);
-const vec3 BULGE_COLOUR = vec3(1.0, 0.98, 0.978);
-const vec3 AGED_TINT = vec3(1.0, 0.93, 0.82);
+const vec3 INNER_DISK_COLOUR = vec3(1.0, 0.97, 0.94);
+const vec3 OUTER_DISK_COLOUR = vec3(0.99, 0.98, 0.97);
+const vec3 BULGE_COLOUR = vec3(1.0, 0.965, 0.92);
+const vec3 AGED_TINT = vec3(1.0, 0.955, 0.885);
 const vec3 YOUNG_COLOUR = vec3(0.524, 0.764, 1.0);
 const vec3 GAS_COLOUR = vec3(1.0, 0.46, 0.56);
 const vec3 CLUSTER_COLOUR = vec3(0.72, 0.84, 1.0);
-const vec3 SCREEN_REDDENING = vec3(0.72, 1.0, 1.24);
-const vec3 MIXED_REDDENING = vec3(0.88, 1.0, 1.1);
+const vec3 SCREEN_REDDENING = vec3(0.56, 1.0, 1.42);
+const vec3 MIXED_REDDENING = vec3(0.72, 1.0, 1.24);
 
 float sech2(float x) {
   float c = cosh(clamp(x, -20.0, 20.0));

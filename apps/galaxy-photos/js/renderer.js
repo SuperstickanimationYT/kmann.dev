@@ -1,5 +1,6 @@
 import { bindTextures, createByteTarget, createContext, createProgram, createTarget, setUniforms } from './gl.js';
-import { blackLevelOf, lightingOf, morphologyOf, noiseLevelOf, resolvedSharesOf, TELESCOPES, whiteBalanceOf } from './galaxy.js';
+import { blackLevelOf, gasDiscOf, lightingOf, morphologyOf, noiseLevelOf, resolvedSharesOf, TELESCOPES, whiteBalanceOf } from './galaxy.js';
+import { createGasDisc } from './gas-disc.js';
 import { createStarFieldBuilder } from './merger/star-field.js';
 import { mergerLightingOf, mergerMorphologyOf } from './merger/look.js';
 import { buildSky } from './sky.js';
@@ -32,10 +33,9 @@ function describeAttributes(gl, layout, stride) {
   });
 }
 
-export function createRenderer(canvas) {
-  const gl = createContext(canvas);
-  if (!gl) return null;
+const MAX_ATTEMPTS = 3;
 
+function createPipeline(gl) {
   const mapProgram = createProgram(gl, FULLSCREEN_VERTEX, MAP_FRAGMENT);
   const mergerMapProgram = createProgram(gl, FULLSCREEN_VERTEX, MERGER_MAP_FRAGMENT);
   const marchProgram = createProgram(gl, FULLSCREEN_VERTEX, MARCH_FRAGMENT);
@@ -59,6 +59,7 @@ export function createRenderer(canvas) {
 
   const maps = createTarget(gl, MAP_SIZE, MAP_SIZE, 2);
   const starFields = createStarFieldBuilder(gl);
+  const gasDisc = createGasDisc(gl);
   const fine = createByteTarget(gl, FINE_SIZE, FINE_SIZE);
   const fineProgram = createProgram(gl, FULLSCREEN_VERTEX, FINE_FRAGMENT);
   gl.bindFramebuffer(gl.FRAMEBUFFER, fine.framebuffer);
@@ -108,12 +109,14 @@ export function createRenderer(canvas) {
     if (key === mapsKey) return;
     mapsKey = '';
     const starField = merger && starFields.build(merger);
+    if (!merger) yield* gasDisc.build(gasDiscOf(settings));
     const stripHeight = MAP_SIZE / MAP_STRIPS;
     for (let strip = 0; strip < MAP_STRIPS; strip++) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, maps.framebuffer);
       gl.viewport(0, 0, MAP_SIZE, MAP_SIZE);
       gl.useProgram(program.program);
       if (merger) bindTextures(gl, program, { uStarLight: starField.light, uMembers: starField.members });
+      else bindTextures(gl, program, { uGasDisc: gasDisc.texture() });
       setUniforms(gl, program, morphology);
       gl.enable(gl.SCISSOR_TEST);
       gl.scissor(0, strip * stripHeight, MAP_SIZE, stripHeight);
@@ -272,8 +275,38 @@ export function createRenderer(canvas) {
     return flat;
   }
 
-  async function renderToBlob(settings, width, height, nextFrame, merger = null) {
-    const flat = await renderToCanvas(settings, width, height, nextFrame, merger);
+  return { render, renderToCanvas };
+}
+
+export function createRenderer(canvas) {
+  const gl = createContext(canvas);
+  if (!gl) return null;
+  let pipeline = createPipeline(gl);
+  canvas.addEventListener('webglcontextlost', (event) => event.preventDefault());
+  canvas.addEventListener('webglcontextrestored', () => {
+    createContext(canvas);
+    pipeline = createPipeline(gl);
+  });
+
+  const render = (...request) => pipeline.render(...request);
+
+  async function renderToCanvas(settings, width, height, nextFrame, merger = null) {
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+      while (gl.isContextLost()) await nextFrame();
+      const used = pipeline;
+      const uninterrupted = () => !gl.isContextLost() && used === pipeline;
+      try {
+        const flat = await used.renderToCanvas(settings, width, height, nextFrame, merger);
+        if (uninterrupted()) return flat;
+      } catch (error) {
+        if (uninterrupted()) throw error;
+      }
+    }
+    throw new Error('The graphics context kept resetting during the render');
+  }
+
+  async function renderToBlob(...request) {
+    const flat = await renderToCanvas(...request);
     return new Promise((resolve) => flat.toBlob(resolve, 'image/png'));
   }
 

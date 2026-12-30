@@ -24,10 +24,10 @@ const vec3 WAVELENGTH = vec3(1.22, 1.0, 0.8);
 vec3 psfCore(vec2 offset) {
   vec3 sigma = uPsfSigma * mix(vec3(1.0), WAVELENGTH, 0.35);
   vec3 core = exp(-dot(offset, offset) / (2.0 * sigma * sigma)) / (6.2831853 * sigma * sigma);
-  vec3 haloRadius = uHaloRadius * WAVELENGTH;
+  vec3 haloRadius = uHaloRadius * mix(vec3(1.0), WAVELENGTH, 0.3);
   vec3 haloSpread = 1.0 + dot(offset, offset) / (haloRadius * haloRadius);
   vec3 halo = 1.0 / (haloSpread * haloSpread * 3.1415927 * haloRadius * haloRadius);
-  vec3 wingRadius = uWingRadius * WAVELENGTH;
+  vec3 wingRadius = uWingRadius * mix(vec3(1.0), WAVELENGTH, 0.3);
   vec3 wingSpread = 1.0 + dot(offset, offset) / (wingRadius * wingRadius);
   vec3 wing = 0.5 / (wingSpread * sqrt(wingSpread) * 3.1415927 * wingRadius * wingRadius);
   return (1.0 - uHaloFraction - uWingFraction) * core + uHaloFraction * halo + uWingFraction * wing;
@@ -75,6 +75,7 @@ void main() {
 
 export const STAR_FRAGMENT = `#version 300 es
 precision highp float;
+precision highp int;
 
 in vec2 vOffset;
 in float vFlux;
@@ -89,6 +90,33 @@ uniform float uSpikeRoll;
 uniform float uCrossbarStrength;
 
 ${PSF}
+${NOISE}
+
+const float FRINGE_SPACING = 11.0;
+const float FILTER_WIDTH = 0.09;
+
+vec3 fringes(float distanceAlong) {
+  vec3 seen = vec3(0.0);
+  for (float i = -1.0; i <= 1.0; i++) {
+    vec3 wavelength = WAVELENGTH * (1.0 + FILTER_WIDTH * i);
+    vec3 wave = sin(3.1415927 * distanceAlong / (wavelength * FRINGE_SPACING * uSpikeLength) + 0.9);
+    seen += wave * wave;
+  }
+  return 0.55 + 0.3 * seen;
+}
+
+vec3 haloRays(vec2 offset) {
+  float radius = max(length(offset), 1e-3);
+  vec2 direction = offset / radius;
+  float outward = radius / uWingRadius;
+  vec3 rays = vec3(0.0);
+  for (int channel = 0; channel < 3; channel++) {
+    float scaled = outward / mix(1.0, WAVELENGTH[channel], 0.35);
+    float ray = gradientNoise(direction * (9.0 + 0.10 * scaled), 71u) + 0.8 * gradientNoise(direction * (23.0 + 0.25 * scaled), 73u);
+    rays[channel] = exp(0.75 * ray * smoothstep(0.3, 2.0, outward));
+  }
+  return rays;
+}
 
 vec3 spike(vec2 offset, float angle) {
   vec2 along = vec2(cos(angle), sin(angle));
@@ -97,12 +125,11 @@ vec3 spike(vec2 offset, float angle) {
   float width = uSpikeWidth;
   vec3 reach = uSpikeLength * WAVELENGTH;
   vec3 falloff = 1.0 / pow(1.0 + distanceAlong / reach, vec3(1.5)) * exp(-distanceAlong / (14.0 * reach));
-  vec3 ripple = 0.94 + 0.06 * cos(distanceAlong / (WAVELENGTH * 1.7));
-  return exp(-distanceAcross * distanceAcross / (2.0 * width * width)) * falloff * ripple / (reach * width * ${SPIKE_SPREAD});
+  return exp(-distanceAcross * distanceAcross / (2.0 * width * width)) * falloff * fringes(distanceAlong) / (reach * width * ${SPIKE_SPREAD});
 }
 
 void main() {
-  vec3 light = psfCore(vOffset);
+  vec3 light = psfCore(vOffset) * (uSpikeStrength > 0.0 ? haloRays(vOffset) : vec3(1.0));
   if (uSpikeStrength > 0.0) {
     vec3 spikes = vec3(0.0);
     for (float i = 0.0; i < 3.0; i++) {

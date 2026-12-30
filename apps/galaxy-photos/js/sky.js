@@ -19,6 +19,8 @@ function blackbodyColour(kelvin) {
   return [red / brightest, green / brightest, blue / brightest];
 }
 
+const starColour = (kelvin) => blackbodyColour(kelvin).map((channel) => DETECTOR_WHITE_SHARE + (1 - DETECTOR_WHITE_SHARE) * channel);
+
 function fieldStars(random, amount) {
   const crowding = Math.exp(FIELD_CROWDING_SPREAD * random.normal());
   const count = Math.round(MOST_FIELD_STARS * amount ** 1.5 * crowding);
@@ -30,7 +32,15 @@ function fieldStars(random, amount) {
     stars.push({
       place: [random.between(-0.5, 0.5) * ASPECT, random.between(-0.5, 0.5)],
       flux,
-      colour: blackbodyColour(kelvin).map((channel) => DETECTOR_WHITE_SHARE + (1 - DETECTOR_WHITE_SHARE) * channel),
+      colour: starColour(kelvin),
+    });
+  }
+  const foreground = random.next() < 0.4 ? random.integer(1, 3) : 0;
+  for (let i = 0; i < foreground; i++) {
+    stars.push({
+      place: [random.between(-0.5, 0.5) * ASPECT, random.between(-0.5, 0.5)],
+      flux: 10 ** random.between(-2.9, -1.3),
+      colour: starColour(random.pick([[3900, 2], [5800, 2], [7500, 3], [10000, 4], [16000, 3]])),
     });
   }
   return stars;

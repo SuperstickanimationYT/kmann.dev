@@ -79,9 +79,10 @@ void main() {
 
   float peak = max(max(stretched.r, stretched.g), stretched.b);
   float shoulder = (1.0 - exp(-1.4 * peak)) / max(peak, 1e-6);
-  vec3 colour = mix(stretched * shoulder, vec3(1.0), smoothstep(1.2, 5.0, peak) * 0.85);
+  vec3 colour = mix(stretched * shoulder, vec3(1.0), smoothstep(1.1, 3.0, peak) * 0.95);
 
-  colour = min(PRINT_BRIGHTNESS * pow(colour, vec3(PRINT_CONTRAST)), 1.0);
+  float highlight = smoothstep(0.55, 0.95, max(max(colour.r, colour.g), colour.b));
+  colour = min(mix(PRINT_BRIGHTNESS, 1.06, highlight) * pow(colour, vec3(PRINT_CONTRAST)), 1.0);
   colour = uBlackLevel + (1.0 - uBlackLevel) * colour;
   outColour = vec4(clamp(colour, 0.0, 1.0), 1.0);
 }

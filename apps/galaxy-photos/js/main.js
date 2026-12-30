@@ -89,6 +89,11 @@ function showStatus(message) {
 }
 
 const renderer = createRenderer(preview);
+preview.addEventListener('webglcontextlost', () => {
+  job = null;
+  showStatus('Graphics reset. Redrawing…');
+});
+preview.addEventListener('webglcontextrestored', () => redraw());
 let job = null;
 let pumping = false;
 let timeline = null;
@@ -151,7 +156,8 @@ async function pump() {
   pumping = true;
   while (job) {
     const current = job;
-    const { done } = current.next();
+    const { done, value: gasSimulated } = current.next();
+    showStatus(gasSimulated ? `Simulating the gas: ${Math.round(100 * gasSimulated)}%` : null);
     if (done && job === current) job = null;
     await nextFrame();
   }

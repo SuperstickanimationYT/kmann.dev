@@ -1,11 +1,12 @@
 {
-  "bytes": 15358982,
+  "bytes": 15378459,
   "files": [
     "./",
     "real-or-fake/",
     "data/merger-snapshots.bin",
     "index.html",
     "js/galaxy.js",
+    "js/gas-disc.js",
     "js/gl.js",
     "js/main.js",
     "js/merger/density.js",
@@ -20,6 +21,7 @@
     "js/renderer.js",
     "js/shaders/fine.js",
     "js/shaders/finish.js",
+    "js/shaders/gas-disc.js",
     "js/shaders/map.js",
     "js/shaders/march.js",
     "js/shaders/merger-map.js",
