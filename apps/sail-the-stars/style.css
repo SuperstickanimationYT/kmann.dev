@@ -877,6 +877,25 @@ body.studio {
   background: var(--btn-pressed-alt);
 }
 
+.fh-time {
+  max-height: calc(100% - var(--dock-height) - 24px);
+  overflow-y: auto;
+}
+
+.fh-time .fh-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: var(--sp-8);
+}
+
+.fh-time .fh-time-pace {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 4fr) minmax(0, 3fr);
+}
+
+.fh-time .fh-actions button {
+  padding-inline: var(--sp-6);
+}
+
 /* C8 Input, date variant: the date in Barlow; the label as a label */
 .fh-time-date {
   display: grid;

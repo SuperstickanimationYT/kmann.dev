@@ -147,8 +147,22 @@ export function playFrom(simMs) {
   step = REAL_TIME_STEP;
 }
 
+const PRESENT_WITHIN_MS = 60000;
+const atPresent = () => realTime() && Math.abs(ownMs() - Date.now()) < PRESENT_WITHIN_MS;
+let leftForNow = null;
+
 export function backToNow() {
+  if (!atPresent()) leftForNow = { simMs: ownMs(), step };
   playFrom(Date.now());
+}
+
+export const canUndoNow = () => leftForNow !== null;
+
+export function undoNow() {
+  if (!leftForNow) return;
+  reanchor(leftForNow.simMs);
+  step = leftForNow.step;
+  leftForNow = null;
 }
 
 export const describeRate = () => describeStep(step);
