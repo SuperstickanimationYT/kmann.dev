@@ -1802,6 +1802,9 @@ const float STORM_PATTERN_LAYER = ${STORM_PATTERN_LAYER}.0;
 const float STORM_PATTERN_TEXELS = CLOUD_MAP_SIZE.x / STORM_PATTERNS;
 const float STORM_COARSEST_LOD = 6.0;
 const float STORM_CLEARS_AROUND = 0.85;
+const float STORM_PRESENT_FROM = 0.3;
+const float STORM_WEAKEST_LOWEST_TOP = 0.7;
+const float STORM_TOP_SOFTNESS = 0.25;
 const float STORM_FRAYING = 0.25;
 const float STORM_CELL = 1.6e-3;
 const float STORM_CELL_CONTRAST = 0.35;
@@ -1829,7 +1832,7 @@ void findStormNear(vec3 local) {
   stormShare = 0.0;
   if (cloudsSimulated()) return;
   for (int i = 0; i < uStormCount; i++) if (dot(local, uStormPlace[i].xyz) > uStormLook[i].x) stormNear = i;
-  if (stormNear >= 0) stormShare = uStormEye[stormNear].y * smoothstep(1.0, 0.7, distance(local, uStormPlace[stormNear].xyz) / uStormPlace[stormNear].w);
+  if (stormNear >= 0) stormShare = smoothstep(0.0, STORM_PRESENT_FROM, uStormEye[stormNear].y) * smoothstep(1.0, 0.7, distance(local, uStormPlace[stormNear].xyz) / uStormPlace[stormNear].w);
 }
 
 vec2 stormPlace(vec3 local, vec4 place, vec4 look) {
@@ -1852,8 +1855,10 @@ vec2 withStorm(vec3 local, vec2 mapped, float footprint) {
   float fromEye = outward * place.w / (eye.z * eyeFlare);
   float blur = 0.5 * footprint / eye.z;
   float wall = mix(1.0, smoothstep(0.75 - blur, 1.15 + blur, fromEye), eye.w);
-  float stormy = cover * wall * eye.y;
-  float cleared = mapped.x * (1.0 - STORM_CLEARS_AROUND * stormShare) * mix(1.0, wall, eye.y);
+  float present = smoothstep(0.0, STORM_PRESENT_FROM, eye.y);
+  float lowestTop = mix(STORM_WEAKEST_LOWEST_TOP, -STORM_TOP_SOFTNESS, eye.y);
+  float stormy = cover * wall * present * smoothstep(lowestTop, lowestTop + STORM_TOP_SOFTNESS, tops);
+  float cleared = mapped.x * (1.0 - STORM_CLEARS_AROUND * stormShare) * mix(1.0, wall, present);
   return vec2(max(cleared, stormy), mix(mapped.y, tops, smoothstep(0.0, 0.3, stormy))) * uCloudMapOn;
 }
 
