@@ -2,16 +2,16 @@ import { createRandom } from './random.js';
 
 const CAMERA = {
   telescope: 'hubble',
-  exposure: 51,
-  stretch: 27,
-  noise: 30,
-  saturation: 125,
+  exposure: 63,
+  stretch: 11,
+  noise: 15,
+  saturation: 134,
   stars: 15,
   background: 15,
   resolved: 70,
 };
 
-const VIEW = { inclination: 35, angle: 20, size: 65 };
+const VIEW = { inclination: 35, angle: 20, size: 100, offsetX: 0, offsetY: 0 };
 
 export const PRESETS = {
   grand: {
@@ -37,7 +37,7 @@ export const PRESETS = {
   edgeOn: {
     label: 'Edge-on spiral (like NGC 891)',
     shape: { arms: 2, pitch: 14, armContrast: 50, flocculence: 40, bar: 0, bulge: 45, flattening: 35, disk: 80, young: 50, gas: 40, dust: 85, thickness: 28 },
-    view: { inclination: 88, angle: 35, size: 80 },
+    view: { inclination: 88, angle: 35, size: 105 },
   },
   lenticular: {
     label: 'Lenticular (S0)',
@@ -46,7 +46,7 @@ export const PRESETS = {
   elliptical: {
     label: 'Elliptical (E3)',
     shape: { arms: 2, pitch: 15, armContrast: 0, flocculence: 0, bar: 0, bulge: 100, flattening: 30, disk: 0, young: 0, gas: 0, dust: 0, thickness: 50 },
-    view: { inclination: 60, angle: 20, size: 55 },
+    view: { inclination: 60, angle: 20, size: 80 },
   },
 };
 
@@ -61,6 +61,9 @@ const LIMITS = {
   disk: [0, 100], young: [0, 100], gas: [0, 100], dust: [0, 100], thickness: [0, 100],
 };
 
+const FRAMING = [75, 200];
+const OFF_CENTRE = 0.07;
+
 export function randomGalaxy(seed, camera) {
   const random = createRandom(seed);
   const name = random.pick(PRESET_WEIGHTS);
@@ -71,9 +74,9 @@ export function randomGalaxy(seed, camera) {
     shape[field] = Math.round(Math.min(high, Math.max(low, shape[field] + wobble)));
   }
   if (name !== 'barred' && random.next() < 0.3 && shape.young > 0) shape.bar = random.integer(20, 60);
-  const view = PRESETS[name].view ?? {
-    inclination: Math.round((Math.acos(random.between(0.08, 1)) * 180) / Math.PI),
-    size: random.integer(50, 85),
-  };
-  return { ...camera, ...shape, ...view, angle: random.integer(0, 359), seed };
+  const inclination = name === 'edgeOn' ? random.integer(79, 90) : Math.round((Math.acos(random.between(0.12, 1)) * 180) / Math.PI);
+  const size = random.integer(...FRAMING);
+  const offsetX = Number((OFF_CENTRE * random.normal()).toFixed(2));
+  const offsetY = Number((OFF_CENTRE * random.normal()).toFixed(2));
+  return { ...camera, ...shape, inclination, size, offsetX, offsetY, angle: random.integer(0, 359), seed };
 }

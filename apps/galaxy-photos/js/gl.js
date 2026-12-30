@@ -5,32 +5,38 @@ export function createContext(canvas) {
   return gl;
 }
 
-function compile(gl, type, source) {
+function startCompiling(gl, type, source) {
   const shader = gl.createShader(type);
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    const log = gl.getShaderInfoLog(shader);
-    gl.deleteShader(shader);
-    throw new Error(log);
-  }
   return shader;
 }
 
-export function createProgram(gl, vertexSource, fragmentSource) {
-  const program = gl.createProgram();
-  gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, vertexSource));
-  gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, fragmentSource));
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
-
+function finishLinking(gl, program, shaders) {
+  if (gl.isContextLost()) return {};
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error([...shaders.map((shader) => gl.getShaderInfoLog(shader)), gl.getProgramInfoLog(program)].join('\n'));
   const uniforms = {};
   const count = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS);
   for (let i = 0; i < count; i++) {
     const { name } = gl.getActiveUniform(program, i);
     uniforms[name.replace(/\[0\]$/, '')] = gl.getUniformLocation(program, name);
   }
-  return { program, uniforms };
+  return uniforms;
+}
+
+export function createProgram(gl, vertexSource, fragmentSource) {
+  const program = gl.createProgram();
+  const shaders = [startCompiling(gl, gl.VERTEX_SHADER, vertexSource), startCompiling(gl, gl.FRAGMENT_SHADER, fragmentSource)];
+  shaders.forEach((shader) => gl.attachShader(program, shader));
+  gl.linkProgram(program);
+  let uniforms = null;
+  return {
+    program,
+    get uniforms() {
+      uniforms ??= finishLinking(gl, program, shaders);
+      return uniforms;
+    },
+  };
 }
 
 export function setUniforms(gl, { uniforms }, values) {

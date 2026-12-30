@@ -2,12 +2,13 @@ import { createRandom } from './random.js';
 import { galaxyExtent, projectToFrame } from './galaxy.js';
 
 const ASPECT = 4 / 3;
-const MOST_FIELD_STARS = 260;
-const MOST_BACKGROUND_GALAXIES = 900;
+const MOST_FIELD_STARS = 1630;
+const MOST_BACKGROUND_GALAXIES = 7550;
 const STAR_COUNT_SLOPE = 0.32;
-const FAINTEST_STAR = 0.0000025;
-const MOST_MAGNITUDES_BRIGHTER = 8.5;
-const DETECTOR_WHITE_SHARE = 0.4;
+const FAINTEST_STAR = 0.0000004;
+const MOST_MAGNITUDES_BRIGHTER = 10.6;
+const DETECTOR_WHITE_SHARE = 0.15;
+const FIELD_CROWDING_SPREAD = 0.5;
 
 function blackbodyColour(kelvin) {
   const t = kelvin / 100;
@@ -18,8 +19,11 @@ function blackbodyColour(kelvin) {
   return [red / brightest, green / brightest, blue / brightest];
 }
 
+const starColour = (kelvin) => blackbodyColour(kelvin).map((channel) => DETECTOR_WHITE_SHARE + (1 - DETECTOR_WHITE_SHARE) * channel);
+
 function fieldStars(random, amount) {
-  const count = Math.round(MOST_FIELD_STARS * amount ** 1.5);
+  const crowding = Math.exp(FIELD_CROWDING_SPREAD * random.normal());
+  const count = Math.round(MOST_FIELD_STARS * amount ** 1.5 * crowding);
   const stars = [];
   for (let i = 0; i < count; i++) {
     const magnitudesBrighter = Math.min(MOST_MAGNITUDES_BRIGHTER, -Math.log10(Math.max(random.next(), 1e-9)) / STAR_COUNT_SLOPE);
@@ -28,33 +32,41 @@ function fieldStars(random, amount) {
     stars.push({
       place: [random.between(-0.5, 0.5) * ASPECT, random.between(-0.5, 0.5)],
       flux,
-      colour: blackbodyColour(kelvin).map((channel) => DETECTOR_WHITE_SHARE + (1 - DETECTOR_WHITE_SHARE) * channel),
+      colour: starColour(kelvin),
+    });
+  }
+  const foreground = random.next() < 0.4 ? random.integer(1, 3) : 0;
+  for (let i = 0; i < foreground; i++) {
+    stars.push({
+      place: [random.between(-0.5, 0.5) * ASPECT, random.between(-0.5, 0.5)],
+      flux: 10 ** random.between(-2.9, -1.3),
+      colour: starColour(random.pick([[3900, 2], [5800, 2], [7500, 3], [10000, 4], [16000, 3]])),
     });
   }
   return stars;
 }
 
 function backgroundGalaxy(random, place, kind) {
-  const nearness = random.next() ** 3.2;
-  const halfLight = 0.0011 + 0.024 * nearness * random.between(0.6, 1.2);
+  const nearness = random.next() ** 18;
+  const halfLight = 0.000541 + 0.0011 * random.next() ** 2 + 0.0133 * nearness * random.between(0.5, 1.2);
   const index = kind === 'elliptical' ? 4 : random.pick([[1, 4], [2, 1]]);
   const axisRatio = kind === 'elliptical' ? random.between(0.55, 1) : Math.max(0.12, Math.abs(Math.cos(random.between(0, Math.PI / 2))));
   const scale = halfLight / (2 * index - 0.327) ** index;
-  const surfaceBrightness = random.between(0.04, 0.28) * (0.5 + nearness);
-  const reddening = 1 - nearness;
+  const surfaceBrightness = 0.0681 * 10 ** random.between(0, 1.15) * (1 + 0.6 * nearness);
+  const reddening = 0.631 * random.next() ** 2;
   const colour = {
-    elliptical: [1, random.between(0.72, 0.82) - 0.15 * reddening, random.between(0.5, 0.6) - 0.2 * reddening],
-    spiral: [random.between(0.85, 1), random.between(0.82, 0.92) - 0.12 * reddening, random.between(0.75, 0.95) - 0.25 * reddening],
-    starburst: [random.between(0.7, 0.85), random.between(0.8, 0.92), 1],
+    elliptical: [1, random.between(0.7, 0.85) - 0.3 * reddening, random.between(0.5, 0.65) - 0.4 * reddening],
+    spiral: [1, random.between(0.84, 0.96) - 0.2 * reddening, random.between(0.72, 1) - 0.4 * reddening],
+    starburst: [random.between(0.72, 0.92), random.between(0.82, 0.92), 1],
   }[kind];
   const spiralDetail = kind === 'spiral' && halfLight > 0.004;
   return {
     place,
     flux: surfaceBrightness * 2 * Math.PI * axisRatio * (halfLight / 1.68) ** 2,
-    colour: colour.map((channel) => Math.max(0.15, channel)),
+    colour: colour.map((channel) => Math.max(0.141, channel)),
     shape: [scale, axisRatio, random.between(0, Math.PI), index],
     detail: [
-      spiralDetail ? random.between(0.35, 0.8) : 0,
+      spiralDetail ? random.between(0.1, 0.45) : 0,
       kind === 'elliptical' ? 0 : random.between(0.05, kind === 'starburst' ? 0.1 : 0.35),
       random.between(2, 4.5) * (random.next() < 0.5 ? -1 : 1),
       random.between(0, 2 * Math.PI),
@@ -63,11 +75,12 @@ function backgroundGalaxy(random, place, kind) {
 }
 
 function backgroundGalaxies(random, amount) {
-  const count = Math.round(MOST_BACKGROUND_GALAXIES * amount ** 1.4);
+  const crowding = Math.exp(FIELD_CROWDING_SPREAD * random.normal());
+  const count = Math.round(MOST_BACKGROUND_GALAXIES * amount ** 1.4 * crowding);
   const groups = Array.from({ length: random.integer(0, 3) }, () => [random.between(-0.5, 0.5) * ASPECT, random.between(-0.5, 0.5)]);
   const galaxies = [];
   for (let i = 0; i < count; i++) {
-    const grouped = groups.length && random.next() < 0.25;
+    const grouped = groups.length && random.next() < 0.12;
     const centre = grouped ? groups[random.integer(0, groups.length - 1)] : null;
     const place = centre
       ? [centre[0] + random.normal() * 0.035, centre[1] + random.normal() * 0.035]

@@ -140,7 +140,15 @@
         </label>
         <label class="gx-field">
           <span>Size in frame <output></output></span>
-          <input type="range" name="size" min="0" max="100" step="1">
+          <input type="range" name="size" min="0" max="200" step="1">
+        </label>
+        <label class="gx-field">
+          <span>Move left or right <output></output></span>
+          <input type="range" name="offsetX" min="-0.4" max="0.4" step="0.01">
+        </label>
+        <label class="gx-field">
+          <span>Move down or up <output></output></span>
+          <input type="range" name="offsetY" min="-0.4" max="0.4" step="0.01">
         </label>
       </fieldset>
 
@@ -198,9 +206,10 @@
     </div>
 
     <p class="gx-about">
-      No AI here. Every galaxy is built by a procedural algorithm: spiral-arm math, noise and a simulated
-      telescope, written by hand. Nothing is learned from photos; real Hubble images appear only in the
-      guessing game, for comparison. For a model that learns from example pictures, see
+      No AI here. Every galaxy is built by a procedural algorithm: a simulation of gas swirling through
+      spiral arms and being blown apart by supernovas, plus noise and a simulated telescope. No learned model draws anything and no photo is copied in. The settings were tuned by
+      comparing batches of galaxies with real Hubble photos, using a classifier as a critic. Real photos
+      appear only in the guessing game. For a model that learns from example pictures, see
       <a href="../planet-markov/">Markov Pictures</a>.
     </p>
     <p class="studio-footer"><a href="../../about.html">About me</a> &middot; &copy; 2026 kmann314</p>
