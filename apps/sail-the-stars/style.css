@@ -878,7 +878,7 @@ body.studio {
 }
 
 .fh-time {
-  max-height: calc(100% - var(--dock-height) - 24px);
+  max-height: calc(100% - var(--dock-height) + 20px);
   overflow-y: auto;
 }
 
