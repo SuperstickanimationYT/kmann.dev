@@ -1275,7 +1275,13 @@ float terrain(vec3 p) {
 uniform vec4 uBodyPlace[${MAX_BODIES}];
 uniform int uBodyCount;
 uniform vec4 uBodySun[${MAX_BODIES}];
-uniform vec4 uBodyEclipser[${MAX_BODIES * 2}];
+layout(std140) uniform BodySurroundings {
+  vec4 uBodyEclipser[${MAX_BODIES * 2}];
+  vec4 uBodyOtherSun[${MAX_BODIES * OTHER_SUNS_PER_BODY}];
+  vec4 uStormPlace[${MAX_STORMS}];
+  vec4 uStormLook[${MAX_STORMS}];
+  vec4 uStormEye[${MAX_STORMS}];
+};
 uniform float uSunVisible;
 uniform float uSunSeen;
 uniform float uCoronaShown;
@@ -1302,7 +1308,6 @@ uniform vec4 uBodyLook[${MAX_BODIES}];
 uniform vec4 uBodyMap[${MAX_BODIES}];
 uniform vec4 uBodyGlow[${MAX_BODIES}];
 uniform vec4 uBodyLamp[${MAX_BODIES}];
-uniform vec4 uBodyOtherSun[${MAX_BODIES * OTHER_SUNS_PER_BODY}];
 uniform vec3 uStarlight;
 const int OTHER_SUNS_PER_BODY = ${OTHER_SUNS_PER_BODY};
 
@@ -1817,9 +1822,6 @@ const float STORM_RELIEF = 0.8;
 const float STORM_LOW_TOPS_DIMMING = 0.2;
 
 uniform int uStormCount;
-uniform vec4 uStormPlace[${MAX_STORMS}];
-uniform vec4 uStormLook[${MAX_STORMS}];
-uniform vec4 uStormEye[${MAX_STORMS}];
 int stormNear = -1;
 float stormShare = 0.0;
 float eyeFlare = 1.0;

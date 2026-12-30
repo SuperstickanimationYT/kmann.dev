@@ -1,7 +1,7 @@
 import { compileVariantForTarget, createByteTarget, createContext, createFloatTexture, createFullFloatTarget, createPrograms, createMaterialTarget, createSurfaceTarget, createTarget, setUniforms, startProgram, withStencil } from './gl.js';
 import { createInventedGround } from './invented-ground.js';
 import { SIMULATED_CLOUD_MAPS } from './clouds.js';
-import { stormsMovedKm } from './hurricanes.js';
+import { MAX_STORMS, stormsMovedKm } from './hurricanes.js';
 import {
   ARMED_NORMAL, BAR_ANGLE, BAR_ANGULAR_SPEED, DISK, DUST_AT_SUN, LY_PER_PC, MAP_HALF_WIDTH, MAP_SIZE, PC_PER_YEAR_PER_KM_S,
   positionSeenAt, starYears, SUN_RADIUS,
@@ -547,12 +547,21 @@ function angularRadiusOf(body, distanceKm) {
 
 const edgeOn = (body, direction) => body.kind === 'mirror' && Math.abs(body.north[0] * direction[0] + body.north[1] * direction[1] + body.north[2] * direction[2]) < MIRROR_OCCLUDES_FROM_COSINE;
 
+const SURROUNDINGS_BINDING = 0;
+const SURROUNDINGS_LAYOUT = { eclipsers: MAX_BODIES * ECLIPSERS_PER_BODY, otherSuns: MAX_BODIES * OTHER_SUNS_PER_BODY, stormPlaces: MAX_STORMS, stormLooks: MAX_STORMS, stormEyes: MAX_STORMS };
+
+function bodySurroundings() {
+  const values = new Float32Array(4 * Object.values(SURROUNDINGS_LAYOUT).reduce((sum, count) => sum + count, 0));
+  let start = 0;
+  const parts = Object.entries(SURROUNDINGS_LAYOUT).map(([name, count]) => [name, values.subarray(start, (start += 4 * count))]);
+  return { values, ...Object.fromEntries(parts) };
+}
+
 function bodyArrays(shown, { slotOf, reliefs, shapes }, giants, { starGlow }) {
   const arrays = {
     uBodyPlace: new Float32Array(MAX_BODIES * 4),
     uBodyOccluder: new Float32Array(MAX_BODIES * 4),
     uBodySun: new Float32Array(MAX_BODIES * 4),
-    uBodyEclipser: new Float32Array(MAX_BODIES * ECLIPSERS_PER_BODY * 4),
     uBodyNorth: new Float32Array(MAX_BODIES * 3),
     uBodyFlattening: new Float32Array(MAX_BODIES),
     uBodyNarrowing: new Float32Array(MAX_BODIES * 4),
@@ -562,10 +571,10 @@ function bodyArrays(shown, { slotOf, reliefs, shapes }, giants, { starGlow }) {
     uBodyMap: new Float32Array(MAX_BODIES * 4),
     uBodyGlow: new Float32Array(MAX_BODIES * 4),
     uBodyLamp: new Float32Array(MAX_BODIES * 4),
-    uBodyOtherSun: new Float32Array(MAX_BODIES * OTHER_SUNS_PER_BODY * 4),
     uBodyClouds: new Float32Array(MAX_BODIES * 4),
     uBodySurface: new Float32Array(MAX_BODIES * 4),
   };
+  const surroundings = bodySurroundings();
   const ringed = shown.findIndex(({ body }) => body.rings);
   const ringedBody = shown[ringed]?.body;
   const rings = { uRingedBody: { int: ringed }, uRingedBodyKm: ringedBody ? (ringedBody.radiusKm * SATURN_RING_OUTER_KM) / ringedBody.ringOuterKm : 0 };
@@ -583,7 +592,7 @@ function bodyArrays(shown, { slotOf, reliefs, shapes }, giants, { starGlow }) {
     arrays.uBodyOccluder.set([...direction, star || body.shades || edgeOn(body, direction) ? 0 : angularRadius], i * 4);
     arrays.uBodySun.set([...body.sunward, body.sunAngularRadius], i * 4);
     body.eclipsers.forEach(({ offsetKm: eclipserKm, radiusKm, reddens }, k) =>
-      arrays.uBodyEclipser.set([...eclipserKm.map((value) => value / body.radiusKm), ((reddens ? REDDENING_ECLIPSER_SIGN : 1) * radiusKm) / body.radiusKm], (i * ECLIPSERS_PER_BODY + k) * 4));
+      surroundings.eclipsers.set([...eclipserKm.map((value) => value / body.radiusKm), ((reddens ? REDDENING_ECLIPSER_SIGN : 1) * radiusKm) / body.radiusKm], (i * ECLIPSERS_PER_BODY + k) * 4));
     arrays.uBodyNorth.set(body.north, i * 3);
     arrays.uBodyFlattening[i] = body.flattening ?? 0;
     arrays.uBodySurface.set([body.invented?.wet ? 1 : 0, body.invented?.openSea ?? (mapped ? body.ground?.craters ?? 0 : 0), body.thickAir?.dayKelvin ?? 0, body.radiusKm], i * 4);
@@ -594,7 +603,7 @@ function bodyArrays(shown, { slotOf, reliefs, shapes }, giants, { starGlow }) {
     arrays.uBodyGlow.set([...(body.shines ? MIRROR_GLOW : body.glow ?? NO_GLOW), 1 - (body.lightShare ?? 1)], i * 4);
     arrays.uBodyLamp.set([...(body.lamp ?? UNLIT_LAMP), body.tideLocked ? 1 : 0], i * 4);
     (body.otherSuns ?? []).slice(0, OTHER_SUNS_PER_BODY).forEach(({ toward, visualShare, kelvin }, k) =>
-      arrays.uBodyOtherSun.set([...toward.map((value) => value * visualShare), kelvin], (i * OTHER_SUNS_PER_BODY + k) * 4));
+      surroundings.otherSuns.set([...toward.map((value) => value * visualShare), kelvin], (i * OTHER_SUNS_PER_BODY + k) * 4));
     arrays.uBodyClouds.set([body.invented?.cloudMap ?? EARTH_CLOUDS, body.cloudTurn ?? 0, body.invented?.cloudiness ?? body.invented?.terrain?.cloudiness ?? 1, body.tideLocked ? 1 : 0], i * 4);
     arrays.uBodyMap.set([
       slot,
@@ -603,21 +612,20 @@ function bodyArrays(shown, { slotOf, reliefs, shapes }, giants, { starGlow }) {
       shownAsPoint(body) ? flashingBrightness(pointMagnitude(body, offsetKm), flash) : 0,
     ], i * 4);
   });
-  return { arrays, count: shown.length, rings };
+  const stormCount = placeStorms(shown, surroundings);
+  return { arrays, count: shown.length, rings, surroundings: surroundings.values, stormCount };
 }
 
 const inCloudFrame = ([x, y, z], turn) => [x * Math.cos(turn) + y * Math.sin(turn), y * Math.cos(turn) - x * Math.sin(turn), z];
 
-function stormUniforms(shown) {
-  const stormy = shown.find(({ body }) => body.storms?.length)?.body;
-  if (!stormy) return { uStormCount: { int: 0 } };
-  const { storms, cloudTurn } = stormy;
-  return {
-    uStormCount: { int: storms.length },
-    uStormPlace: { vec4s: storms.map(({ centre, reach }) => [...inCloudFrame(centre, cloudTurn), reach]) },
-    uStormLook: { vec4s: storms.map(({ reach, southern, turned }) => [Math.cos(reach), southern ? -1 : 1, Math.cos(turned), Math.sin(turned)]) },
-    uStormEye: { vec4s: storms.map(({ pattern, strength, eye, eyeOpen }) => [pattern, strength, eye, eyeOpen]) },
-  };
+function placeStorms(shown, { stormPlaces, stormLooks, stormEyes }) {
+  const { storms = [], cloudTurn } = shown.find(({ body }) => body.storms?.length)?.body ?? {};
+  storms.forEach(({ centre, reach, southern, turned, pattern, strength, eye, eyeOpen }, i) => {
+    stormPlaces.set([...inCloudFrame(centre, cloudTurn), reach], i * 4);
+    stormLooks.set([Math.cos(reach), southern ? -1 : 1, Math.cos(turned), Math.sin(turned)], i * 4);
+    stormEyes.set([pattern, strength, eye, eyeOpen], i * 4);
+  });
+  return storms.length;
 }
 
 function planetUniforms(planet, camera) {
@@ -668,6 +676,16 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   if (!gl) return null;
 
   const emptyVao = gl.createVertexArray();
+  gl.bindBufferBase(gl.UNIFORM_BUFFER, SURROUNDINGS_BINDING, gl.createBuffer());
+  gl.bufferData(gl.UNIFORM_BUFFER, bodySurroundings().values, gl.DYNAMIC_DRAW);
+  let surroundingsSent = null;
+
+  function sendSurroundings(values) {
+    if (values === surroundingsSent) return;
+    gl.bufferData(gl.UNIFORM_BUFFER, values, gl.DYNAMIC_DRAW);
+    surroundingsSent = values;
+  }
+
   const bakeMapEdges = createMapEdges(gl, emptyVao, BODY_MAP_SIZE);
   const giants = createGiantPainter(gl, emptyVao);
   const blackHoleView = createBlackHoleView(gl, emptyVao, { latticeUnit: LATTICE_UNIT });
@@ -1024,7 +1042,8 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     if (program.uniforms.uCloudMap) gl.uniform1i(program.uniforms.uCloudMap, CLOUD_MAP_UNIT);
     if (program.uniforms.uSimulatedClouds) gl.uniform1i(program.uniforms.uSimulatedClouds, SIMULATED_CLOUDS_UNIT);
     setUniforms(gl, program, { uSimulatedCloudsOn: simulatedClouds && cloudsShown ? 1 : 0, uCloudMapOn: cloudMapOn && cloudsShown ? 1 : 0, uGroundCloudsMapped: ground?.settings.clouds?.mapped ? 1 : 0 });
-    const { shown, arrays, count, rings, haze } = packedBodies(seen);
+    const { shown, arrays, count, rings, haze, surroundings, stormCount } = packedBodies(seen);
+    sendSurroundings(surroundings);
     inventedGround.bind(program, shown);
     if (program.uniforms.uCityLights) {
       gl.uniform1i(program.uniforms.uCityLights, CITY_LIGHTS_UNIT);
@@ -1034,7 +1053,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     setUniforms(gl, program, groundValues);
     if (groundValues.uGround.int >= 0 && program.uniforms.uGroundAnchor) gl.uniform3iv(program.uniforms.uGroundAnchor, ground.frame.anchor);
     setUniforms(gl, program, { uHazeBody: haze.bodies });
-    if (program.uniforms.uStormCount) setUniforms(gl, program, stormUniforms(shown));
+    setUniforms(gl, program, { uStormCount: { int: stormCount } });
     for (const [name, values] of Object.entries({ ...arrays, ...haze.arrays })) setArray(gl, program, name, values, VALUES_PER_BODY[name] ?? 4);
     const sunUneclipsed = sunShareVisible(seen ?? [], standingOn?.name);
     const sunVisible = standingOn?.lightShare ?? sunUneclipsed;
