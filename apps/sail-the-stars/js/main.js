@@ -25,6 +25,7 @@ import { hideLoading, showGraphicsGone, showGraphicsLost, showShadersReady } fro
 import { createRenderer } from './renderer.js';
 import { studioPanelOpen, toggleStudioPanel } from '../../../assets/js/studio.js';
 import { forgetCloudMaps, loadCloudMapsOf } from './clouds.js';
+import { loadStormTracks } from './hurricanes.js';
 import { CLOUD_MAP_SIZE, SIMULATED_CLOUD_SIZE } from './shaders.js';
 import { fetchBodyMaps, holdingBody, KM_PER_PC, loadCityLights, loadCloudMap, lowestAltitudeKm, placeBodies, radiusBelowKm } from './solar-system.js';
 import { loadMappedDust } from './mapped-dust.js';
@@ -1882,6 +1883,7 @@ function loadPictures() {
     loadCloudMap(planets, CLOUD_MAP_SIZE)
       .then((images) => renderer.loadCloudMap(images))
       .catch(() => showStatus("Earth's cloud map failed to load; Earth shows no clouds.")),
+    loadStormTracks(planets).catch(() => showStatus('The storm tracks failed to load; Earth shows no hurricanes.')),
     loadCityLights(planets, renderer.widestTexture)
       .then((image) => renderer.loadCityLights(image))
       .catch(() => showStatus("Earth's city lights failed to load; its night side stays dark.")),
