@@ -1329,6 +1329,7 @@ vec3 otherSunLight(int i, vec4 other) {
   return length(other.xyz) * own.g * colour / max(colour.g, 1e-6) / max(uStarlight, vec3(1e-6));
 }
 uniform highp sampler2DArray uBodyColour;
+uniform sampler2D uCoasts;
 uniform highp sampler2DArray uBodyHeight;
 uniform highp sampler2DArray uGiantFaces;
 uniform highp sampler2DArray uGiantFlow;
@@ -2763,9 +2764,8 @@ vec3 shadeBody(int i, vec3 direction, float hit, float radius) {
   vec3 local = bodyLocal(onMap, frame);
   vec2 uv = mapCoordinates(onMap, frame);
   bool mapped = map.x >= 0.0;
-  vec4 surface = mapped ? vec4(smoothMapTexel(uBodyColour, uv, map.x).rgb, texture(uBodyColour, vec3(uv, map.x)).a) : vec4(invented ? look.rgb : placeholderAlbedo(look, local), 1.0);
-  vec3 albedo = surface.rgb;
-  float land = surface.a;
+  vec3 albedo = mapped ? smoothMapTexel(uBodyColour, uv, map.x).rgb : invented ? look.rgb : placeholderAlbedo(look, local);
+  float land = 1.0;
 
   float replacedByGround = i == uGround ? uGroundBlend : 0.0;
   float footprint = uPixelAngle * hit / radius * exp2(OCTAVES_LOST_UNDER_GROUND * replacedByGround);
@@ -2775,9 +2775,12 @@ vec3 shadeBody(int i, vec3 direction, float hit, float radius) {
 #if INVENTED_PASS == 0
   if (mapped && look.w != BODY_CLOUDED && look.w != BODY_HAZY) albedo = sharpEdged(albedo, uv, map.x, local, footprint);
   if (look.w == BODY_OCEAN_WORLD && mapped) {
-    float edgeWidth = clamp(0.5 * footprint / mapTexel, COAST_SHARPEST, 0.5);
+    float coastTexel = 6.2831853 / float(textureSize(uCoasts, 0).x);
+    land = textureLod(uCoasts, uv, max(log2(footprint / coastTexel), 0.0)).r;
+    float edgeWidth = clamp(0.5 * footprint / coastTexel, COAST_SHARPEST, 0.5);
     float nearCoast = 4.0 * land * (1.0 - land);
-    float coastline = nearCoast > 0.0 ? land + COAST_ROUGHNESS * nearCoast * detailNoise(detailPoint + vec3(31.7, 4.3, 17.9), octaves) : land;
+    float coastOctaves = clamp(log2(coastTexel / max(footprint, 1e-9)), 0.0, MAX_DETAIL_OCTAVES);
+    float coastline = nearCoast > 0.0 && coastOctaves > 0.0 ? land + COAST_ROUGHNESS * nearCoast * detailNoise(local / coastTexel + vec3(31.7, 4.3, 17.9), coastOctaves) : land;
     land = smoothstep(0.5 - edgeWidth, 0.5 + edgeWidth, coastline);
     albedo = mix(OCEAN_ALBEDO, albedo, land);
   }

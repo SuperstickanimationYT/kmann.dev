@@ -284,6 +284,7 @@ const CLOUD_NEARBY_DRIFT_KM = 12;
 const STORM_NEARBY_DRIFT_KM = 0.3;
 const STORM_NEARBY_FRAMES_KEPT = 8;
 const CLOUD_VIEW_UNIT = 11;
+const COAST_UNIT = 11;
 const CLOUD_HISTORY_UNIT = 12;
 const MAPPED_DUST_UNIT = 12;
 const RING_PROFILE_UNIT = 1;
@@ -785,7 +786,25 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   const mapShapes = [];
   const mapSlots = new Map();
 
-  function loadBodyMap(slot, name, { colour, heights, relief, shape, ground }) {
+  let coastTexture = null;
+
+  function loadCoasts({ width, height, values }) {
+    gl.deleteTexture(coastTexture);
+    coastTexture = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0 + COAST_UNIT);
+    gl.bindTexture(gl.TEXTURE_2D, coastTexture);
+    gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(width)) + 1, gl.R8, width, height);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RED, gl.UNSIGNED_BYTE, values);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+
+  function loadBodyMap(slot, name, { colour, heights, coastMask, relief, shape, ground }) {
+    if (coastMask) loadCoasts(coastMask);
     gl.activeTexture(gl.TEXTURE0 + BODY_HEIGHT_UNIT);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, bodyHeightMaps);
     gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, slot, ...BODY_MAP_SIZE, 1, gl.RED, gl.FLOAT, Float32Array.from(heights.values, (value) => value / 255));
@@ -1030,6 +1049,12 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, bodyHeightMaps);
       gl.activeTexture(gl.TEXTURE0);
       gl.uniform1i(program.uniforms.uBodyHeight, BODY_HEIGHT_UNIT);
+    }
+    if (program.uniforms.uCoasts) {
+      gl.activeTexture(gl.TEXTURE0 + COAST_UNIT);
+      gl.bindTexture(gl.TEXTURE_2D, coastTexture);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1i(program.uniforms.uCoasts, COAST_UNIT);
     }
     if (program.uniforms.uBodyColour) {
       gl.activeTexture(gl.TEXTURE0 + BODY_COLOUR_UNIT);

@@ -16,6 +16,8 @@ export const NOISE_TRADED_FOR_CRATERS = 0.6;
 export const COAST_DROP_METRES = 300;
 export const COAST_ROUGHNESS = 1.2;
 export const COAST_OCTAVES = 8;
+const FIRST_MAPPED_COAST_OCTAVE = 2;
+const BEACH_RISE_METRES = 25;
 export const EYE_HEIGHT_METRES = 2;
 const SHARPEST_COAST = 0.002;
 
@@ -127,10 +129,10 @@ export function groundDetailMetres(anchor, offset, footprint, { roughness, crate
   return height;
 }
 
-export function coastNoise(anchor, offset, footprint) {
+export function coastNoise(anchor, offset, footprint, firstOctave = 0) {
   let total = 0;
   let amplitude = 0.5;
-  for (let octave = 0; octave < COAST_OCTAVES; octave++) {
+  for (let octave = firstOctave; octave < COAST_OCTAVES; octave++) {
     const cell = ANCHOR_METRES / (2 << octave);
     const fade = octaveFade(cell, footprint);
     if (fade <= 0) break;
@@ -144,6 +146,12 @@ export function mapCoordinates([x, y, z]) {
   return [Math.atan2(y, x) / (2 * Math.PI) + 0.5, 0.5 - Math.asin(Math.max(-1, Math.min(1, z))) / Math.PI];
 }
 
+function texelOf({ width, values, tiles }, x, y) {
+  if (!tiles) return values[y * width + x];
+  const { starts, across, texels } = tiles;
+  return values[starts[Math.floor(y / texels) * across + Math.floor(x / texels)] + (y % texels) * texels + (x % texels)];
+}
+
 export function sampleMap(map, [u, v]) {
   const fx = u * map.width - 0.5;
   const fy = Math.min(map.height - 1, Math.max(0, v * map.height - 0.5));
@@ -153,7 +161,7 @@ export function sampleMap(map, [u, v]) {
   const ty = fy - y0;
   const column = (x) => ((x % map.width) + map.width) % map.width;
   const row = (y) => Math.min(map.height - 1, y);
-  const at = (x, y) => map.values[row(y) * map.width + column(x)] / 255;
+  const at = (x, y) => texelOf(map, column(x), row(y)) / 255;
   return mix(mix(at(x0, y0), at(x0 + 1, y0), tx), mix(at(x0, y0 + 1), at(x0 + 1, y0 + 1), tx), ty);
 }
 
@@ -176,12 +184,18 @@ export function sampleMapSmoothly(map, [u, v]) {
   return total / 255;
 }
 
-export function landShare(land, uv, anchor, offset, footprint, edgeWidth = SHARPEST_COAST) {
+function shorePlace(land, uv, anchor, offset, footprint) {
   const alpha = sampleMap(land, uv);
   const nearCoast = 4 * alpha * (1 - alpha);
-  const coastline = alpha + COAST_ROUGHNESS * nearCoast * coastNoise(anchor, offset, footprint);
-  const t = Math.min(1, Math.max(0, (coastline - (0.5 - edgeWidth)) / (2 * edgeWidth)));
-  return smooth(t);
+  return alpha + (nearCoast && COAST_ROUGHNESS * nearCoast * coastNoise(anchor, offset, footprint, land.tiles ? FIRST_MAPPED_COAST_OCTAVE : 0));
+}
+
+const landShare = (shore) => smooth(Math.min(1, Math.max(0, (shore - (0.5 - SHARPEST_COAST)) / (2 * SHARPEST_COAST))));
+
+function slopingShoreMetres(shore, inlandMetres) {
+  const inland = Math.min(1, Math.max(-1, 2 * shore - 1));
+  const awayFromShore = inland > 0 ? inlandMetres + COAST_DROP_METRES / 2 : -COAST_DROP_METRES / 2;
+  return mix(BEACH_RISE_METRES * inland, awayFromShore, smooth(Math.abs(inland)));
 }
 
 const RIVERSIDE_TEXTURE = [[9, 1.4], [11, 0.5]];
@@ -198,10 +212,11 @@ export const mappedHeightKm = (ground, up) => ground.lowKm + sampleMapSmoothly(g
 export function groundHeightMetres(ground, up, anchor, offset, footprint, near = null) {
   const uv = mapCoordinates(up);
   const mapped = mappedHeightKm(ground, up) * 1000;
-  const land = ground.land ? landShare(ground.land, uv, anchor, offset, footprint) : 1;
+  const shore = ground.land ? shorePlace(ground.land, uv, anchor, offset, footprint) : 1;
+  const land = ground.land ? landShare(shore) : 1;
   const detail = groundDetailMetres(anchor, offset, footprint, ground);
   const coast = ground.land ? (land - 0.5) * COAST_DROP_METRES : 0;
-  const natural = mapped + detail * land + coast;
+  const natural = ground.land?.tiles ? slopingShoreMetres(shore, mapped + detail) : mapped + detail * land + coast;
   const seaLevel = ground.land ? 0 : -Infinity;
   const river = riverAt(near, up);
   if (river.distance === Infinity) return { height: natural, seaLevel, waterLevel: seaLevel };
@@ -255,11 +270,13 @@ export function patchCorners({ level, ix, iy }) {
   return { s: -1 + ix * span, t: -1 + iy * span, span };
 }
 
+const wetness = (depthMetres) => Math.min(1, Math.max(0, 0.5 + depthMetres / COAST_DROP_METRES));
+
 function surfacePoints(ground, radiusKm, face, corner, step, side, footprint) {
   const radius = radiusKm * 1000;
   const near = riversNear(ground.rivers, radius, faceDirection(face, corner.s + (step * (side - 1)) / 2, corner.t + (step * (side - 1)) / 2), footprint * side, footprint);
   const points = new Float64Array(side * side * 3);
-  const wet = new Uint8Array(side * side);
+  const wet = new Float32Array(side * side);
   let lowest = Infinity;
   let highest = -Infinity;
   for (let j = 0; j < side; j++) {
@@ -271,7 +288,7 @@ function surfacePoints(ground, radiusKm, face, corner, step, side, footprint) {
       const { height, seaLevel } = groundHeightMetres(ground, up, anchor, offset, footprint, near);
       const top = Math.max(height, seaLevel);
       const index = j * side + i;
-      wet[index] = height < seaLevel ? 1 : 0;
+      wet[index] = wetness(seaLevel - height);
       up.forEach((value, axis) => (points[index * 3 + axis] = value * (radius + top)));
       lowest = Math.min(lowest, top);
       highest = Math.max(highest, top);
