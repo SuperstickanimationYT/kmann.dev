@@ -25,6 +25,7 @@ import { createSettlementPainter, settlementShown } from './settlements.js';
 import { speculationShown } from './speculation.js';
 import { createCraftView } from './craft-view.js';
 import { createAuroraView } from './auroras.js';
+import { createLightningView } from './lightning-view.js';
 import { createSea } from './sea-waves.js';
 import { splashUniforms } from './splash.js';
 import { createPlumeView } from './enceladus-plumes.js';
@@ -275,6 +276,7 @@ const SHADOW_MAP_UNIT = 8;
 const NO_MORPH = [0, 0, 1];
 const GROUND_DETAIL_UNIT = 9;
 const CLOUD_BILLOWS_UNIT = 10;
+const LIGHTNING_UNIT = 14;
 const CLOUD_MAP_UNIT = 16;
 const CLOUD_MAP_LAYERS = STORM_PATTERN_LAYER + 1;
 const SIMULATED_CLOUDS_UNIT = 27;
@@ -1023,6 +1025,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   const craftView = createCraftView(gl, emptyVao, cloudNoiseTexture);
   const plumeView = createPlumeView(gl, emptyVao);
   const auroraView = createAuroraView(gl, emptyVao, { bindRingProfile });
+  const lightningView = createLightningView(gl, emptyVao, { cloudMapUnit: CLOUD_MAP_UNIT, latticeUnit: LATTICE_UNIT, glowUnit: LIGHTNING_UNIT });
   const settlements = createSettlementPainter(gl, SETTLEMENTS_UNIT);
 
   let packed = null;
@@ -2135,7 +2138,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.uniform1i(program.uniforms[uniform], unit);
   };
 
-  function renderEye({ view, nebulae, stars, starsChanged, seed, skyResolution, skySharpening, cockpit, planet, bodies: placedBodies, beyond, craft = [], cloudSeconds, ground, warp, plumes, adaptation, longExposure, blurMotion, starlight, flash, host, atmospheres = true }) {
+  function renderEye({ view, nebulae, stars, starsChanged, seed, skyResolution, skySharpening, cockpit, planet, bodies: placedBodies, beyond, craft = [], cloudSeconds, ground, warp, plumes, adaptation, longExposure, blurMotion, starlight, flash, host, atmospheres = true, lightning = null }) {
     cloudsShown = atmospheres;
     systemLight = starlight ?? SUNLIGHT;
     const hole = nearest(placedBodies?.filter(({ body }) => body.hole || body.pulsar || body === beyond?.mouth) ?? []);
@@ -2208,17 +2211,19 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
       drawFullscreen();
       drawGiantCells(bodies, view, useEyeView);
     });
+    const flashing = lightningView.follow(cloudMapOn && !warp && !solarFilter ? lightning : null, { view, groundView: lightning?.body.name === ground?.body.name ? groundView : null, blend: ground?.blend ?? 0, occluders: bodies });
     const haze = groundView && hazeSeenAround(ground) ? drawHaze(view, bodies, ground) : null;
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.bindFramebuffer(gl.FRAMEBUFFER, motion?.needed ? motionBlur.pictureFitting(canvas.width, canvas.height).framebuffer : null);
     useEyeView(eyeProgram);
     bindSeen(eyeProgram, 'uBodiesSeen', BODIES_SEEN_UNIT, bodiesSeen.bodies.texture);
     sunSight.bind(eyeProgram, SUN_SIGHT_UNIT);
-    setUniforms(gl, eyeProgram, { uHazeSeen: haze ? 1 : 0 });
+    setUniforms(gl, eyeProgram, { uHazeSeen: haze ? 1 : 0, uLightningOn: flashing.glow ? 1 : 0, uLightning: { int: LIGHTNING_UNIT } });
     if (haze) {
       bindSeen(eyeProgram, 'uHazeLight', HAZE_UNITS.light, haze.textures[0]);
       bindSeen(eyeProgram, 'uHazeClear', HAZE_UNITS.clear, haze.textures[1]);
     }
+    if (flashing.glow) bindSeen(eyeProgram, 'uLightning', LIGHTNING_UNIT, flashing.glow);
     if (groundView) {
       gl.activeTexture(gl.TEXTURE0 + GROUND_VIEW_UNIT);
       gl.bindTexture(gl.TEXTURE_2D, groundView.ground);
@@ -2252,6 +2257,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
         auroraView.draw(entry, { view, seconds: auroraSeconds, groundDepth: ground ? groundView?.depth : null, cloudView: onThisGround ? groundView?.clouds : null, cameraAboveGroundKm: onThisGround ? ground.aboveGroundKm : Infinity, occluders: bodies, units: AURORA_UNITS });
       }
     }
+    flashing.drawBolts();
     const plumed = plumes && !warp && bodies?.find(({ body }) => body.plumes);
     if (plumed) plumeView.draw(plumed, { view, clock: plumes, light: systemLight, ground: mapRanges[mapSlotOf(plumed.body.name)], groundDepth: ground?.body?.plumes ? groundView?.depth : null, textureUnit: PLUME_UNIT });
     if (craft.length && !warp) craftView.draw({ craft, bodies, ground, groundDepth: groundView?.depth ?? null, view, width: canvas.width, height: canvas.height, light: systemLight, drawInto: null, cloudsBefore: (seen) => drawCloudsBefore(seen, view, bodies, ground, groundView?.clouds) });

@@ -1,4 +1,4 @@
-import { createProgram, setUniforms } from './gl.js';
+import { createProgram, setUniforms, withTexturesBound } from './gl.js';
 import { DEGREES } from './milky-way.js';
 import { FARTHEST_SEEN_METRES, FULLSCREEN_VERTEX, NEAREST_SEEN_METRES, RING_DEPTHS } from './shaders.js';
 import { longestRadiusKm, SATURN_RING_OUTER_KM } from './solar-system.js';
@@ -383,7 +383,7 @@ export function createAuroraView(gl, emptyVao, { bindRingProfile }) {
     gl.uniform1i(program.uniforms.uCloudView, units.cloudView);
     gl.uniform4fv(program.uniforms.uOccluders, occluderValues);
     bindRingProfile(program);
-    withTexturesBound([[units.groundDepth, groundDepth], [units.cloudView, cloudView]], () => {
+    withTexturesBound(gl, [[units.groundDepth, groundDepth], [units.cloudView, cloudView]], () => {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);
       gl.colorMask(true, true, true, false);
@@ -392,24 +392,6 @@ export function createAuroraView(gl, emptyVao, { bindRingProfile }) {
       gl.colorMask(true, true, true, true);
       gl.disable(gl.BLEND);
     });
-  }
-
-  function withTexturesBound(bindings, drawing) {
-    const used = bindings.filter(([, texture]) => texture);
-    const before = used.map(([unit]) => {
-      gl.activeTexture(gl.TEXTURE0 + unit);
-      return gl.getParameter(gl.TEXTURE_BINDING_2D);
-    });
-    for (const [unit, texture] of used) {
-      gl.activeTexture(gl.TEXTURE0 + unit);
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-    }
-    drawing();
-    used.forEach(([unit], k) => {
-      gl.activeTexture(gl.TEXTURE0 + unit);
-      gl.bindTexture(gl.TEXTURE_2D, before[k]);
-    });
-    gl.activeTexture(gl.TEXTURE0);
   }
 
   return { draw };
