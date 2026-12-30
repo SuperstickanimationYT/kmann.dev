@@ -1,5 +1,5 @@
 import { bindTextures, createByteTarget, createContext, createProgram, createTarget, setUniforms } from './gl.js';
-import { lightingOf, morphologyOf, TELESCOPES } from './galaxy.js';
+import { blackLevelOf, lightingOf, morphologyOf, noiseLevelOf, resolvedSharesOf, TELESCOPES, whiteBalanceOf } from './galaxy.js';
 import { createStarFieldBuilder } from './merger/star-field.js';
 import { mergerLightingOf, mergerMorphologyOf } from './merger/look.js';
 import { buildSky } from './sky.js';
@@ -14,7 +14,7 @@ const MAP_SIZE = 2048;
 const MAP_STRIPS = 4;
 const MARCH_STEPS = 176;
 const MARCH_PIXELS_PER_STRIP = 200000;
-const SPECKLES_PER_PIXEL = 0.45;
+const SPECKLES_PER_PIXEL = 0.6;
 const STAR_FLOATS = 6;
 const BLOB_FLOATS = 14;
 
@@ -151,7 +151,7 @@ export function createRenderer(canvas) {
     return {
       uResolution: [width, height],
       uFluxScale: height * height,
-      uPsfSigma: Math.max(0.7, telescope.psfSigma * height),
+      uPsfSigma: Math.max(0.55, telescope.psfSigma * height),
       uHaloRadius: Math.max(1.5, telescope.haloRadius * height),
       uHaloFraction: telescope.haloFraction,
       uWingRadius: Math.max(3, telescope.wingRadius * height),
@@ -197,6 +197,7 @@ export function createRenderer(canvas) {
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, sky.starCount);
     }
 
+    const { young: youngResolved, old: oldResolved } = resolvedSharesOf(settings);
     const speckleCount = Math.round(width * height * SPECKLES_PER_PIXEL);
     gl.useProgram(speckleProgram.program);
     bindTextures(gl, speckleProgram, { uLight: frame.galaxy.textures[0] });
@@ -204,8 +205,8 @@ export function createRenderer(canvas) {
       ...shared,
       uSeed: { uint: settings.seed },
       uSpeckleCount: speckleCount,
-      uYoungShare: lightingOf(settings).uResolvedShare,
-      uOldShare: 0.06 * (settings.resolved / 100),
+      uYoungShare: youngResolved,
+      uOldShare: oldResolved,
     });
     gl.bindVertexArray(emptyVao);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, speckleCount);
@@ -229,9 +230,11 @@ export function createRenderer(canvas) {
       uSeeing: telescope.seeing * height,
       uExposure: exposureOf(settings),
       uSoftening: 4 + 0.4 * settings.stretch,
-      uNoise: telescope.noise * (settings.noise / 50),
+      uNoise: telescope.noise * (settings.noise / 50) * noiseLevelOf(settings.seed),
       uSky: telescope.sky,
       uSaturation: settings.saturation / 100,
+      uWhiteBalance: whiteBalanceOf(settings.seed),
+      uBlackLevel: blackLevelOf(settings.seed),
       uSeed: { uint: settings.seed * 31 + 7 },
       uMirror: settings.mirror ? 1 : 0,
     });

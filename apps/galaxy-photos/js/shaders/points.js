@@ -96,7 +96,7 @@ vec3 spike(vec2 offset, float angle) {
   float distanceAcross = dot(offset, vec2(-along.y, along.x));
   float width = uSpikeWidth;
   vec3 reach = uSpikeLength * WAVELENGTH;
-  vec3 falloff = 1.0 / pow(1.0 + distanceAlong / reach, vec3(1.5));
+  vec3 falloff = 1.0 / pow(1.0 + distanceAlong / reach, vec3(1.5)) * exp(-distanceAlong / (14.0 * reach));
   vec3 ripple = 0.94 + 0.06 * cos(distanceAlong / (WAVELENGTH * 1.7));
   return exp(-distanceAcross * distanceAcross / (2.0 * width * width)) * falloff * ripple / (reach * width * ${SPIKE_SPREAD});
 }
@@ -140,14 +140,15 @@ void main() {
   uint h = hashUint(id + hashUint(uSeed));
   vec2 place = vec2(unitFrom(h), unitFrom(hashUint(h + 1u)));
   bool young = (h & 1u) == 1u;
-  float tail = pow(max(unitFrom(hashUint(h + 2u)), 1e-4), -0.62) * 0.38;
+  float rank = max(unitFrom(hashUint(h + 2u)), 1e-4);
+  float tail = young ? pow(rank, -0.715) * 0.23 : pow(rank, -0.35) * 0.518;
   vec4 light = texture(uLight, place);
   float pixelsPerStar = uResolution.x * uResolution.y / (uSpeckleCount * 0.5);
   float oldLight = max(dot(light.rgb, vec3(0.333)) - light.a, 0.0);
   vFlux = young
     ? uYoungShare * light.a * pixelsPerStar * tail
     : uOldShare * oldLight * pixelsPerStar * tail;
-  vColour = young ? vec3(0.68, 0.8, 1.0) : vec3(1.0, 0.72, 0.48);
+  vColour = young ? vec3(0.5, 0.72, 1.0) : vec3(1.0, 0.86, 0.7);
   float extent = vFlux > 0.0 ? 4.0 * uPsfSigma : 0.0;
   vOffset = quadCorner() * extent;
   gl_Position = toClip(place * uResolution + vOffset);
@@ -187,6 +188,7 @@ out float vFlux;
 out vec3 vColour;
 out vec4 vShape;
 out vec4 vDetail;
+out vec2 vCorner;
 
 ${QUAD_CORNER}
 
@@ -201,7 +203,8 @@ void main() {
   float scale = seenHalfLight / concentration;
   float extent = scale * pow(9.0, index) + 2.0;
   vec2 centre = aPlace * uResolution.y + 0.5 * uResolution;
-  vOffset = quadCorner() * extent;
+  vCorner = quadCorner();
+  vOffset = vCorner * extent;
   vFlux = aFlux * uFluxScale;
   vColour = aColour;
   vShape = vec4(scale, seenAxisRatio, aShape.z, index);
@@ -212,17 +215,21 @@ void main() {
 
 export const BLOB_FRAGMENT = `#version 300 es
 precision highp float;
+precision highp int;
 
 in vec2 vOffset;
 in float vFlux;
 in vec3 vColour;
 in vec4 vShape;
 in vec4 vDetail;
+in vec2 vCorner;
 out vec4 outColour;
 
 uniform float uPsfSigma;
 
 const vec3 BULGE_COLOUR = vec3(1.0, 0.8, 0.58);
+
+${NOISE}
 
 void main() {
   float scale = vShape.x;
@@ -242,10 +249,13 @@ void main() {
   float disk = exp(-pow(radius, 1.0 / index)) / diskTotal;
 
   float arms = 1.0 + armAmount * cos(2.0 * atan(local.y, local.x) - twist * log(radius + 0.3) + armAngle) * smoothstep(0.3, 1.2, radius);
+  float patchiness = smoothstep(2.0, 6.0, scale) * step(index, 1.5);
+  arms *= exp(1.1 * patchiness * fbm(local / scale * 0.9 + armAngle * 37.0, 5u, 4));
   float bulgeSigma = max(0.45 * scale, uPsfSigma);
   float bulge = exp(-dot(local, local) / (2.0 * bulgeSigma * bulgeSigma)) / (6.2831853 * axisRatio * bulgeSigma * bulgeSigma);
 
   vec3 light = vColour * (1.0 - bulgeShare) * disk * max(arms, 0.0) + BULGE_COLOUR * bulgeShare * bulge;
-  outColour = vec4(vFlux * light, 1.0);
+  float fade = 1.0 - smoothstep(0.35, 1.0, length(vCorner));
+  outColour = vec4(vFlux * light * fade, 1.0);
 }
 `;

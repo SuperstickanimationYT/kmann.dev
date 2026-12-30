@@ -21,6 +21,7 @@ uniform float uSteps;
 uniform float uDiskLight;
 uniform float uYoungLight;
 uniform float uGasLight;
+uniform float uAgedShare;
 uniform float uClusterLight;
 uniform float uThickness;
 uniform float uDustOpacity;
@@ -43,12 +44,15 @@ uniform vec2 uFineShift;
 const float FINE_TILE = ${FINE_TILE_KPC.toFixed(3)};
 const mat2 FINE_TURN = mat2(0.6, -0.8, 0.8, 0.6) * 2.37;
 
-const vec3 OLD_DISK_COLOUR = vec3(1.0, 0.97, 0.94);
-const vec3 BULGE_COLOUR = vec3(1.0, 0.9, 0.8);
-const vec3 YOUNG_COLOUR = vec3(0.55, 0.72, 1.0);
-const vec3 GAS_COLOUR = vec3(1.0, 0.42, 0.6);
+const vec3 INNER_DISK_COLOUR = vec3(1.0, 0.975, 0.983);
+const vec3 OUTER_DISK_COLOUR = vec3(0.97, 0.98, 1.0);
+const vec3 BULGE_COLOUR = vec3(1.0, 0.98, 0.978);
+const vec3 AGED_TINT = vec3(1.0, 0.93, 0.82);
+const vec3 YOUNG_COLOUR = vec3(0.524, 0.764, 1.0);
+const vec3 GAS_COLOUR = vec3(1.0, 0.46, 0.56);
 const vec3 CLUSTER_COLOUR = vec3(0.72, 0.84, 1.0);
-const vec3 REDDENING = vec3(0.84, 1.0, 1.2);
+const vec3 SCREEN_REDDENING = vec3(0.72, 1.0, 1.24);
+const vec3 MIXED_REDDENING = vec3(0.88, 1.0, 1.1);
 
 float sech2(float x) {
   float c = cosh(clamp(x, -20.0, 20.0));
@@ -107,6 +111,10 @@ float nucleiDensity(vec3 p) {
   return 0.5 * (exp(-dot(fromA, fromA) / 0.0016) + exp(-dot(fromB, fromB) / 0.0016));
 }
 
+float haloFade(vec3 p) {
+  return 1.0 - smoothstep(0.55, 1.0, max(length(p) / uRmax, abs(p.z) / uZmax));
+}
+
 float barDensity(vec3 p) {
   if (uBarLength <= 0.0) return 0.0;
   vec3 scaled = p / vec3(uBarLength, uBarLength * 0.3, uBarLength * 0.2);
@@ -160,7 +168,10 @@ void main() {
   float xFar = asinh((tFar - focus) / spread);
   float dx = (xFar - xNear) / uSteps;
   float jitter = interleavedGradient(gl_FragCoord.xy);
+  vec3 reddening = mix(MIXED_REDDENING, SCREEN_REDDENING, smoothstep(0.05, 0.6, ci));
 
+  vec3 oldTint = mix(vec3(1.0), AGED_TINT, uAgedShare);
+  vec3 bulgeColour = BULGE_COLOUR * oldTint;
 
   vec3 light = vec3(0.0);
   vec3 through = vec3(1.0);
@@ -177,15 +188,15 @@ void main() {
     vec4 disk = texture(uDisk, uv);
     vec4 detail = texture(uDetail, uv);
     float oldHeight = detail.b > 0.0 ? detail.b : uThickness;
-    float youngHeight = oldHeight * 0.3;
-    float dustHeight = oldHeight * 0.45;
+    float youngHeight = oldHeight * 0.114;
+    float dustHeight = oldHeight * 0.102;
 
     float oldShape = 0.82 * sech2(p.z / oldHeight) / (2.0 * oldHeight) + 0.18 * sech2(p.z / (3.2 * oldHeight)) / (6.4 * oldHeight);
     float youngShape = sech2(p.z / youngHeight) / (2.0 * youngHeight);
     float lift = p.z / dustHeight;
     vec2 driftedPlace = p.xy + dustHeight * (lift * vec2(0.8, -0.5) + lift * abs(lift) * vec2(-0.3, 0.45));
     float filaments = texture(uDetail, driftedPlace / (2.0 * uRmax) + 0.5).g;
-    float dustShape = (exp(-abs(lift)) * (0.6 + 0.8 * filaments) + 0.7 * filaments * exp(-abs(lift) / 1.8)) / (2.0 * dustHeight);
+    float dustShape = (exp(-abs(lift)) * (0.6 + 0.8 * filaments) + 0.8 * filaments * exp(-abs(lift) / 2.0)) / (2.0 * dustHeight);
 
     FineDetail fine = fineDetailFollowing(p.xy, driftedPlace, detail.a);
     float dustFine = fine.dust;
@@ -193,17 +204,18 @@ void main() {
     float knotFine = fine.knot;
     float oldFine = fine.old;
 
-    vec3 emission = OLD_DISK_COLOUR * (uDiskLight * disk.r * oldShape * oldFine)
+    vec3 oldDiskColour = oldTint * mix(INNER_DISK_COLOUR, OUTER_DISK_COLOUR, smoothstep(0.1, 0.6, length(p.xy) / uRmax));
+    vec3 emission = oldDiskColour * (uDiskLight * disk.r * oldShape * oldFine)
       + YOUNG_COLOUR * (uYoungLight * disk.g * youngShape * youngFine)
       + GAS_COLOUR * (uGasLight * disk.b * youngShape * knotFine)
       + CLUSTER_COLOUR * (uClusterLight * detail.r * youngShape)
-      + BULGE_COLOUR * (uBulgeLight * bulgesDensity(p) + uBarLight * barDensity(p))
-      + BULGE_COLOUR * uNucleusLight * nucleiDensity(p);
+      + bulgeColour * (uBulgeLight * bulgesDensity(p) * haloFade(p) + uBarLight * barDensity(p))
+      + bulgeColour * uNucleusLight * nucleiDensity(p);
 
     float youngEmission = uYoungLight * disk.g * youngShape * youngFine + uClusterLight * detail.r * youngShape;
     float tau = uDustOpacity * disk.a * dustShape * dustFine * ds;
-    vec3 stepThrough = exp(-tau * REDDENING);
-    vec3 stepFraction = tau > 1e-5 ? (1.0 - stepThrough) / (tau * REDDENING) : vec3(1.0);
+    vec3 stepThrough = exp(-tau * reddening);
+    vec3 stepFraction = tau > 1e-5 ? (1.0 - stepThrough) / (tau * reddening) : vec3(1.0);
 
     light += through * emission * ds * stepFraction;
     youngSeen += through.g * youngEmission * ds * stepFraction.g;

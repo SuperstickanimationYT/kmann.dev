@@ -18,12 +18,16 @@ uniform float uSoftening;
 uniform float uNoise;
 uniform float uSky;
 uniform float uSaturation;
+uniform vec3 uWhiteBalance;
+uniform vec3 uBlackLevel;
 uniform float uMirror;
 uniform uint uSeed;
 
 ${NOISE}
 
 const int TAPS = 24;
+const float PRINT_CONTRAST = 1.03;
+const float PRINT_BRIGHTNESS = 0.873;
 
 vec3 skyLight(vec2 uv) {
   vec4 light = texture(uLight, uv);
@@ -57,11 +61,13 @@ void main() {
   ivec2 pixel = ivec2(gl_FragCoord.xy);
   vec2 uv = uMirror > 0.5 ? vec2(1.0 - vUv.x, vUv.y) : vUv;
   vec3 linear = seen(uv) + texture(uInFront, uv).rgb;
-  linear = linear * uExposure + uSky * vec3(0.92, 0.96, 1.0);
+  linear = linear * uExposure * uWhiteBalance + uSky * vec3(0.92, 0.96, 1.0);
 
   float shared = gaussian(pixel, 0u);
   vec3 grain = vec3(gaussian(pixel, 1u), gaussian(pixel, 2u), gaussian(pixel, 3u));
   grain = mix(grain, vec3(shared), 0.75);
+  vec2 drizzled = gl_FragCoord.xy / 2.6;
+  grain += 2.05 * vec3(gradientNoise(drizzled, uSeed + 301u), gradientNoise(drizzled, uSeed + 303u), gradientNoise(drizzled, uSeed + 305u));
   linear += uNoise * grain * sqrt(0.00008 + 0.0012 * max(linear, 0.0));
 
   float intensity = max(dot(linear, vec3(0.3333)), 1e-6);
@@ -75,6 +81,8 @@ void main() {
   float shoulder = (1.0 - exp(-1.4 * peak)) / max(peak, 1e-6);
   vec3 colour = mix(stretched * shoulder, vec3(1.0), smoothstep(1.2, 5.0, peak) * 0.85);
 
+  colour = min(PRINT_BRIGHTNESS * pow(colour, vec3(PRINT_CONTRAST)), 1.0);
+  colour = uBlackLevel + (1.0 - uBlackLevel) * colour;
   outColour = vec4(clamp(colour, 0.0, 1.0), 1.0);
 }
 `;
