@@ -9,7 +9,6 @@ Raw downloads (all NASA, public domain):
   megt90n000cb.img    PDS Geosciences Node, MGS MOLA MEGDR 4 px/deg, int16 metres, big-endian
   world.200407.3x5400x2700.jpg     NASA Earth Observatory, Blue Marble Next Generation, July 2004
   gebco_08_rev_elev_5400x2700.jpg  NASA Earth Observatory from GEBCO, land elevation 0-6400 m
-  gebco_08_rev_bath_5400x2700.jpg  NASA Earth Observatory from GEBCO, 255 on land, lower over water
   BlackMarble_2016_3km_gray.jpg    NASA Earth Observatory, Black Marble 2016 night lights
   Venus_Magellan_Topography_Global_4641m_v02.tif  USGS Astrogeology, Magellan, int16 metres, -32768 where unmapped
   Titan_ISS_P19658_Mosaic_Global_4km.tif           USGS Astrogeology, Cassini ISS 938 nm, columns run 0-360 E
@@ -48,26 +47,34 @@ the ellipsoid in ENCELADUS_ELLIPSOID_KM. Its photo mosaics are flattened to one 
 would add is sunlight frozen onto the slopes: its colour is the body's flat tint too.
 Colour maps of moons keep only brightness, scaled to the body's tint in js/solar-system.js, except Io,
 whose merged mosaic is close to natural colour. Ground no spacecraft saw is borrowed from the other hemisphere.
-To rebuild only the dwarf planets, the moons and Mercury, Phobos and Deimos, or Enceladus:
-python tools/build-planet-maps.py <folder> dwarfs|moons|shaped|enceladus
+Earth's land mask and the edges of its land colours come from data/planets/earth-coasts.bin: run
+tools/build-earth-coasts.py first.
+To rebuild only the dwarf planets, the moons and Mercury, Phobos and Deimos, Enceladus, or Earth's colours:
+python tools/build-planet-maps.py <folder> dwarfs|moons|shaped|enceladus|earth-colour
 """
 
+import gzip
 import json
 import re
+import struct
 import sys
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 Image.MAX_IMAGE_PIXELS = None
+EARTH_COLOUR = 'world.200407.3x5400x2700.jpg'
 WIDTH = 1024
 HEIGHT = 512
 COLOUR_QUALITY = 82
 EARTH_HIGHEST_M = 6400
-DRY_LAND = 255
 SEA_ICE_FLOOR = 50
-COAST_UNMIX_FLOOR = 0.35
+COAST_LONG_STEP = -128
+COAST_UNITS_PER_DEGREE = 180
+COAST_SAMPLES = 2
+SHORE_TRUST = 1e-2
+SLIVER_TRUST = 1e-4
 COAST_FILL_STEPS = 6
 NEIGHBOUR_SHIFTS = [(1, 0), (-1, 0), (1, 1), (-1, 1)]
 VENUS_UNMAPPED = -32768
@@ -133,47 +140,71 @@ def centred_on_prime_meridian(heights, starts_at_zero_east):
     return np.roll(heights, heights.shape[1] // 2, axis=1) if starts_at_zero_east else heights
 
 
-def save_colour(source, name, land=None):
-    colour = Image.open(source).convert('RGB').resize((WIDTH, HEIGHT), Image.LANCZOS)
-    if land is not None:
-        ocean = ocean_colour(colour, land)
-        print(f'{name} open-ocean colour: {ocean.round().astype(int).tolist()}')
-        colour = land_colour_everywhere(colour, land, ocean)
-        colour.putalpha(land)
-    colour.save(OUT / f'{name}-colour.webp', quality=COLOUR_QUALITY, method=6, exact=True)
+def save_colour(source, name):
+    Image.open(source).convert('RGB').resize((WIDTH, HEIGHT), Image.LANCZOS).save(OUT / f'{name}-colour.webp', quality=COLOUR_QUALITY, method=6, exact=True)
 
 
-def ocean_colour(colour, land):
-    pixels = np.asarray(colour)
-    water = np.asarray(land) == 0
-    open_water = water & (pixels.min(axis=2) <= SEA_ICE_FLOOR)
-    return np.median(pixels[open_water], axis=0)
+def save_earth_colour(source):
+    pixels = np.asarray(Image.open(source).convert('RGB')).astype(np.float32)
+    height, width = pixels.shape[:2]
+    land = coverage_by_land(width, height)
+    colour = land_colour_everywhere(pixels, land)
+    colour.putalpha(Image.fromarray(np.round(shrunk_to_map(land) * 255).astype(np.uint8), 'L'))
+    colour.save(OUT / 'earth-colour.webp', quality=COLOUR_QUALITY, method=6, exact=True)
 
 
-def land_colour_everywhere(colour, land, ocean):
-    pixels = np.asarray(colour).astype(np.float64)
-    share = np.asarray(land).astype(np.float64)[..., None] / 255
-    known = share[..., 0] >= COAST_UNMIX_FLOOR
-    unmixed = (pixels - (1 - share) * ocean) / np.maximum(share, 1e-6)
-    filled = np.where(known[..., None], np.clip(unmixed, 0, 255), 0)
-    weight = known.astype(np.float64)
+def shrunk_to_map(values):
+    return np.asarray(Image.fromarray(values.astype(np.float32), 'F').resize((WIDTH, HEIGHT), Image.BOX))
+
+
+def coast_outlines():
+    data = gzip.decompress((OUT / 'earth-coasts.bin').read_bytes())
+    groups = struct.unpack_from('<3I', data)
+    counts = struct.unpack_from(f'<{sum(groups)}I', data, 12)
+    at = 12 + 4 * len(counts)
+    for outline, points in enumerate(counts):
+        place, ring = np.zeros(2), []
+        for _ in range(points):
+            step = struct.unpack_from('<bb', data, at)
+            long = step[0] == COAST_LONG_STEP
+            place = place + (struct.unpack_from('<hh', data, at + 2) if long else step)
+            at += 6 if long else 2
+            ring.append(place / COAST_UNITS_PER_DEGREE)
+        yield np.array(ring), outline < groups[0]
+
+
+def coverage_by_land(width, height):
+    fine = (width * COAST_SAMPLES, height * COAST_SAMPLES)
+    land = np.zeros(fine[::-1], dtype=bool)
+    for ring, inner_ones_are_seas in coast_outlines():
+        corners = np.stack([(ring[:, 0] + 180) / 360 * fine[0], (90 - ring[:, 1]) / 180 * fine[1]], 1) - 0.5
+        (left, top), (right, bottom) = np.maximum(np.floor(corners.min(0)).astype(int), 0), np.minimum(np.ceil(corners.max(0)).astype(int) + 1, fine)
+        filled = Image.new('1', (int(right - left), int(bottom - top)))
+        ImageDraw.Draw(filled).polygon([tuple(corner) for corner in corners - (left, top)], fill=1)
+        window = land[top:bottom, left:right]
+        np.logical_xor(window, filled, out=window) if inner_ones_are_seas else np.logical_or(window, filled, out=window)
+    return land.reshape(height, COAST_SAMPLES, width, COAST_SAMPLES).mean((1, 3), dtype=np.float32)
+
+
+def land_colour_everywhere(pixels, land):
+    solid = land >= 1
+    inland = solid & np.logical_and.reduce([np.roll(solid, shift, axis) for shift, axis in NEIGHBOUR_SHIFTS])
+    trust = inland + SHORE_TRUST * solid + SLIVER_TRUST * land
+    weight = shrunk_to_map(trust)
+    filled = np.stack([shrunk_to_map(pixels[..., band] * trust) for band in range(3)], -1) / np.maximum(weight, 1e-12)[..., None]
+    known = weight > 0
     for _ in range(COAST_FILL_STEPS):
-        neighbours = sum(np.roll(filled * weight[..., None], shift, axis) for shift, axis in NEIGHBOUR_SHIFTS)
-        count = sum(np.roll(weight, shift, axis) for shift, axis in NEIGHBOUR_SHIFTS)
-        grow = (weight == 0) & (count > 0)
+        neighbours = sum(np.roll(filled * known[..., None], shift, axis) for shift, axis in NEIGHBOUR_SHIFTS)
+        count = sum(np.roll(known, shift, axis).astype(int) for shift, axis in NEIGHBOUR_SHIFTS)
+        grow = ~known & (count > 0)
         filled[grow] = neighbours[grow] / count[grow, None]
-        weight[grow] = 1
-    filled[weight == 0] = ocean
+        known |= grow
+    filled[~known] = np.median(pixels[(land == 0) & (pixels.min(axis=2) <= SEA_ICE_FLOOR)], axis=0)
     return Image.fromarray(np.round(filled).astype(np.uint8), 'RGB')
 
 
 def grey(path):
     return np.asarray(Image.open(path).convert('L'), dtype=np.float64)
-
-
-def land_mask(bathymetry_path):
-    dry = Image.fromarray((grey(bathymetry_path) >= DRY_LAND).astype(np.float32) * 255, 'F')
-    return Image.fromarray(np.round(np.asarray(dry.resize((WIDTH, HEIGHT), Image.BOX))).astype(np.uint8), 'L')
 
 
 def area_weighted_mean(metres):
@@ -506,7 +537,7 @@ def write_ranges(ranges):
         print(f'{path.name}: {path.stat().st_size / 1024:.0f} KB')
 
 
-PARTIAL_BUILDS = {'dwarfs': build_dwarfs, 'moons': build_moons, 'shaped': build_shaped_moons, 'enceladus': build_enceladus}
+PARTIAL_BUILDS = {'earth-colour': lambda raw, ranges: save_earth_colour(raw / EARTH_COLOUR), 'dwarfs': build_dwarfs, 'moons': build_moons, 'shaped': build_shaped_moons, 'enceladus': build_enceladus}
 
 
 def rebuild_in_place(raw, build):
@@ -532,7 +563,7 @@ def main(raw):
     save_colour(raw / 'mar0kuu2.jpg', 'mars')
     ranges['Mars'] = save_height(mola, 'mars')
 
-    save_colour(raw / 'world.200407.3x5400x2700.jpg', 'earth', land=land_mask(raw / 'gebco_08_rev_bath_5400x2700.jpg'))
+    save_earth_colour(raw / EARTH_COLOUR)
     ranges['Earth'] = save_height(grey(raw / 'gebco_08_rev_elev_5400x2700.jpg') / 255 * EARTH_HIGHEST_M, 'earth')
 
     save_night_lights(raw / 'BlackMarble_2016_3km_gray.jpg', 'earth')

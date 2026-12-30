@@ -3016,7 +3016,7 @@ if (rendererProblem) {
   loadSpacecraft(new URL('data/', window.location.href), groundFor).catch(() => showStatus('Spacecraft paths failed to load; only landers and rovers show.'));
   groundPatches = createGroundPatches(renderer.releasePatch, renderer.releaseDetails, renderer.releaseRibbon);
   mapSlots = createMapSlots({
-    fetchMaps: (name) => fetchBodyMaps(new URL('data/planets/', window.location.href), name),
+    fetchMaps: (name) => fetchBodyMaps(new URL('data/planets/', window.location.href), name, renderer.widestTexture),
     upload: (slot, name, maps) => {
       renderer.loadBodyMap(slot, name, maps);
       if (maps.ground) groundMaps.set(name, maps.ground);
