@@ -7,6 +7,7 @@ import { GIANT_FACE_OVERSCAN, GIANT_FACE_SIZE } from './giant-shader.js';
 import { SHADOW_MAP_SIZE } from './ground-patches.js';
 import { giantCellsGlsl } from './giant-cells.js';
 import { GRANULES_GLSL } from './granules.js';
+import { MAX_STORMS, STORM_PATTERNS } from './hurricanes.js';
 import { SUNSPOTS_GLSL } from './sunspots.js';
 import { PLANCK_MICRON_KELVIN, STAR_CHANNEL_MICRONS } from './star-surface.js';
 import { PHOTO_DEPTH_MAGNITUDES } from './stars.js';
@@ -30,10 +31,12 @@ export const SHUTTER_SHARE = 0.5;
 export const LONGEST_BLUR_PIXELS = 40;
 export const MAX_HAZY = 4;
 export const CLOUD_NEARBY_WIDTH = 1024;
+export const CLOUD_NEARBY_REACH_KM = 800;
 export const CLOUD_HIGH_KM = 9;
 export const CLOUD_MAP_SIZE = [3072, 1536];
 export const SIMULATED_CLOUD_SIZE = [2048, 1024];
 export const EARTH_CLOUDS = -1;
+export const STORM_PATTERN_LAYER = 2;
 export const UNRESOLVED_STEPS = 48;
 export const NOISE_SIZE = 64;
 const DUST_OCTAVES = 9;
@@ -1794,13 +1797,75 @@ float cloudCoverTexel(vec2 place) {
   return cloudsSimulated() ? textureLod(uSimulatedClouds, vec3(place, cloudsNow.x), 0.0).r : textureLod(uCloudMap, vec3(place, CLOUD_COVER_LAYER), 0.0).r;
 }
 
-vec2 cloudMapped(vec3 local, float lod) {
+const float STORM_PATTERNS = ${STORM_PATTERNS}.0;
+const float STORM_PATTERN_LAYER = ${STORM_PATTERN_LAYER}.0;
+const float STORM_PATTERN_TEXELS = CLOUD_MAP_SIZE.x / STORM_PATTERNS;
+const float STORM_COARSEST_LOD = 6.0;
+const float STORM_CLEARS_AROUND = 0.85;
+const float STORM_FRAYING = 0.25;
+const float STORM_CELL = 1.6e-3;
+const float STORM_CELL_CONTRAST = 0.35;
+const float STORM_CELL_OCTAVES = 3.0;
+const float STORM_DETAIL_SHOWN = 2.5e-5;
+const float STORM_DETAIL_GONE = 6e-5;
+const float STORM_EYE_FLARE = 1.35;
+const float STORM_RELIEF = 0.8;
+const float STORM_LOW_TOPS_DIMMING = 0.2;
+
+uniform int uStormCount;
+uniform vec4 uStormPlace[${MAX_STORMS}];
+uniform vec4 uStormLook[${MAX_STORMS}];
+uniform vec4 uStormEye[${MAX_STORMS}];
+int stormNear = -1;
+float stormShare = 0.0;
+float eyeFlare = 1.0;
+
+float stormCloseness(float footprint) {
+  return smoothstep(STORM_DETAIL_GONE, STORM_DETAIL_SHOWN, footprint);
+}
+
+void findStormNear(vec3 local) {
+  stormNear = -1;
+  stormShare = 0.0;
+  if (cloudsSimulated()) return;
+  for (int i = 0; i < uStormCount; i++) if (dot(local, uStormPlace[i].xyz) > uStormLook[i].x) stormNear = i;
+  if (stormNear >= 0) stormShare = uStormEye[stormNear].y * smoothstep(1.0, 0.7, distance(local, uStormPlace[stormNear].xyz) / uStormPlace[stormNear].w);
+}
+
+vec2 stormPlace(vec3 local, vec4 place, vec4 look) {
+  vec3 east = normalize(vec3(-place.y, place.x, 0.0));
+  vec2 across = vec2(dot(local, east) * look.y, dot(local, cross(place.xyz, east))) / place.w;
+  return vec2(look.z * across.x + look.w * across.y, look.z * across.y - look.w * across.x);
+}
+
+vec2 withStorm(vec3 local, vec2 mapped, float footprint) {
+  if (stormNear < 0) return mapped;
+  vec4 place = uStormPlace[stormNear];
+  vec4 eye = uStormEye[stormNear];
+  vec2 at = stormPlace(local, place, uStormLook[stormNear]);
+  float outward = length(at);
+  if (outward >= 1.0) return mapped;
+  float lod = clamp(log2(max(footprint, 1e-9) * STORM_PATTERN_TEXELS / (2.0 * place.w)), 0.0, STORM_COARSEST_LOD);
+  vec2 tile = 0.5 + 0.5 * at;
+  float cover = textureLod(uCloudMap, vec3((eye.x + tile.x) / STORM_PATTERNS, 0.5 * tile.y, STORM_PATTERN_LAYER), lod).r;
+  float tops = textureLod(uCloudMap, vec3((eye.x + tile.x) / STORM_PATTERNS, 0.5 + 0.5 * tile.y, STORM_PATTERN_LAYER), lod).r;
+  float fromEye = outward * place.w / (eye.z * eyeFlare);
+  float blur = 0.5 * footprint / eye.z;
+  float wall = mix(1.0, smoothstep(0.75 - blur, 1.15 + blur, fromEye), eye.w);
+  float stormy = cover * wall * eye.y;
+  float cleared = mapped.x * (1.0 - STORM_CLEARS_AROUND * stormShare) * mix(1.0, wall, eye.y);
+  return vec2(max(cleared, stormy), mix(mapped.y, tops, smoothstep(0.0, 0.3, stormy))) * uCloudMapOn;
+}
+
+vec2 cloudMapped(vec3 local, float footprint) {
+  float lod = max(log2(max(footprint, 1e-9) / cloudTexel()), 0.0);
   if (cloudsSimulated()) {
     vec2 simulated = textureLod(uSimulatedClouds, vec3(cloudMapPlace(local), cloudsNow.x), lod).rg * uSimulatedCloudsOn;
     return vec2(simulatedCover(local, simulated.x), simulated.y);
   }
   vec2 place = cloudMapPlace(local);
-  return vec2(textureLod(uCloudMap, vec3(place, CLOUD_COVER_LAYER), lod).r, textureLod(uCloudMap, vec3(place, CLOUD_TOPS_LAYER), lod).r) * uCloudMapOn;
+  vec2 mapped = vec2(textureLod(uCloudMap, vec3(place, CLOUD_COVER_LAYER), lod).r, textureLod(uCloudMap, vec3(place, CLOUD_TOPS_LAYER), lod).r) * uCloudMapOn;
+  return withStorm(local, mapped, footprint);
 }
 
 float smoothCloudCover(vec3 local) {
@@ -1818,7 +1883,7 @@ float smoothCloudCover(vec3 local) {
   vec2 highShare = w2 + w3;
   float cover = lowShare.y * (lowShare.x * cloudCoverTexel(low / size) + highShare.x * cloudCoverTexel(vec2(high.x, low.y) / size))
     + highShare.y * (lowShare.x * cloudCoverTexel(vec2(low.x, high.y) / size) + highShare.x * cloudCoverTexel(high / size));
-  return cloudsSimulated() ? simulatedCover(local, cover * uSimulatedCloudsOn) : cover * uCloudMapOn;
+  return cloudsSimulated() ? simulatedCover(local, cover * uSimulatedCloudsOn) : withStorm(local, vec2(cover * uCloudMapOn, 0.0), 0.0).x;
 }
 
 float billowNoise(vec3 p, float octaves) {
@@ -1849,23 +1914,26 @@ float clusterField(vec3 p, float octaves) {
 
 float clusteredCover(vec3 local, float cover, float footprint) {
   float octaves = clamp(log2(CLOUD_CLUSTER_TEXELS * cloudTexel() / max(footprint, 1e-9)), 0.0, CLOUD_CLUSTER_OCTAVES);
-  if (octaves <= 0.0) return cover;
+  if (octaves <= 0.0 || stormShare >= 1.0) return cover;
   float unresolved = CLOUD_CLUSTER_SPREAD * pow(CLOUD_CLUSTER_PERSISTENCE, octaves);
   float softness = max(unresolved, CLOUD_CLUSTER_SOFTNESS * CLOUD_CLUSTER_SPREAD);
   float resolvedVariance = CLOUD_CLUSTER_SPREAD * CLOUD_CLUSTER_SPREAD - unresolved * unresolved;
   float threshold = sqrt(resolvedVariance + softness * softness) * log((1.0 - cover) / cover) / LOGISTIC_FOR_NORMAL;
   float field = clusterField(local / (CLOUD_CLUSTER_TEXELS * cloudTexel()), octaves);
-  return 1.0 / (1.0 + exp(-LOGISTIC_FOR_NORMAL * (field - threshold) / softness));
+  return mix(1.0 / (1.0 + exp(-LOGISTIC_FOR_NORMAL * (field - threshold) / softness)), cover, stormShare);
 }
 
 vec2 cloudSheet(vec3 local, float footprint, bool clustered) {
-  float lod = max(log2(footprint / cloudTexel()), 0.0);
+  findStormNear(local);
   float octaves = clamp(log2(cloudTexel() / max(footprint, 1e-9)), 0.0, CLOUD_SHEET_OCTAVES);
-  vec2 mapped = cloudMapped(local, lod);
+  vec2 mapped = cloudMapped(local, footprint);
   if (octaves <= 0.0) return vec2(clustered && mapped.x * (1.0 - mapped.x) > 0.004 ? clusteredCover(local, mapped.x, footprint) : mapped.x, mapped.y);
+  float frayed = 1.0 - stormShare * (1.0 - STORM_FRAYING * stormCloseness(footprint));
+  if (frayed <= 0.0) return mapped;
   vec3 p = local / cloudTexel();
   vec3 wander = vec3(detailNoise(p * 0.8, min(octaves, 2.0)), detailNoise(p * 0.8 + 37.1, min(octaves, 2.0)), 0.0);
   wander.z = -0.5 * (wander.x + wander.y);
+  wander *= frayed;
   vec3 warped = normalize(local + CLOUD_WARP_TEXELS * cloudTexel() * 2.0 * wander);
   float cover = mix(mapped.x, smoothCloudCover(warped), min(octaves, 1.0));
   if (clustered && cover * (1.0 - cover) > 0.004) cover = clusteredCover(local, cover, footprint);
@@ -1876,12 +1944,12 @@ vec2 cloudSheet(vec3 local, float footprint, bool clustered) {
   float grain = high < 1.0 ? (1.0 - high) * billowNoise(1.4 * drifted, octaves) : 0.0;
   if (high > 0.0) grain += high * 0.45 * detailNoise(drifted * vec3(0.8, 0.8, 0.8 / CLOUD_STREAK_STRETCH), octaves);
   float closeness = smoothstep(1.0, CLOUD_SHEET_OCTAVES, octaves);
-  cover += mix(CLOUD_FRAYING, CLOUD_FRAYING_CLOSE, closeness) * fray * 0.5 * grain;
-  return vec2(clamp(mix(cover, smoothstep(0.2, 0.8, cover), CLOUD_SHARPENING * closeness * (1.0 - 0.7 * high)), 0.0, 1.0), mapped.y);
+  cover += mix(CLOUD_FRAYING, CLOUD_FRAYING_CLOSE, closeness) * frayed * fray * 0.5 * grain;
+  return vec2(clamp(mix(cover, smoothstep(0.2, 0.8, cover), CLOUD_SHARPENING * frayed * closeness * (1.0 - 0.7 * high)), 0.0, 1.0), mapped.y);
 }
 
 const float CLOUD_NEARBY_FINE_KM = 40.0;
-const float CLOUD_NEARBY_REACH_KM = 800.0;
+const float CLOUD_NEARBY_REACH_KM = ${CLOUD_NEARBY_REACH_KM.toFixed(1)};
 const float CLOUD_NEARBY_WARP = asinh(CLOUD_NEARBY_REACH_KM / CLOUD_NEARBY_FINE_KM);
 
 float cloudNearbyTexelKm(float distanceKm) {
@@ -1918,17 +1986,22 @@ float deckRelief(vec3 local, vec2 sheet, vec3 toSun, float footprint) {
 }
 
 float cloudSheetLight(vec3 local, vec2 sheet, vec3 sun, float footprint) {
-  float lod = max(log2(footprint / cloudTexel()), 0.0);
   vec3 toSun = alongSurfaceTowardSun(local, sun);
-  vec2 beside = cloudMapped(normalize(local + CLOUD_TOWER_REACH * toSun), lod);
+  vec2 beside = cloudMapped(normalize(local + CLOUD_TOWER_REACH * toSun), footprint);
   float shaded = clamp(beside.x * beside.y - sheet.x * sheet.y, 0.0, 1.0);
-  vec2 near = cloudMapped(normalize(local + CLOUD_EMBOSS_TEXELS * max(cloudTexel(), footprint) * normalize(toSun + 1e-5)), lod);
+  vec2 near = cloudMapped(normalize(local + CLOUD_EMBOSS_TEXELS * max(cloudTexel(), footprint) * normalize(toSun + 1e-5)), footprint);
   float emboss = clamp(sheet.x - near.x, -0.5, 0.5) * (1.0 - max(dot(sun, local), 0.0) * 0.6);
-  return (1.0 - CLOUD_SELF_SHADOW * shaded) * (1.0 + CLOUD_EMBOSS * emboss) * mix(0.86, 1.0, sheet.x) * deckRelief(local, sheet, toSun, footprint);
+  float stormRelief = 1.0 + stormShare * (STORM_RELIEF * clamp(sheet.y - near.y, -0.5, 0.5) - STORM_LOW_TOPS_DIMMING * (1.0 - sheet.y));
+  float closeness = stormShare * stormCloseness(footprint);
+  if (closeness > 0.0) stormRelief *= 1.0 + STORM_CELL_CONTRAST * closeness * billowNoise(local / STORM_CELL, STORM_CELL_OCTAVES);
+  float deck = stormRelief;
+  if (stormShare < 1.0) deck = mix(deckRelief(local, sheet, toSun, footprint), stormRelief, stormShare);
+  return (1.0 - CLOUD_SELF_SHADOW * shaded) * (1.0 + CLOUD_EMBOSS * emboss) * mix(0.86, 1.0, sheet.x) * deck;
 }
 
-float cloudSheetShadow(vec3 local, vec3 sun, float lod) {
-  return 1.0 - CLOUD_SURFACE_SHADOW * cloudMapped(normalize(local + CLOUD_SHADOW_REACH * alongSurfaceTowardSun(local, sun)), lod).x;
+float cloudSheetShadow(vec3 local, vec3 sun, float footprint) {
+  findStormNear(local);
+  return 1.0 - CLOUD_SURFACE_SHADOW * cloudMapped(normalize(local + CLOUD_SHADOW_REACH * alongSurfaceTowardSun(local, sun)), footprint).x;
 }
 
 const float GIANT_TEXEL = ${(Math.PI / 2 / GIANT_FACE_SIZE).toFixed(8)};
@@ -2776,7 +2849,7 @@ vec3 shadeBody(int i, vec3 direction, float hit, float radius) {
   }
   if (underClouds) {
     vec3 cloudLocal = inCloudFrame(local);
-    if (daylight > 0.0) lit *= cloudSheetShadow(cloudLocal, cloudsSunNow, max(log2(footprint / cloudTexel()), 0.0));
+    if (daylight > 0.0) lit *= cloudSheetShadow(cloudLocal, cloudsSunNow, footprint);
     cloudsOver = CLOUD_OPACITY * sheet.x;
     float sheetLight = daylight > 0.0 ? cloudSheetLight(cloudLocal, sheet, cloudsSunNow, footprint) : 0.0;
     lit = mix(lit, CLOUD_ALBEDO * sunHeight * daylight * sheetLight, cloudsOver);
@@ -3559,6 +3632,7 @@ float cloudHeightErosion(float share) {
 uniform float uGroundCloudsMapped;
 const float CLOUD_HIGH_LIFTED = 0.6;
 const float CLOUD_HIGH_OPACITY = 0.7;
+const float CLOUD_HIGH_HIDES_LOWER = 0.97;
 const float CLOUD_HIGH_KM = ${CLOUD_HIGH_KM.toFixed(1)};
 const float CLOUD_HIGH_FOOTPRINT = CLOUD_TEXEL / 32.0;
 const float CLOUD_SHEET_FROM_KM = 20.0;
@@ -3583,13 +3657,13 @@ uniform sampler2D uCloudNearby;
 uniform vec3 uCloudNearbyUp;
 uniform vec3 uCloudNearbyEast;
 
-vec2 cloudNearby(vec3 up, float blurMetres) {
+vec3 cloudNearby(vec3 up, float blurMetres) {
   vec3 drifted = inCloudFrame(up);
   vec2 across = vec2(dot(drifted, uCloudNearbyEast), dot(drifted, cross(uCloudNearbyUp, uCloudNearbyEast))) * uGroundRadius;
   float distanceKm = length(across);
   vec2 place = across / max(distanceKm, 1e-6) * asinh(distanceKm / CLOUD_NEARBY_FINE_KM) / CLOUD_NEARBY_WARP;
   float lod = max(log2(max(blurMetres, 1.0) / (1000.0 * cloudNearbyTexelKm(distanceKm))), 0.0);
-  return textureLod(uCloudNearby, place * 0.5 + 0.5, lod).rg;
+  return textureLod(uCloudNearby, place * 0.5 + 0.5, lod).rgb;
 }
 
 float highCloudShare(float top) {
@@ -3611,13 +3685,17 @@ vec4 cloudSheetFrom(vec3 ray, vec3 sun, float shellKm, float nearestSolidKm, boo
   vec3 up = normalize(uGroundCamera + ray * hitKm);
   vec3 drifted = inCloudFrame(up);
   float footprint = uPixelAngle * hitKm / uGroundRadius;
+  eyeFlare = onlyHigh ? STORM_EYE_FLARE : 1.0;
+  if (onlyHigh) findStormNear(drifted);
   if (onlyHigh && highCloudShare(cloudMapped(drifted, 0.0).y) <= 0.0) return vec4(0.0);
   vec2 sheet = cloudSheet(drifted, onlyHigh ? max(footprint, CLOUD_HIGH_FOOTPRINT) : footprint, true);
-  float opacity = onlyHigh ? CLOUD_HIGH_OPACITY * sheet.x * highCloudShare(sheet.y) : CLOUD_OPACITY * sheet.x;
+  float canopy = onlyHigh && cameraAltitudeKm() > CLOUD_HIGH_KM ? stormShare : 0.0;
+  float opacity = onlyHigh ? mix(CLOUD_HIGH_OPACITY, 1.0, canopy) * sheet.x * highCloudShare(sheet.y) : CLOUD_OPACITY * sheet.x;
   float sunHeight = dot(sun, up);
   vec3 light = onlyHigh
     ? CLOUD_ALBEDO * (0.35 + 0.65 * max(sunHeight, 0.0)) * smoothstep(-0.08, 0.08, sunHeight) * (1.0 + 0.6 * pow(max(dot(ray, sun), 0.0), 8.0))
     : CLOUD_ALBEDO * max(sunHeight, 0.0) * smoothstep(-0.02, 0.05, sunHeight) * cloudSheetLight(drifted, sheet, cloudsSunNow, footprint);
+  if (canopy > 0.0) light *= mix(1.0, cloudSheetLight(drifted, sheet, cloudsSunNow, footprint), canopy);
   light *= sunlightToSurface(uGround, sunHeight) * uSunVisible;
   light += CLOUD_SHEET_SKYLIGHT * CLOUD_LIT_ALBEDO * cloudSkylight(sunHeight) * (1.0 - smoothstep(CLOUD_SHEET_ONLY_KM, CLOUD_SHEET_UNLIT_BY_SKY_KM, cameraAltitudeKm()));
   return vec4(light * opacity, opacity);
@@ -3625,8 +3703,8 @@ vec4 cloudSheetFrom(vec3 ray, vec3 sun, float shellKm, float nearestSolidKm, boo
 
 float cloudCoverageAt(vec3 up, float blurMetres) {
   if (uGroundCloudsMapped > 0.5) {
-    vec2 mapped = cloudNearby(up, blurMetres);
-    return mapped.x * (1.0 - CLOUD_HIGH_LIFTED * highCloudShare(mapped.y));
+    vec3 mapped = cloudNearby(up, blurMetres);
+    return mapped.x * (1.0 - CLOUD_HIGH_LIFTED * highCloudShare(mapped.y) * (1.0 - mapped.z));
   }
   return smoothstep(CLOUD_CLEAR_BILLOWS, CLOUD_OVERCAST_BILLOWS, textureLod(uCloudBillows, groundUv(up), 0.0).r + uGroundClouds.w);
 }
@@ -3835,18 +3913,16 @@ float depthOfMostSeen(float depthKm, inout float mostSeen, float layerKm, float 
 vec4 daylitCloudsSeenFrom(vec3 ray, vec3 sun, float nearestSolidKm, out float depthKm) {
   float sheetShare = cloudSheetShare();
   depthKm = -1.0;
-  vec4 volume = sheetShare < 1.0 ? cloudVolumeFrom(ray, sun, nearestSolidKm, depthKm) : vec4(0.0);
+  bool highInFront = cameraAltitudeKm() > CLOUD_HIGH_KM;
+  float highKm = -1.0;
+  vec4 high = sheetShare < 1.0 && uGroundCloudsMapped > 0.5 ? cloudSheetFrom(ray, sun, CLOUD_HIGH_KM, nearestSolidKm, true, highKm) : vec4(0.0);
+  high.rgb *= uStarlight;
+  bool lowerHidden = highInFront && high.a > CLOUD_HIGH_HIDES_LOWER;
+  vec4 volume = sheetShare < 1.0 && !lowerHidden ? cloudVolumeFrom(ray, sun, nearestSolidKm, depthKm) : vec4(0.0);
   volume.rgb *= uStarlight;
   if (uGroundCloudsMapped < 0.5) return volume;
   float sheetKm = -1.0;
   vec4 sheet = sheetShare > 0.0 ? cloudSheetFrom(ray, sun, mix(uGroundClouds.x, uGroundClouds.y, CLOUD_SHEET_HEIGHT_SHARE), nearestSolidKm, false, sheetKm) : vec4(0.0);
-  vec4 high = vec4(0.0);
-  float highKm = -1.0;
-  if (sheetShare < 1.0) {
-    high = cloudSheetFrom(ray, sun, CLOUD_HIGH_KM, nearestSolidKm, true, highKm);
-    high.rgb *= uStarlight;
-  }
-  bool highInFront = cameraAltitudeKm() > CLOUD_HIGH_KM;
   float haze = 1.0 - exp(-max(highKm, 0.0) * airDensityHere() / uGroundGlow.w * 0.5);
   high.rgb = mix(high.rgb, groundSky(ray, sun, normalize(uGroundCamera)) * uStarlight * high.a, highInFront ? 0.0 : haze);
   vec4 front = highInFront ? high : volume;
@@ -4385,6 +4461,53 @@ void main() {
   outColour = vec4(cloudBillows(local, local / mapTexel, ${CLOUD_BAKED_OCTAVES}.0), 0.0, 0.0, 1.0);
 }`;
 
+export const STORM_PATTERNS_FRAGMENT = `#version 300 es
+${EYE_SHARED}
+const float ARM_WINDING = 2.6;
+const float ARMS = 2.0;
+const float INNERMOST = 0.03;
+const float ROUGHNESS = 0.62;
+const vec3 NEXT_OCTAVE = vec3(7.1, 2.9, 5.3);
+
+float unevenness(vec3 p, int octaves) {
+  float total = 0.0;
+  float amplitude = 1.0;
+  for (int i = 0; i < octaves; i++) {
+    total += amplitude * (smoothNoise(p) - 0.5);
+    p = p * 2.03 + NEXT_OCTAVE;
+    amplitude *= ROUGHNESS;
+  }
+  return total;
+}
+
+float drawnOut(float winding, float alongArm, float streaksAround, float breaksAlong, int octaves) {
+  return unevenness(vec3(streaksAround * cos(winding), streaksAround * sin(winding), breaksAlong * alongArm), octaves);
+}
+
+void main() {
+  vec2 tile = vec2(vUv.x * STORM_PATTERNS, vUv.y * 2.0);
+  float seed = 17.3 * floor(tile.x) + 5.1;
+  vec2 at = fract(tile) * 2.0 - 1.0;
+  float outward = length(at);
+  float alongArm = log(max(outward, INNERMOST));
+  float ragged = unevenness(vec3(at * 2.2, seed), 6);
+  float lumps = unevenness(vec3(at * 11.0 + 0.37, seed + 3.0), 6);
+  float winding = atan(at.y, at.x) + ARM_WINDING * alongArm + 0.5 * ragged;
+  float streaks = drawnOut(winding, alongArm + seed, 4.0, 1.6, 7);
+  float filaments = drawnOut(winding, alongArm + seed + 4.0, 14.0, 3.0, 5);
+  float arms = 0.5 + 0.5 * cos(ARMS * winding + 1.2 * sin(winding + seed) + 2.0 * ragged);
+
+  float edge = outward + 0.3 * ragged + 0.16 * streaks + 0.1 * lumps - 0.13 * arms;
+  float dense = smoothstep(0.46, 0.26, edge);
+  float veil = 0.62 * smoothstep(0.7, 0.3, edge + 0.12 * filaments);
+  float banding = arms + streaks + 0.5 * filaments + 0.8 * lumps - 0.55 * smoothstep(0.3, 1.0, outward);
+  float bands = smoothstep(0.35, 0.95, banding) * smoothstep(1.0, 0.72, outward);
+  float cover = max(max(dense, veil), 0.92 * bands);
+  float coreTops = mix(0.8, 0.58, smoothstep(0.04, 0.45, outward));
+  float tops = mix(0.34 + 0.25 * bands, coreTops, smoothstep(0.55, 0.25, edge)) + 0.24 * streaks + 0.06 * filaments + 0.3 * lumps;
+  outColour = vec4(vUv.y < 0.5 ? cover : clamp(tops, 0.0, 1.0));
+}`;
+
 export const INVENTED_GROUND_FRAGMENT = `#version 300 es
 ${EYE_SHARED}
 uniform vec3 uInventedTint;
@@ -4418,7 +4541,8 @@ void main() {
   vec3 up = uCloudNearbyUp * sqrt(max(1.0 - dot(across, across), 0.0)) + uCloudNearbyEast * across.x + cross(uCloudNearbyUp, uCloudNearbyEast) * across.y;
   float footprint = cloudNearbyTexelKm(distanceKm) / uGroundRadius;
   useClouds(uGround, groundLocal(uBodySun[uGround].xyz));
-  outColour = vec4(cloudSheet(normalize(up), footprint, false), 0.0, 1.0);
+  vec2 sheet = cloudSheet(normalize(up), footprint, false);
+  outColour = vec4(sheet, stormShare, 1.0);
 }`;
 
 const SUN_ON_GROUND = `

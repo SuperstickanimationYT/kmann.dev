@@ -1,5 +1,6 @@
 import { unpackRivers } from './rivers.js';
 import { cloudTurn } from './clouds.js';
+import { stormsAt } from './hurricanes.js';
 import { orbitAxes, orbitPoint, pointAtEccentricAnomaly, solveKepler } from './kepler.js';
 import { DWARF_ORBITS, DWARF_PLANETS, DWARF_SATELLITE_ORBITS, ICE_BLOCKS } from './dwarf-planets.js';
 import { DEGREES, equatorialToFrame, SUN_POSITION } from './milky-way.js';
@@ -658,7 +659,7 @@ export function placeBodies(ms) {
   const synchronousFacing = new Map([...satelliteOffsets].map(([name, offset]) => [name, facingParent(offset, satelliteOffsetKm(name, days + SYNCHRONOUS_LOOKAHEAD_DAYS))]));
   const facing = BODIES.map((listed) => terraformed(listed, ms)).map((body) => ({
     ...body,
-    ...(body.name === 'Earth' && { cityLights: cityLightsOn(ms) }),
+    ...(body.name === 'Earth' && { cityLights: cityLightsOn(ms), storms: stormsAt(ms) }),
     ...settlementOf(body.name, ms),
     ...(body.synchronous ? synchronousFacing.get(body.name) : orientation(body, days)),
     cloudMeridian: body.cloudSpin && orientation({ ...body, spin: body.cloudSpin }, days).meridian,

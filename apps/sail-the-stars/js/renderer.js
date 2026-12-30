@@ -1,6 +1,7 @@
 import { compileVariantForTarget, createByteTarget, createContext, createFloatTexture, createFullFloatTarget, createPrograms, createMaterialTarget, createSurfaceTarget, createTarget, setUniforms, startProgram, withStencil } from './gl.js';
 import { createInventedGround } from './invented-ground.js';
 import { SIMULATED_CLOUD_MAPS } from './clouds.js';
+import { stormsMovedKm } from './hurricanes.js';
 import {
   ARMED_NORMAL, BAR_ANGLE, BAR_ANGULAR_SPEED, DISK, DUST_AT_SUN, LY_PER_PC, MAP_HALF_WIDTH, MAP_SIZE, PC_PER_YEAR_PER_KM_S,
   positionSeenAt, starYears, SUN_RADIUS,
@@ -11,7 +12,7 @@ import { ARM_MAP_SIZE } from './galaxy-arms.js';
 import { createRandom } from './random.js';
 import { planckNanomaggies } from './warp.js';
 import {
-  BODIES_FRAGMENT, CAMERA_BODIES_FRAGMENT, CAMERA_STAR_FRAGMENT, CAMERA_STAR_VERTEX, CLOUD_BAKED_OCTAVES, CLOUD_BILLOWS_FRAGMENT, CLOUD_FRAGMENT, CLOUD_HIGH_KM, CLOUD_KEPT_FRAGMENT, CLOUDS_BEFORE_CRAFT_FRAGMENT, HAZE_FRAGMENT, HAZE_LOWEST_SCALES, CLOUD_MAP_SIZE, CLOUD_NEARBY_FRAGMENT, CLOUD_NEARBY_WIDTH, DEVELOP_FRAGMENT, EARTH_CLOUDS, LAYERS_PER_MAP,
+  BODIES_FRAGMENT, CAMERA_BODIES_FRAGMENT, CAMERA_STAR_FRAGMENT, CAMERA_STAR_VERTEX, CLOUD_BAKED_OCTAVES, CLOUD_NEARBY_REACH_KM, STORM_PATTERN_LAYER, STORM_PATTERNS_FRAGMENT, CLOUD_BILLOWS_FRAGMENT, CLOUD_FRAGMENT, CLOUD_HIGH_KM, CLOUD_KEPT_FRAGMENT, CLOUDS_BEFORE_CRAFT_FRAGMENT, HAZE_FRAGMENT, HAZE_LOWEST_SCALES, CLOUD_MAP_SIZE, CLOUD_NEARBY_FRAGMENT, CLOUD_NEARBY_WIDTH, DEVELOP_FRAGMENT, EARTH_CLOUDS, LAYERS_PER_MAP,
   EYE_FRAGMENT, EYE_STAR_FRAGMENT, EYE_STAR_VERTEX, FULLSCREEN_VERTEX,
   FINER_NOISE_SHIFT_CELLS, GROUND_DETAIL_PERIOD_CELLS, GROUND_DETAIL_SLOPE_RANGE, GIANT_CELLS_FRAGMENT, GROUND_SKY_FRAGMENT, FILL_STAR_TRAIL, LATTICE_PERIOD, DISK_FADE_RADIUS_PIXELS, MAX_BODIES, MAX_HAZY, MAX_GALAXIES, MAX_NEBULAE, NOISE_SIZE, OTHER_SUNS_PER_BODY,
   GROUND_HIDDEN_FRAGMENT, GROUND_HIDDEN_VERTEX, HIDDEN_TILE_PIXELS, GROUND_KEPT_FRAGMENT, GROUND_LIGHT_FRAGMENT, GROUND_MATERIAL_FRAGMENT, PATCH_FRAGMENT, PATCH_VERTEX, RIVER_FRAGMENT, RIVER_VERTEX, SAMPLE_FRAGMENT, SAMPLE_LOG_FLOOR, SAMPLE_LOG_SPAN, ROCK_SHADOW_LAYER, SHADOW_CASCADES, SHADOW_FRAGMENT, SHADOW_VERTEX,
@@ -275,11 +276,13 @@ const NO_MORPH = [0, 0, 1];
 const GROUND_DETAIL_UNIT = 9;
 const CLOUD_BILLOWS_UNIT = 10;
 const CLOUD_MAP_UNIT = 16;
-const CLOUD_MAP_LAYERS = 2;
+const CLOUD_MAP_LAYERS = STORM_PATTERN_LAYER + 1;
 const SIMULATED_CLOUDS_UNIT = 27;
 const SUN_SIGHT_UNIT = 8;
 const CLOUD_NEARBY_UNIT = 17;
 const CLOUD_NEARBY_DRIFT_KM = 12;
+const STORM_NEARBY_DRIFT_KM = 0.3;
+const STORM_NEARBY_FRAMES_KEPT = 8;
 const CLOUD_VIEW_UNIT = 11;
 const CLOUD_HISTORY_UNIT = 12;
 const MAPPED_DUST_UNIT = 12;
@@ -602,6 +605,20 @@ function bodyArrays(shown, { slotOf, reliefs, shapes }, giants, { starGlow }) {
   return { arrays, count: shown.length, rings };
 }
 
+const inCloudFrame = ([x, y, z], turn) => [x * Math.cos(turn) + y * Math.sin(turn), y * Math.cos(turn) - x * Math.sin(turn), z];
+
+function stormUniforms(shown) {
+  const stormy = shown.find(({ body }) => body.storms?.length)?.body;
+  if (!stormy) return { uStormCount: { int: 0 } };
+  const { storms, cloudTurn } = stormy;
+  return {
+    uStormCount: { int: storms.length },
+    uStormPlace: { vec4s: storms.map(({ centre, reach }) => [...inCloudFrame(centre, cloudTurn), reach]) },
+    uStormLook: { vec4s: storms.map(({ reach, southern, turned }) => [Math.cos(reach), southern ? -1 : 1, Math.cos(turned), Math.sin(turned)]) },
+    uStormEye: { vec4s: storms.map(({ pattern, strength, eye, eyeOpen }) => [pattern, strength, eye, eyeOpen]) },
+  };
+}
+
 function planetUniforms(planet, camera) {
   if (!planet) return NO_PLANET;
   const offset = planet.centre.map((value, axis) => value - camera[axis]);
@@ -629,6 +646,7 @@ const PROGRAM_SOURCES = {
   cloudsBeforeCraftProgram: [FULLSCREEN_VERTEX, CLOUDS_BEFORE_CRAFT_FRAGMENT],
   cloudNearbyProgram: [FULLSCREEN_VERTEX, CLOUD_NEARBY_FRAGMENT],
   cloudBillowsProgram: [FULLSCREEN_VERTEX, CLOUD_BILLOWS_FRAGMENT],
+  stormPatternsProgram: [FULLSCREEN_VERTEX, STORM_PATTERNS_FRAGMENT],
   patchProgram: [PATCH_VERTEX, PATCH_FRAGMENT],
   groundHiddenProgram: [GROUND_HIDDEN_VERTEX, GROUND_HIDDEN_FRAGMENT],
   groundKeptProgram: [FULLSCREEN_VERTEX, GROUND_KEPT_FRAGMENT],
@@ -654,7 +672,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   const blackHoleView = createBlackHoleView(gl, emptyVao, { latticeUnit: LATTICE_UNIT });
   const inventedGround = createInventedGround(gl, { emptyVao, latticeUnit: LATTICE_UNIT, colourUnit: INVENTED_COLOUR_UNIT, landUnit: INVENTED_LAND_UNIT, heightUnit: BODY_HEIGHT_UNIT, heightLayerOf: (name) => mapSlotOf(name), heightRangeOf: (slot) => mapRanges[slot] });
   const {
-    skyProgram, skyFromCubeProgram, eyeProgram, surfacesProgram, inventedSurfacesProgram, bodiesProgram, groundSkyProgram, cloudKeptProgram, cloudProgram, clearSightProgram, hazeProgram, cloudsBeforeCraftProgram, cloudNearbyProgram, cloudBillowsProgram, patchProgram, groundHiddenProgram, groundKeptProgram, groundMaterialProgram, groundLightProgram, riverProgram, shadowProgram,
+    skyProgram, skyFromCubeProgram, eyeProgram, surfacesProgram, inventedSurfacesProgram, bodiesProgram, groundSkyProgram, cloudKeptProgram, cloudProgram, clearSightProgram, hazeProgram, cloudsBeforeCraftProgram, cloudNearbyProgram, stormPatternsProgram, cloudBillowsProgram, patchProgram, groundHiddenProgram, groundKeptProgram, groundMaterialProgram, groundLightProgram, riverProgram, shadowProgram,
     eyeStarProgram, cameraStarProgram, cameraBodiesProgram, developProgram, sampleProgram, meterProgram,
   } = await createPrograms(gl, PROGRAM_SOURCES, showProgress, {
     cloudProgram: (program) => compileVariantForTarget(gl, program, createTarget(gl, 1, 1, CLOUD_PASS_OUTPUTS), emptyVao),
@@ -807,9 +825,23 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.activeTexture(gl.TEXTURE0);
 
+  function drawStormPatterns() {
+    const framebuffer = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, cloudMap, 0, STORM_PATTERN_LAYER);
+    gl.viewport(0, 0, ...CLOUD_MAP_SIZE);
+    gl.useProgram(stormPatternsProgram.program);
+    gl.uniform1i(stormPatternsProgram.uniforms.uLattice, LATTICE_UNIT);
+    gl.bindVertexArray(emptyVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.deleteFramebuffer(framebuffer);
+  }
+
   function loadCloudMap(images) {
     gl.activeTexture(gl.TEXTURE0 + CLOUD_MAP_UNIT);
     images.forEach((image, layer) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, ...CLOUD_MAP_SIZE, 1, gl.RED, gl.UNSIGNED_BYTE, image));
+    drawStormPatterns();
+    gl.activeTexture(gl.TEXTURE0 + CLOUD_MAP_UNIT);
     gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
     gl.activeTexture(gl.TEXTURE0);
     cloudMapOn = true;
@@ -983,6 +1015,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     setUniforms(gl, program, groundValues);
     if (groundValues.uGround.int >= 0 && program.uniforms.uGroundAnchor) gl.uniform3iv(program.uniforms.uGroundAnchor, ground.frame.anchor);
     setUniforms(gl, program, { uHazeBody: haze.bodies });
+    if (program.uniforms.uStormCount) setUniforms(gl, program, stormUniforms(shown));
     for (const [name, values] of Object.entries({ ...arrays, ...haze.arrays })) setArray(gl, program, name, values, VALUES_PER_BODY[name] ?? 4);
     const sunUneclipsed = sunShareVisible(seen ?? [], standingOn?.name);
     const sunVisible = standingOn?.lightShare ?? sunUneclipsed;
@@ -1688,12 +1721,14 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   }
 
   function bakeNearbyClouds(bodies, ground) {
-    const { radiusKm, cloudTurn = 0 } = ground.body;
-    const [x, y, z] = ground.frame.up;
-    const up = [x * Math.cos(cloudTurn) + y * Math.sin(cloudTurn), y * Math.cos(cloudTurn) - x * Math.sin(cloudTurn), z];
-    if (cloudNearby?.body === ground.body.name && Math.hypot(...up.map((value, axis) => value - cloudNearby.up[axis])) * radiusKm < CLOUD_NEARBY_DRIFT_KM) return;
+    const { name, radiusKm, cloudTurn = 0, storms = [] } = ground.body;
+    const up = inCloudFrame(ground.frame.up, cloudTurn);
+    if (cloudNearby?.body === name && Math.hypot(...up.map((value, axis) => value - cloudNearby.up[axis])) * radiusKm < CLOUD_NEARBY_DRIFT_KM) {
+      cloudNearby.framesKept += 1;
+      if (cloudNearby.framesKept < STORM_NEARBY_FRAMES_KEPT || stormsMovedKm(storms, cloudNearby.storms, ground.frame.up, CLOUD_NEARBY_REACH_KM) < STORM_NEARBY_DRIFT_KM) return;
+    }
     const acrossPole = Math.hypot(up[0], up[1]);
-    cloudNearby = { body: ground.body.name, up: [...up], east: acrossPole > 0 ? [-up[1] / acrossPole, up[0] / acrossPole, 0] : [0, 1, 0] };
+    cloudNearby = { body: name, storms, framesKept: 0, up: [...up], east: acrossPole > 0 ? [-up[1] / acrossPole, up[0] / acrossPole, 0] : [0, 1, 0] };
     gl.bindFramebuffer(gl.FRAMEBUFFER, cloudNearbyTarget.framebuffer);
     gl.viewport(0, 0, CLOUD_NEARBY_WIDTH, CLOUD_NEARBY_WIDTH);
     gl.useProgram(cloudNearbyProgram.program);
