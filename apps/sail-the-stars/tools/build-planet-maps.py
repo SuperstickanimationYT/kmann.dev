@@ -25,7 +25,6 @@ Raw downloads (all NASA, public domain):
   europa_voyager_galileossi_global_mosaic_500m_1024.jpg   USGS Astrogeology, 0-360
   ganymede_voyager_galileossi_global_mosaic_1024.jpg      USGS Astrogeology, 0-360
   callisto_voyager_galileossi_global_mosaic_1024.jpg      USGS Astrogeology, 0-360
-  enceladus_cassini__iss_global_mosaic_100m_1024.jpg      USGS Astrogeology, 0-360
   tethys_cassini_mosaic_global_293m_full.jpg              USGS Astrogeology full.jpg, -180-180
   dione_cassini_voyager_mosaic_global_154m_full.jpg       USGS Astrogeology full.jpg, -180-180
   rhea_cassini_voyager_mosaic_global_417m_full.jpg        USGS Astrogeology full.jpg, -180-180
@@ -35,6 +34,8 @@ Raw downloads (all NASA, public domain):
                                                           (USGS's Iapetus mosaic has its two-tone albedo flattened out)
   phobos_g_073m_spc_obj_0000n00000_v004.obj               JHU APL Small Body Mapping Tool shared files, Ernst et al. 2023
   deimos_g_041m_spc_obj_0000n00000_v002.obj               shape models, km in the IAU body frame (+x at 0 E, +z north)
+  cas_enceladus_ssd_spc_0512icq_v2.bds                    NASA NAIF misc/enceladus_park2023, Park et al. shape model version 2,
+                                                          SPICE DSK, km in the IAU body frame
 
 The grey heights carry no scale: PLUTO_GREY_M and CHARON_GREY_M are set so that Sputnik Planitia
 lies about 3 km below its surroundings and Charon's relief spans about 19 km. Mercury's greys run
@@ -42,9 +43,13 @@ linearly between the DEM's published extremes (MERCURY_RELIEF_M, Becker et al. 2
 Phobos and Deimos have no colour maps: their height maps hold the distance from the centre to the
 surface of the shape model, less the published mean radius, in 16 bits (red the high byte, green the
 low) though only 4096 levels apart, and their colour is the body's flat tint.
+Enceladus's heights are the distance from the centre to the surface of its shape model, less that of
+the ellipsoid in ENCELADUS_ELLIPSOID_KM. Its photo mosaics are flattened to one brightness, so all they
+would add is sunlight frozen onto the slopes: its colour is the body's flat tint too.
 Colour maps of moons keep only brightness, scaled to the body's tint in js/solar-system.js, except Io,
 whose merged mosaic is close to natural colour. Ground no spacecraft saw is borrowed from the other hemisphere.
-To rebuild only the dwarf planets, the moons and Mercury, or Phobos and Deimos: python tools/build-planet-maps.py <folder> dwarfs|moons|shaped
+To rebuild only the dwarf planets, the moons and Mercury, Phobos and Deimos, or Enceladus:
+python tools/build-planet-maps.py <folder> dwarfs|moons|shaped|enceladus
 """
 
 import json
@@ -92,7 +97,6 @@ MAPPED_MOONS = {
     'ganymede': ('ganymede_voyager_galileossi_global_mosaic_1024.jpg', True, (0.62, 0.58, 0.53), False),
     'callisto': ('callisto_voyager_galileossi_global_mosaic_1024.jpg', True, (0.45, 0.42, 0.38), False),
     'mimas': ('PIA18437.jpg', True, (0.75, 0.75, 0.74), False),
-    'enceladus': ('enceladus_cassini__iss_global_mosaic_100m_1024.jpg', True, (0.95, 0.96, 0.97), False),
     'tethys': ('tethys_cassini_mosaic_global_293m_full.jpg', False, (0.88, 0.88, 0.87), False),
     'dione': ('dione_cassini_voyager_mosaic_global_154m_full.jpg', False, (0.82, 0.82, 0.8), False),
     'rhea': ('rhea_cassini_voyager_mosaic_global_417m_full.jpg', False, (0.8, 0.79, 0.77), False),
@@ -104,6 +108,15 @@ SHAPED_MOONS = {
     'phobos': ('phobos_g_073m_spc_obj_0000n00000_v004.obj', 11.08, (0.42, 0.4, 0.38)),
     'deimos': ('deimos_g_041m_spc_obj_0000n00000_v002.obj', 6.27, (0.48, 0.45, 0.42)),
 }
+ENCELADUS_SHAPE = 'cas_enceladus_ssd_spc_0512icq_v2.bds'
+ENCELADUS_TINT = (0.95, 0.96, 0.97)
+ENCELADUS_ELLIPSOID_KM = np.array([256.2, 251.4, 248.6])
+DAS_RECORD_BYTES = 1024
+DAS_RESERVED_AND_COMMENT_RECORDS_AT = (68, 76)
+DSK_NUMBERS_BEFORE_VERTICES = 34
+CUBE_FACES = 6
+VERTICES_ALONG_FACE = 513
+SAMPLES_ALONG_VERTEX_GAP = 4
 SAMPLES_ALONG_FACET_EDGE = 16
 SHAPE_HEIGHT_LEVELS = 4096
 BRIGHTEST_KEPT_PERCENTILE = 99.5
@@ -450,13 +463,50 @@ def build_shaped_moons(raw, ranges):
         ranges[name.capitalize()] = save_fine_height((radii - mean_radius_km) * 1000, name)
 
 
+def cube_faces_of_shape(path):
+    reserved, comments = (int(np.fromfile(path, dtype='<i4', count=1, offset=at)[0]) for at in DAS_RESERVED_AND_COMMENT_RECORDS_AT)
+    file_and_directory_records = 2
+    start = (file_and_directory_records + reserved + comments) * DAS_RECORD_BYTES + 8 * DSK_NUMBERS_BEFORE_VERTICES
+    shape = (CUBE_FACES, VERTICES_ALONG_FACE, VERTICES_ALONG_FACE, 3)
+    return np.fromfile(path, dtype='<f8', count=int(np.prod(shape)), offset=start).reshape(shape)
+
+
+def points_between(corners, share):
+    return corners[:-1] * (1 - share) + corners[1:] * share
+
+
+def km_above_ellipsoid(faces, axes_km):
+    total = np.zeros((HEIGHT, WIDTH))
+    count = np.zeros((HEIGHT, WIDTH))
+    shares = (np.arange(SAMPLES_ALONG_VERTEX_GAP) + 0.5) / SAMPLES_ALONG_VERTEX_GAP
+    for face in faces:
+        for down in shares:
+            rows = points_between(face, down).swapaxes(0, 1)
+            for across in shares:
+                point = points_between(rows, across)
+                radius = np.linalg.norm(point, axis=2)
+                direction = point / radius[..., None]
+                above = radius - 1 / np.linalg.norm(direction / axes_km, axis=2)
+                column = np.clip(((np.arctan2(direction[..., 1], direction[..., 0]) / (2 * np.pi) + 0.5) * WIDTH).astype(int), 0, WIDTH - 1)
+                row = np.clip(((0.5 - np.arcsin(direction[..., 2]) / np.pi) * HEIGHT).astype(int), 0, HEIGHT - 1)
+                np.add.at(total, (row, column), above)
+                np.add.at(count, (row, column), 1)
+    return polar_gaps_filled_along_rows(np.where(count > 0, total / np.maximum(count, 1), np.nan))
+
+
+def build_enceladus(raw, ranges):
+    metres = 1000 * km_above_ellipsoid(cube_faces_of_shape(raw / ENCELADUS_SHAPE), ENCELADUS_ELLIPSOID_KM)
+    save_flat_colour(tuple(round(255 * value) for value in ENCELADUS_TINT), 'enceladus')
+    ranges['Enceladus'] = save_height(metres, 'enceladus', datum_metres=area_weighted_mean(metres))
+
+
 def write_ranges(ranges):
     (OUT / 'maps.json').write_text(json.dumps(ranges, indent=2) + '\n')
     for path in sorted(OUT.iterdir()):
         print(f'{path.name}: {path.stat().st_size / 1024:.0f} KB')
 
 
-PARTIAL_BUILDS = {'dwarfs': build_dwarfs, 'moons': build_moons, 'shaped': build_shaped_moons}
+PARTIAL_BUILDS = {'dwarfs': build_dwarfs, 'moons': build_moons, 'shaped': build_shaped_moons, 'enceladus': build_enceladus}
 
 
 def rebuild_in_place(raw, build):
@@ -498,6 +548,7 @@ def main(raw):
     build_dwarfs(raw, ranges)
     build_moons(raw, ranges)
     build_shaped_moons(raw, ranges)
+    build_enceladus(raw, ranges)
     write_ranges(ranges)
 
 

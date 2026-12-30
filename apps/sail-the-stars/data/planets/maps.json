@@ -70,9 +70,9 @@
     "datumKm": 0.0
   },
   "Enceladus": {
-    "lowKm": 0.0,
-    "highKm": 0.0,
-    "datumKm": 0.0
+    "lowKm": -2.622,
+    "highKm": 2.164,
+    "datumKm": 0.017
   },
   "Tethys": {
     "lowKm": 0.0,
