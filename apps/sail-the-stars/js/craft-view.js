@@ -179,9 +179,11 @@ in vec2 vUv;
 uniform sampler2D uCraft;
 uniform sampler2D uClearToCraft;
 uniform float uCloudsBefore;
+uniform float uSolarFilter;
 out vec4 outColour;
 void main() {
   outColour = texture(uCraft, vUv) * mix(1.0, texture(uClearToCraft, vUv).r, uCloudsBefore);
+  if (uSolarFilter > 0.5) outColour.rgb = vec3(0.0);
 }`;
 
 const CRAFT_SHADOW_VERTEX = `#version 300 es
@@ -350,7 +352,7 @@ export function createCraftView(gl, emptyVao, gasNoise) {
     const uncovered = scene.craft.filter((seen) => !bodies.some((other) => coveredBy(seen.offsetKm, other) && !(seen.body.landed && other.body.name === seen.body.parent)));
     const solids = inView(uncovered.filter(({ body, sprays }) => body.model || sprays?.length), scene.view, scene);
     drawSolids(solids, scene);
-    drawGases(uncovered, solids.filter(({ body }) => body.model), scene);
+    if (!scene.solarFilter) drawGases(uncovered, solids.filter(({ body }) => body.model), scene);
   }
 
   function drawGases(craft, solids, { bodies, ground, groundDepth, view, width, height, light, drawInto, cloudsBefore }) {
@@ -379,7 +381,7 @@ export function createCraftView(gl, emptyVao, gasNoise) {
     );
   }
 
-  function drawSolids(shown, { bodies, ground, groundDepth, view, width, height, light, drawInto, cloudsBefore }) {
+  function drawSolids(shown, { bodies, ground, groundDepth, view, width, height, light, solarFilter, drawInto, cloudsBefore }) {
     if (!shown.length) return;
     const { craft: program, composite } = programsReady();
     const { framebuffer, resolved } = targetFitting(width, height);
@@ -411,7 +413,7 @@ export function createCraftView(gl, emptyVao, gasNoise) {
       gl.viewport(0, 0, width, height);
       gl.scissor(...seen.box);
       gl.useProgram(composite.program);
-      setUniforms(gl, composite, { uCloudsBefore: clearToCraft ? 1 : 0 });
+      setUniforms(gl, composite, { uCloudsBefore: clearToCraft ? 1 : 0, uSolarFilter: solarFilter ? 1 : 0 });
       gl.uniform1i(composite.uniforms.uClearToCraft, CLOUDS_BEFORE_UNIT);
       if (clearToCraft) {
         gl.activeTexture(gl.TEXTURE0 + CLOUDS_BEFORE_UNIT);
