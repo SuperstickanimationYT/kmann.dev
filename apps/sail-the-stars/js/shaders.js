@@ -4,6 +4,7 @@ import { DEFLECTION_SAMPLES } from './light-bending.js';
 import { IONIZED_GAS_COLOUR } from './population.js';
 import { STAR_FORMATION_GAS_POWER, STAR_FORMATION_PER_YOUNG_AT_SUN, SUN_POSITION } from './milky-way.js';
 import { GIANT_FACE_OVERSCAN, GIANT_FACE_SIZE } from './giant-shader.js';
+import { CLOUD_NEARBY_PLACE, RAIN_CURTAINS, RAIN_SEEN, RAIN_UNDER_CLOUDS, SNOWFALL, WET_GROUND } from './rain-shader.js';
 import { SHADOW_MAP_SIZE } from './ground-patches.js';
 import { giantCellsGlsl } from './giant-cells.js';
 import { GRANULES_GLSL } from './granules.js';
@@ -31,7 +32,6 @@ export const SHUTTER_SHARE = 0.5;
 export const LONGEST_BLUR_PIXELS = 40;
 export const MAX_HAZY = 4;
 export const CLOUD_NEARBY_WIDTH = 1024;
-export const CLOUD_NEARBY_REACH_KM = 800;
 export const CLOUD_HIGH_KM = 9;
 export const CLOUD_MAP_SIZE = [3072, 1536];
 export const SIMULATED_CLOUD_SIZE = [2048, 1024];
@@ -1956,9 +1956,7 @@ vec2 cloudSheet(vec3 local, float footprint, bool clustered) {
   return vec2(clamp(mix(cover, smoothstep(0.2, 0.8, cover), CLOUD_SHARPENING * frayed * closeness * (1.0 - 0.7 * high)), 0.0, 1.0), mapped.y);
 }
 
-const float CLOUD_NEARBY_FINE_KM = 40.0;
-const float CLOUD_NEARBY_REACH_KM = ${CLOUD_NEARBY_REACH_KM.toFixed(1)};
-const float CLOUD_NEARBY_WARP = asinh(CLOUD_NEARBY_REACH_KM / CLOUD_NEARBY_FINE_KM);
+${CLOUD_NEARBY_PLACE}
 
 float cloudNearbyTexelKm(float distanceKm) {
   return length(vec2(distanceKm, CLOUD_NEARBY_FINE_KM)) * CLOUD_NEARBY_WARP * 2.0 / ${CLOUD_NEARBY_WIDTH}.0;
@@ -3667,13 +3665,11 @@ uniform sampler2D uCloudNearby;
 uniform vec3 uCloudNearbyUp;
 uniform vec3 uCloudNearbyEast;
 
-vec3 cloudNearby(vec3 up, float blurMetres) {
+vec4 cloudNearby(vec3 up, float blurMetres) {
   vec3 drifted = inCloudFrame(up);
   vec2 across = vec2(dot(drifted, uCloudNearbyEast), dot(drifted, cross(uCloudNearbyUp, uCloudNearbyEast))) * uGroundRadius;
-  float distanceKm = length(across);
-  vec2 place = across / max(distanceKm, 1e-6) * asinh(distanceKm / CLOUD_NEARBY_FINE_KM) / CLOUD_NEARBY_WARP;
-  float lod = max(log2(max(blurMetres, 1.0) / (1000.0 * cloudNearbyTexelKm(distanceKm))), 0.0);
-  return textureLod(uCloudNearby, place * 0.5 + 0.5, lod).rgb;
+  float lod = max(log2(max(blurMetres, 1.0) / (1000.0 * cloudNearbyTexelKm(length(across)))), 0.0);
+  return textureLod(uCloudNearby, cloudNearbyPlace(across), lod);
 }
 
 float highCloudShare(float top) {
@@ -3713,8 +3709,8 @@ vec4 cloudSheetFrom(vec3 ray, vec3 sun, float shellKm, float nearestSolidKm, boo
 
 float cloudCoverageAt(vec3 up, float blurMetres) {
   if (uGroundCloudsMapped > 0.5) {
-    vec3 mapped = cloudNearby(up, blurMetres);
-    return mapped.x * (1.0 - CLOUD_HIGH_LIFTED * highCloudShare(mapped.y) * (1.0 - mapped.z));
+    vec4 mapped = cloudNearby(up, blurMetres);
+    return mapped.x * (1.0 - CLOUD_HIGH_LIFTED * highCloudShare(mapped.y) * (1.0 - max(mapped.z, mapped.w)));
   }
   return smoothstep(CLOUD_CLEAR_BILLOWS, CLOUD_OVERCAST_BILLOWS, textureLod(uCloudBillows, groundUv(up), 0.0).r + uGroundClouds.w);
 }
@@ -3811,6 +3807,15 @@ float cloudDensityForLight(float coverage, vec3 fromCamera, float blurMetres, fl
 
 uniform float uCloudFrame;
 
+float cloudJitter() {
+  ivec2 pixel = ivec2(gl_FragCoord.xy) & 1;
+  return fract((float(CLOUD_JITTER_ORDER[pixel.x + 2 * pixel.y]) + 0.5) / 4.0 + uCloudFrame * CLOUD_JITTER_PER_FRAME);
+}
+
+${SNOWFALL}
+${RAIN_CURTAINS}
+${RAIN_SEEN}
+
 vec3 softShoulder(vec3 light) {
   vec3 over = max(light - CLOUD_SHOULDER, 0.0) / (1.0 - CLOUD_SHOULDER);
   return min(light, CLOUD_SHOULDER) + (1.0 - CLOUD_SHOULDER) * (1.0 - exp(-over));
@@ -3824,8 +3829,7 @@ vec4 cloudVolumeFrom(vec3 ray, vec3 sun, float nearestSolidKm, out float depthKm
   float leave = min(min(span.y, nearestSolidKm), enter + CLOUD_LONGEST_MARCH_KM);
   if (span.y <= 0.0 || leave <= enter) return vec4(0.0);
   depthKm = 0.5 * (enter + leave);
-  ivec2 pixel = ivec2(gl_FragCoord.xy) & 1;
-  float jitter = fract((float(CLOUD_JITTER_ORDER[pixel.x + 2 * pixel.y]) + 0.5) / 4.0 + uCloudFrame * CLOUD_JITTER_PER_FRAME);
+  float jitter = cloudJitter();
   float coverageIn = cloudCoverageAt(normalize(uGroundCamera + ray * enter), 0.0);
   float coverageOut = cloudCoverageAt(normalize(uGroundCamera + ray * leave), 0.0);
   if (uGroundCloudsMapped < 0.5 && max(coverageIn, coverageOut) < CLOUD_LEAST_COVERAGE) return vec4(0.0);
@@ -3944,9 +3948,26 @@ vec4 daylitCloudsSeenFrom(vec3 ray, vec3 sun, float nearestSolidKm, out float de
   return mix(layered, vec4(sheet.rgb * uStarlight, sheet.a), sheetShare);
 }
 
+vec4 daylitCloudsAndRainSeenFrom(vec3 ray, vec3 sun, float nearestSolidKm, out float depthKm) {
+  float rainShare = 1.0 - cloudSheetShare();
+  Rain rain = NO_RAIN;
+  if (rainShare > 0.0) rain = rainAlong(ray, sun, nearestSolidKm, cloudJitter());
+  vec4 curtain = vec4(0.0);
+  if (rain.km > 0.0) curtain = rainShare * rainSeenFrom(ray, sun, rain);
+  depthKm = -1.0;
+  vec4 clouds = vec4(0.0);
+  float hiddenBeforeClouds = rainShare * (1.0 - rainClearBefore(rain, max(cloudSlabSpan(ray).x, 0.0)));
+  if (hiddenBeforeClouds <= RAIN_HIDES_CLOUDS) clouds = daylitCloudsSeenFrom(ray, sun, nearestSolidKm, depthKm);
+  float hiddenByRain = clouds.a > 0.0 ? rainShare * (1.0 - rainClearBefore(rain, depthKm)) : curtain.a;
+  float cloudsSeen = clouds.a * (1.0 - hiddenByRain);
+  float rainSeen = hiddenByRain + (curtain.a - hiddenByRain) * (1.0 - clouds.a);
+  if (rain.km > 0.0 && (depthKm <= 0.0 || rainSeen > cloudsSeen)) depthKm = rain.km;
+  return clouds * (1.0 - hiddenByRain) + curtain * (rainSeen / max(curtain.a, 1e-4));
+}
+
 vec4 cloudsSeenFrom(vec3 ray, vec3 sun, float nearestSolidKm, out float depthKm) {
   useClouds(uGround, sun);
-  vec4 clouds = daylitCloudsSeenFrom(ray, sun, nearestSolidKm, depthKm);
+  vec4 clouds = daylitCloudsAndRainSeenFrom(ray, sun, nearestSolidKm, depthKm);
   if (uGround != uLitBody || clouds.a <= 0.0 || depthKm <= 0.0) return clouds;
   vec3 up = normalize(uGroundCamera + ray * depthKm);
   if (dot(up, sun) >= CITY_LIGHTS_DUSK) return clouds;
@@ -4048,6 +4069,8 @@ float drySurfaceGain(vec3 up, vec3 offset, float footprint) {
 const float SUN_LIGHTS_GROUND_ABOVE = -0.05;
 const float BRIGHTEST_ALBEDO = 1.5;
 
+${WET_GROUND}
+
 struct GroundMaterial {
   vec3 albedo;
   float kelvin;
@@ -4063,6 +4086,7 @@ GroundMaterial groundMaterial(vec3 up, vec3 offset, bool water, float surfaceGai
   vec4 painted = invented ? inventedPaint(uv, footprintInRadii) : smoothMapTexel(uBodyColour, uv, groundLayer());
   vec3 albedo = invented ? painted.rgb * (1.0 + inventedMottle(offset, footprint)) : sharpEdged(painted.rgb, uv, groundLayer(), up, footprintInRadii) * surfaceGain;
   albedo *= 1.0 + GROUND_GRAIN * grainAt(offset, footprint);
+  albedo = rainedOn(albedo, up, offset, sun, footprint);
   float kelvin = painted.a * HOTTEST_GROUND_KELVIN;
   bool glows = invented && uBodyMap[uGround].z > HOT_PLANET_KELVIN && kelvin > COOLEST_GLOW_KELVIN;
   return GroundMaterial(albedo, glows ? lavaKelvin(kelvin, offset, footprint) : 0.0, throughClouds);
@@ -4077,12 +4101,14 @@ vec3 lightMaterial(GroundMaterial material, vec3 up, vec3 normal, bool water, fl
   float shadow = sunHeight > SUN_LIGHTS_GROUND_ABOVE ? sunVisible * (1.0 - uGroundOvercast) * material.sunThroughClouds : 0.0;
   float skyDome = 0.5 + 0.5 * dot(normal, up);
   vec3 ambient = uGroundAir.w > 0.0 ? uGroundAir.rgb * (CLEAR_SKY_LIGHT + OVERCAST_SKY_LIGHT * uGroundOvercast * skyDome) * smoothstep(-0.15, 0.1, sunHeight) * skylightLeft() : vec3(0.0);
+  vec4 greySky = greySkyUnderRain(up, sun, footprint);
+  ambient = mix(ambient, greySky.rgb * skyDome, greySky.a);
   vec3 lit;
   if (water) {
     vec3 halfway = normalize(sun - ray);
     float facing = clamp(dot(-ray, normal), 0.0, 1.0);
     float fresnel = WATER_FRESNEL_HEAD_ON + (1.0 - WATER_FRESNEL_HEAD_ON) * pow(1.0 - facing, 5.0);
-    vec3 skyInWater = groundSky(normalize(reflect(ray, normal) + normal * 0.02), sun, up);
+    vec3 skyInWater = mix(groundSky(normalize(reflect(ray, normal) + normal * 0.02), sun, up), greySky.rgb, greySky.a);
     lit = seaAlbedo * (max(sunHeight, 0.0) * sunlight * shadow + ambient) * (1.0 - fresnel) + skyInWater * fresnel + sunlight * shadow * OCEAN_GLINT * (waterShininess + 2.0) / (OCEAN_SHININESS + 2.0) * pow(max(dot(normal, halfway), 0.0), waterShininess);
     lit = mix(lit, FOAM_ALBEDO * (max(sunHeight, 0.0) * sunlight * shadow + ambient), seaFoam);
   } else {
@@ -4543,6 +4569,7 @@ void main() {
 
 export const CLOUD_NEARBY_FRAGMENT = `#version 300 es
 ${EYE_SHARED}
+${RAIN_UNDER_CLOUDS}
 void main() {
   vec2 place = vUv * 2.0 - 1.0;
   float outward = length(place);
@@ -4552,7 +4579,7 @@ void main() {
   float footprint = cloudNearbyTexelKm(distanceKm) / uGroundRadius;
   useClouds(uGround, groundLocal(uBodySun[uGround].xyz));
   vec2 sheet = cloudSheet(normalize(up), footprint, false);
-  outColour = vec4(sheet, stormShare, 1.0);
+  outColour = vec4(sheet, stormShare, rainUnder(normalize(up), sheet, footprint));
 }`;
 
 const SUN_ON_GROUND = `
@@ -5282,7 +5309,8 @@ float clearToCraft(vec3 ray, vec3 sun) {
   float hitKm;
   float high = sheetShare < 1.0 ? cloudSheetFrom(ray, sun, CLOUD_HIGH_KM, uCraftKm, true, hitKm).a : 0.0;
   float sheet = sheetShare > 0.0 ? cloudSheetFrom(ray, sun, mix(uGroundClouds.x, uGroundClouds.y, CLOUD_SHEET_HEIGHT_SHARE), uCraftKm, false, hitKm).a : 0.0;
-  return mix(volume * (1.0 - high), 1.0 - sheet, sheetShare);
+  float clearOfRain = sheetShare < 1.0 ? rainAlong(ray, sun, uCraftKm, 0.5).clear : 1.0;
+  return mix(volume * (1.0 - high) * clearOfRain, 1.0 - sheet, sheetShare);
 }
 
 void main() {

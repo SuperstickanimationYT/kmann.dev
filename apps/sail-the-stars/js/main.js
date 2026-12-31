@@ -2043,6 +2043,7 @@ function frame(now) {
       starlight: system.light,
       plumes: lineup ? null : plumeClock(simNow()),
       cloudSeconds: paused() || prefersStillness.matches ? 0 : seconds,
+      rainFalls: !prefersStillness.matches,
       ground,
       warp: warpView,
       adaptation,

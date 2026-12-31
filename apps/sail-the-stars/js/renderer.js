@@ -12,7 +12,7 @@ import { ARM_MAP_SIZE } from './galaxy-arms.js';
 import { createRandom } from './random.js';
 import { planckNanomaggies } from './warp.js';
 import {
-  BODIES_FRAGMENT, CAMERA_BODIES_FRAGMENT, CAMERA_STAR_FRAGMENT, CAMERA_STAR_VERTEX, CLOUD_BAKED_OCTAVES, CLOUD_NEARBY_REACH_KM, STORM_PATTERN_LAYER, STORM_PATTERNS_FRAGMENT, CLOUD_BILLOWS_FRAGMENT, CLOUD_FRAGMENT, CLOUD_HIGH_KM, CLOUD_KEPT_FRAGMENT, CLOUDS_BEFORE_CRAFT_FRAGMENT, HAZE_FRAGMENT, HAZE_LOWEST_SCALES, CLOUD_MAP_SIZE, CLOUD_NEARBY_FRAGMENT, CLOUD_NEARBY_WIDTH, DEVELOP_FRAGMENT, EARTH_CLOUDS, LAYERS_PER_MAP,
+  BODIES_FRAGMENT, CAMERA_BODIES_FRAGMENT, CAMERA_STAR_FRAGMENT, CAMERA_STAR_VERTEX, CLOUD_BAKED_OCTAVES, STORM_PATTERN_LAYER, STORM_PATTERNS_FRAGMENT, CLOUD_BILLOWS_FRAGMENT, CLOUD_FRAGMENT, CLOUD_HIGH_KM, CLOUD_KEPT_FRAGMENT, CLOUDS_BEFORE_CRAFT_FRAGMENT, HAZE_FRAGMENT, HAZE_LOWEST_SCALES, CLOUD_MAP_SIZE, CLOUD_NEARBY_FRAGMENT, CLOUD_NEARBY_WIDTH, DEVELOP_FRAGMENT, EARTH_CLOUDS, LAYERS_PER_MAP,
   EYE_FRAGMENT, EYE_STAR_FRAGMENT, EYE_STAR_VERTEX, FULLSCREEN_VERTEX,
   FINER_NOISE_SHIFT_CELLS, GROUND_DETAIL_PERIOD_CELLS, GROUND_DETAIL_SLOPE_RANGE, GIANT_CELLS_FRAGMENT, GROUND_SKY_FRAGMENT, FILL_STAR_TRAIL, LATTICE_PERIOD, DISK_FADE_RADIUS_PIXELS, MAX_BODIES, MAX_HAZY, MAX_GALAXIES, MAX_NEBULAE, NOISE_SIZE, OTHER_SUNS_PER_BODY,
   GROUND_HIDDEN_FRAGMENT, GROUND_HIDDEN_VERTEX, HIDDEN_TILE_PIXELS, GROUND_KEPT_FRAGMENT, GROUND_LIGHT_FRAGMENT, GROUND_MATERIAL_FRAGMENT, PATCH_FRAGMENT, PATCH_VERTEX, RIVER_FRAGMENT, RIVER_VERTEX, SAMPLE_FRAGMENT, SAMPLE_LOG_FLOOR, SAMPLE_LOG_SPAN, ROCK_SHADOW_LAYER, SHADOW_CASCADES, SHADOW_FRAGMENT, SHADOW_VERTEX,
@@ -26,6 +26,8 @@ import { speculationShown } from './speculation.js';
 import { createCraftView } from './craft-view.js';
 import { createAuroraView } from './auroras.js';
 import { createLightningView } from './lightning-view.js';
+import { CLOUD_NEARBY_REACH_KM, RAIN_FROM_SLAB_SHARE } from './rain-shader.js';
+import { createRainView } from './rain-view.js';
 import { createSea } from './sea-waves.js';
 import { splashUniforms } from './splash.js';
 import { createPlumeView } from './enceladus-plumes.js';
@@ -267,6 +269,7 @@ const HAZE_UNITS = { light: 12, clear: 13 };
 const HAZE_SCREEN_SHARE = 1 / 4;
 const HAZE_PASS_OUTPUTS = 2;
 const CLOUDS_BEFORE_CRAFT_SCREEN_SHARE = 1 / 4;
+const RAIN_HIDES_CRAFT_FROM_KM = 0.2;
 const EDGE_PIXELS_AROUND_BODY = 2;
 const WIDEST_BOXED_ANGLE = 1.4;
 const REFRESHED_TILE_ORDER = [0, 3, 1, 2];
@@ -1026,6 +1029,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   const plumeView = createPlumeView(gl, emptyVao);
   const auroraView = createAuroraView(gl, emptyVao, { bindRingProfile });
   const lightningView = createLightningView(gl, emptyVao, { cloudMapUnit: CLOUD_MAP_UNIT, latticeUnit: LATTICE_UNIT, glowUnit: LIGHTNING_UNIT });
+  const rainView = createRainView(gl, emptyVao, { cloudNearbyUnit: CLOUD_NEARBY_UNIT });
   const settlements = createSettlementPainter(gl, SETTLEMENTS_UNIT);
 
   let packed = null;
@@ -2077,7 +2081,30 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     const middle = bodies.find((entry) => entry.body.name === body.name).offsetKm;
     const altitudes = [Math.hypot(...cameraLocalKm), Math.hypot(...subtract(offsetKm, middle))].map((distance) => distance - body.radiusKm);
     const { baseKm, topKm, mapped } = settings.clouds;
-    return Math.max(...altitudes) > baseKm && Math.min(...altitudes) < (mapped ? Math.max(topKm, CLOUD_HIGH_KM) : topKm);
+    const throughRain = mapped && Math.hypot(...offsetKm) > RAIN_HIDES_CRAFT_FROM_KM;
+    return (throughRain || Math.max(...altitudes) > baseKm) && Math.min(...altitudes) < (mapped ? Math.max(topKm, CLOUD_HIGH_KM) : topKm);
+  }
+
+  function acrossNearbyCloudsKm({ body, frame }) {
+    const drifted = inCloudFrame(frame.up, body.cloudTurn ?? 0);
+    return [cloudNearby.east, cross(cloudNearby.up, cloudNearby.east)].map((axis) => dot(drifted, axis) * body.radiusKm);
+  }
+
+  function underRainClouds({ body, settings, cameraLocalKm }) {
+    if (!settings.clouds?.mapped || settings.invented || cloudNearby?.body !== body.name) return false;
+    const { baseKm, topKm } = settings.clouds;
+    return Math.hypot(...cameraLocalKm) - body.radiusKm < baseKm + RAIN_FROM_SLAB_SHARE * (topKm - baseKm);
+  }
+
+  function drawFallingRain(view, ground, groundDepth, seconds) {
+    const { uLocalRight, uLocalUp, uLocalForward } = bodyLocalBasis(ground.body, view.basis);
+    rainView.draw({
+      ground, view, seconds, groundDepth,
+      sunLocal: toBodyLocal(ground.body, ground.body.sunward),
+      acrossKm: acrossNearbyCloudsKm(ground),
+      toCamera: [0, 1, 2].flatMap((axis) => [uLocalRight, uLocalUp, uLocalForward].map((seen) => seen[axis])),
+      light: systemLight,
+    });
   }
 
   function drawCloudsBefore({ offsetKm, box }, view, bodies, ground, cloudView) {
@@ -2138,7 +2165,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.uniform1i(program.uniforms[uniform], unit);
   };
 
-  function renderEye({ view, nebulae, stars, starsChanged, seed, skyResolution, skySharpening, cockpit, planet, bodies: placedBodies, beyond, craft = [], cloudSeconds, ground, warp, plumes, adaptation, longExposure, blurMotion, starlight, flash, host, atmospheres = true, lightning = null }) {
+  function renderEye({ view, nebulae, stars, starsChanged, seed, skyResolution, skySharpening, cockpit, planet, bodies: placedBodies, beyond, craft = [], cloudSeconds, ground, warp, plumes, adaptation, longExposure, blurMotion, starlight, flash, host, atmospheres = true, lightning = null, rainFalls = true }) {
     cloudsShown = atmospheres;
     systemLight = starlight ?? SUNLIGHT;
     const hole = nearest(placedBodies?.filter(({ body }) => body.hole || body.pulsar || body === beyond?.mouth) ?? []);
@@ -2261,6 +2288,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     const plumed = plumes && !warp && bodies?.find(({ body }) => body.plumes);
     if (plumed) plumeView.draw(plumed, { view, clock: plumes, light: systemLight, ground: mapRanges[mapSlotOf(plumed.body.name)], groundDepth: ground?.body?.plumes ? groundView?.depth : null, textureUnit: PLUME_UNIT });
     if (craft.length && !warp) craftView.draw({ craft, bodies, ground, groundDepth: groundView?.depth ?? null, view, width: canvas.width, height: canvas.height, light: systemLight, drawInto: null, cloudsBefore: (seen) => drawCloudsBefore(seen, view, bodies, ground, groundView?.clouds) });
+    if (rainFalls && groundView && underRainClouds(ground)) drawFallingRain(view, ground, groundView.depth, cloudSeconds);
     gl.colorMask(false, false, false, true);
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
