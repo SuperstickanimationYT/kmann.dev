@@ -2278,17 +2278,17 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
       if (starsDrawn.drawn === 'all' && companionStars.count) drawStars(eyeStarProgram, companionStars, view, { ...shared, uAnchorShift: NO_STAR_SHIFT, ...NO_FLASH, ...NO_HOST }, HIDDEN_BEHIND_FOREGROUND);
     }
     if (lens?.farStarImages && !pointStarsHidden()) drawFarStars(view, beyond, lens);
-    if (atmospheres && !warp) {
+    if (atmospheres && !warp && !solarFilter) {
       for (const entry of bodies ?? []) {
         const onThisGround = ground?.body?.name === entry.body.name;
         auroraView.draw(entry, { view, seconds: auroraSeconds, groundDepth: ground ? groundView?.depth : null, cloudView: onThisGround ? groundView?.clouds : null, cameraAboveGroundKm: onThisGround ? ground.aboveGroundKm : Infinity, occluders: bodies, units: AURORA_UNITS });
       }
     }
     flashing.drawBolts();
-    const plumed = plumes && !warp && bodies?.find(({ body }) => body.plumes);
+    const plumed = plumes && !warp && !solarFilter && bodies?.find(({ body }) => body.plumes);
     if (plumed) plumeView.draw(plumed, { view, clock: plumes, light: systemLight, ground: mapRanges[mapSlotOf(plumed.body.name)], groundDepth: ground?.body?.plumes ? groundView?.depth : null, textureUnit: PLUME_UNIT });
-    if (craft.length && !warp) craftView.draw({ craft, bodies, ground, groundDepth: groundView?.depth ?? null, view, width: canvas.width, height: canvas.height, light: systemLight, drawInto: null, cloudsBefore: (seen) => drawCloudsBefore(seen, view, bodies, ground, groundView?.clouds) });
-    if (rainFalls && groundView && underRainClouds(ground)) drawFallingRain(view, ground, groundView.depth, cloudSeconds);
+    if (craft.length && !warp) craftView.draw({ craft, bodies, ground, groundDepth: groundView?.depth ?? null, view, width: canvas.width, height: canvas.height, light: systemLight, solarFilter, drawInto: null, cloudsBefore: (seen) => drawCloudsBefore(seen, view, bodies, ground, groundView?.clouds) });
+    if (rainFalls && !solarFilter && groundView && underRainClouds(ground)) drawFallingRain(view, ground, groundView.depth, cloudSeconds);
     gl.colorMask(false, false, false, true);
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
