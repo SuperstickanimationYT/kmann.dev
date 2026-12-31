@@ -50,6 +50,8 @@ float rainUnder(vec3 drifted, vec2 sheet, float footprint) {
 
 export const RAIN_CURTAINS = `
 const int RAIN_STEPS = 8;
+const vec4 NEAR_RAIN_STEPS = vec4(0.0, 1.0, 2.0, 3.0);
+const vec4 FAR_RAIN_STEPS = vec4(4.0, 5.0, 6.0, 7.0);
 const float RAIN_FARTHEST_KM = 60.0;
 const float RAIN_EXTINCTION_PER_KM = 1.2;
 const float SNOW_EXTINCTION_PER_KM = 1.8;
@@ -70,11 +72,18 @@ struct Rain {
   float clear;
   float km;
   float snow;
+  vec2 spanKm;
+  vec4 nearDepths;
+  vec4 farDepths;
 };
-const Rain NO_RAIN = Rain(1.0, -1.0, 0.0);
+const Rain NO_RAIN = Rain(1.0, -1.0, 0.0, vec2(0.0), vec4(0.0), vec4(0.0));
 
 float rainTopKm() {
   return mix(uGroundClouds.x, uGroundClouds.y, ${RAIN_FROM_SLAB_SHARE});
+}
+
+bool belowRainTop() {
+  return cameraAltitudeKm() < rainTopKm();
 }
 
 bool rainsHere() {
@@ -89,16 +98,24 @@ float rainStreaks(vec3 up, vec3 fromCamera, float heightKm, float footprintMetre
   return 1.0 + 1.3 * octaveFade(cell, footprintMetres) * (0.6 * streaks.x + 0.4 * streaks.y);
 }
 
+float rainClearBefore(Rain rain, float km) {
+  if (rain.km <= 0.0) return 1.0;
+  float along = clamp((km - rain.spanKm.x) / (rain.spanKm.y - rain.spanKm.x), 0.0, 1.0);
+  float stepsBefore = float(RAIN_STEPS) * (belowRainTop() ? sqrt(along) : along);
+  return exp(-dot(rain.nearDepths, clamp(stepsBefore - NEAR_RAIN_STEPS, 0.0, 1.0)) - dot(rain.farDepths, clamp(stepsBefore - FAR_RAIN_STEPS, 0.0, 1.0)));
+}
+
 Rain rainAlong(vec3 ray, vec3 sun, float nearestSolidKm, float jitter) {
-  if (!rainsHere()) return NO_RAIN;
+  Rain rain = NO_RAIN;
+  if (!rainsHere()) return rain;
   float topKm = rainTopKm();
   vec2 crossings = shellCrossings(topKm, ray);
-  bool under = cameraAltitudeKm() < topKm;
+  bool under = belowRainTop();
   float from = under ? 0.0 : crossings.x;
   float to = min(min(crossings.y, nearestSolidKm), from + RAIN_FARTHEST_KM);
-  if (from < 0.0 || to <= from) return NO_RAIN;
+  if (from < 0.0 || to <= from) return rain;
   vec3 upBetween = normalize(uGroundCamera + ray * 0.5 * (from + to));
-  if (cloudNearby(upBetween, 1000.0 * (to - from)).w < LEAST_RAIN_AHEAD) return NO_RAIN;
+  if (cloudNearby(upBetween, 1000.0 * (to - from)).w < LEAST_RAIN_AHEAD) return rain;
   float celsiusAtSeaLevel = seaLevelCelsius(upBetween.z, sun.z);
   float depth = 0.0;
   float weightedKm = 0.0;
@@ -111,20 +128,26 @@ Rain rainAlong(vec3 ray, vec3 sun, float nearestSolidKm, float jitter) {
     float fromCentreKm = length(place);
     vec3 up = place / fromCentreKm;
     float blurMetres = 1000.0 * max(uPixelAngle * t, RAIN_STEP_BLUR_SHARE * stepKm);
-    float rain = cloudNearby(up, blurMetres).w;
-    if (rain < LEAST_RAIN) continue;
+    float falling = cloudNearby(up, blurMetres).w;
+    if (falling < LEAST_RAIN) continue;
     float heightKm = fromCentreKm - uGroundRadius;
     float snow = snowShare(celsiusAtSeaLevel, heightKm);
-    float seen = stepKm * rain * mix(RAIN_EXTINCTION_PER_KM, SNOW_EXTINCTION_PER_KM, snow)
+    float seen = stepKm * falling * mix(RAIN_EXTINCTION_PER_KM, SNOW_EXTINCTION_PER_KM, snow)
       * (1.0 - smoothstep(uGroundClouds.x, topKm, heightKm)) * rainStreaks(up, ray * t, heightKm, blurMetres);
     float weight = seen * exp(-depth);
     depth += seen;
+    rain.nearDepths += seen * vec4(equal(NEAR_RAIN_STEPS, vec4(i)));
+    rain.farDepths += seen * vec4(equal(FAR_RAIN_STEPS, vec4(i)));
     weightedKm += weight * t;
     weightedSnow += weight * snow;
   }
-  if (depth < LEAST_RAIN) return NO_RAIN;
+  if (depth < LEAST_RAIN) return rain;
   float weights = max(1.0 - exp(-depth), 1e-4);
-  return Rain(exp(-depth), clamp(weightedKm / weights, from, to), min(weightedSnow / weights, 1.0));
+  rain.clear = exp(-depth);
+  rain.km = clamp(weightedKm / weights, from, to);
+  rain.snow = min(weightedSnow / weights, 1.0);
+  rain.spanKm = vec2(from, to);
+  return rain;
 }`;
 
 export const RAIN_SEEN = `

@@ -3954,14 +3954,15 @@ vec4 daylitCloudsAndRainSeenFrom(vec3 ray, vec3 sun, float nearestSolidKm, out f
   if (rainShare > 0.0) rain = rainAlong(ray, sun, nearestSolidKm, cloudJitter());
   vec4 curtain = vec4(0.0);
   if (rain.km > 0.0) curtain = rainShare * rainSeenFrom(ray, sun, rain);
-  bool rainInFront = cameraAltitudeKm() < rainTopKm();
   depthKm = -1.0;
   vec4 clouds = vec4(0.0);
-  if (!rainInFront || curtain.a <= RAIN_HIDES_CLOUDS) clouds = daylitCloudsSeenFrom(ray, sun, nearestSolidKm, depthKm);
-  float cloudsSeen = clouds.a * (rainInFront ? 1.0 - curtain.a : 1.0);
-  float rainSeen = curtain.a * (rainInFront ? 1.0 : 1.0 - clouds.a);
+  float hiddenBeforeClouds = rainShare * (1.0 - rainClearBefore(rain, max(cloudSlabSpan(ray).x, 0.0)));
+  if (hiddenBeforeClouds <= RAIN_HIDES_CLOUDS) clouds = daylitCloudsSeenFrom(ray, sun, nearestSolidKm, depthKm);
+  float hiddenByRain = clouds.a > 0.0 ? rainShare * (1.0 - rainClearBefore(rain, depthKm)) : curtain.a;
+  float cloudsSeen = clouds.a * (1.0 - hiddenByRain);
+  float rainSeen = hiddenByRain + (curtain.a - hiddenByRain) * (1.0 - clouds.a);
   if (rain.km > 0.0 && (depthKm <= 0.0 || rainSeen > cloudsSeen)) depthKm = rain.km;
-  return rainInFront ? curtain + clouds * (1.0 - curtain.a) : clouds + curtain * (1.0 - clouds.a);
+  return clouds * (1.0 - hiddenByRain) + curtain * (rainSeen / max(curtain.a, 1e-4));
 }
 
 vec4 cloudsSeenFrom(vec3 ray, vec3 sun, float nearestSolidKm, out float depthKm) {
