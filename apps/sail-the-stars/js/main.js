@@ -82,8 +82,8 @@ const REGATHER_YEARS = 2000;
 const LOOK_RATE = 0.9;
 const ROLL_RATE = 0.9;
 const LANDING_REARM_KM = 1;
-const SPIN_SEEN_PIXELS = 1;
-const SPIN_FRAMES_TO_SHARPEN = 30;
+const TURN_SEEN_PIXELS = 1;
+const TURN_FRAMES_TO_SHARPEN = 30;
 const GROUND_CHECK_KM = 60;
 const GROUND_VIEW_SHARE_OF_RADIUS = 0.12;
 const GROUND_VIEW_HIGHEST_KM = 400;
@@ -1675,23 +1675,13 @@ function followSolarSystem() {
   solarFrame = null;
 }
 
-let spinSinceSharpSky = 0;
-
 function turnWithSpin(before, after) {
   if (aim || glide || warp || photo?.running) return;
   const carried = (vector) => fromBodyLocal(after, toBodyLocal(before, vector));
-  const spin = Math.hypot(...subtract(after.meridian, before.meridian));
-  if (!spin) return;
+  if (!subtract(after.meridian, before.meridian).some(Boolean)) return;
   game.ship = orthonormal(carried(game.ship.forward), carried(game.ship.up));
   agency.turnChaseCameraWith(carried);
   game.basis = agency.outside() ? agency.outsideBasis() : viewBasis(game.ship, game.head);
-  spinSinceSharpSky += spin;
-  const seenSpin = SPIN_SEEN_PIXELS * (fieldHeight / view.height);
-  if (spin * SPIN_FRAMES_TO_SHARPEN > seenSpin) viewChanged();
-  else if (spinSinceSharpSky > seenSpin) {
-    skySharp = false;
-    spinSinceSharpSky = 0;
-  }
 }
 
 let groundPatches = null;
@@ -1821,6 +1811,22 @@ function viewChanged() {
   skyStale = true;
   skySharp = false;
   if (photo && !photo.running && !photo.telescope) closePhoto();
+}
+
+let basisLastFrame = null;
+let turnSinceSharpSky = 0;
+
+const turnBetween = (before, after) => Math.max(...['forward', 'up'].map((axis) => Math.hypot(...subtract(after[axis], before[axis]))));
+
+function redrawTurnedSky() {
+  const turn = basisLastFrame ? turnBetween(basisLastFrame, game.basis) : 0;
+  basisLastFrame = game.basis;
+  turnSinceSharpSky += turn;
+  const seenTurn = TURN_SEEN_PIXELS * (fieldHeight / view.height);
+  if (turn * TURN_FRAMES_TO_SHARPEN > seenTurn) skyStale = true;
+  if (!skyStale && turnSinceSharpSky <= seenTurn) return;
+  skySharp = false;
+  turnSinceSharpSky = 0;
 }
 
 const longExposureShown = () => game.mode.longExposure && longExposureToggle.checked;
@@ -2017,6 +2023,7 @@ function frame(now) {
     mapSlots?.approach(approachedMapped(shown, view.pixelAngle));
     const lightning = lightningSeen(shown, paused() ? 0 : seconds);
     hearThunder(lightning);
+    redrawTurnedSky();
     renderer.renderEye({
       view,
       nebulae,
