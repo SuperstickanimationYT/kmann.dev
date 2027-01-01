@@ -27,21 +27,32 @@ function tumbleOf(away, basis, reachM) {
   return scale(axis, Math.min(slowest + Math.random() * (fastest - slowest), (TUMBLE_SHARE_OF_PUSH * PUSHED_AWAY_KM_S * 1000) / reachM));
 }
 
-function pieceOf(parts, { state, basis, bottomM }) {
+function builtOf(parts, bottomM) {
   const { kg, momentsKgM2, ownAxis, solid } = rigidOf(parts, bottomM);
+  return { parts, bottomM, model: modelOfParts(parts, bottomM), shape: dragShapeOf(parts, ownAxis), kg, momentsKgM2, solid };
+}
+
+function pieceOf(parts, { state, basis, bottomM }) {
+  const built = builtOf(parts, bottomM);
   return {
-    parts,
-    bottomM,
-    model: modelOfParts(parts, bottomM),
-    state: { ...state, positionKm: add(state.positionKm, centreOffsetKm(solid, basis)) },
+    ...built,
+    state: { ...state, positionKm: add(state.positionKm, centreOffsetKm(built.solid, basis)) },
     basis: { ...basis },
     spin: [0, 0, 0],
-    shape: dragShapeOf(parts, ownAxis),
-    kg,
-    momentsKgM2,
-    solid,
     grounded: null,
   };
+}
+
+export function stageToKeep({ parts, bottomM, state, basis, spin, cushionJPerKg, grounded }) {
+  const wholes = [...new Set(parts.map(({ whole }) => whole))];
+  const numbered = parts.map((part) => ({ ...part, whole: wholes.indexOf(part.whole) }));
+  const lying = grounded && { centreKm: grounded.centreKm, basis: grounded.basis, motion: grounded.motion && { ...grounded.motion, patch: null } };
+  return { wholes, parts: numbered, bottomM, state, basis, spin, cushionJPerKg, grounded: lying };
+}
+
+export function stageFromKept({ wholes, parts, bottomM, grounded, ...moving }, footingOn) {
+  const built = builtOf(parts.map((part) => ({ ...part, whole: wholes[part.whole] })), bottomM);
+  return { ...built, ...moving, grounded: grounded && { ...grounded, footing: footingOn(built) } };
 }
 
 export function dropAway(entries, { rocketCentreZ, ...from }) {

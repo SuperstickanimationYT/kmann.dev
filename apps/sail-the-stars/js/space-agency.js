@@ -6,7 +6,7 @@ import { burnKmS, closestApproach, cutAtBurn, secondsToApsis, secondsToSpot, sta
 import { acrossOrbit, cameraBasis, cameraPole, swungAround } from './rocket-camera.js';
 import { modelNamed } from './spacecraft-models.js';
 import { CANOPY_STEPS, canopyModel, canopyTopZ, FEET_BELOW_ORIGIN_M, modelOfParts, nozzlesOf, podsOf } from './rocket-model.js';
-import { breakAway, brokenUp, dropAway, originKm, SOLID_WITHIN_KM, stepDropped } from './dropped-stages.js';
+import { breakAway, brokenUp, dropAway, originKm, SOLID_WITHIN_KM, stageFromKept, stageToKeep, stepDropped } from './dropped-stages.js';
 import { createExhaust } from './rocket-exhaust.js';
 import { glowOf } from './reentry-glow.js';
 import { airAround, airTorque, airVelocityKmS, densityAt, dynamicPressurePa, fallThroughAir, insideAir, seaLevelsOfPressure } from './air-drag.js';
@@ -33,6 +33,7 @@ import { rigidRocket } from './rocket-pieces.js';
 import { rocketInSquares } from './rocket-in-squares.js';
 import { nextDayMs } from './next-day.js';
 import { createFlightHistory } from './flight-history.js';
+import { forgetFlight, keepFlight } from './kept-flight.js';
 import { createOrbitView } from './orbit-view.js';
 import { planTransfer } from './transfer-planner.js';
 import { deltaVMap, PARACHUTES_OPEN_BELOW_KM_S } from './delta-v-map.js';
@@ -97,6 +98,8 @@ const BURN_DV_STEP_MOST_KMS = 0.2;
 const BURN_TIME_STEP_SHARE = 1 / 720;
 const BURN_TIME_STEP_MOST_SHARE = 1 / 12;
 const GO_BACK_MS = 30 * 1000;
+const KEEP_FLIGHT_EVERY_MS = 2000;
+const ABOVE_ANY_MOUNTAIN_KM = 25;
 const NUDGE_GROWTH = 1.12;
 const NUDGE_REPEAT_MS = { first: 350, then: 60 };
 const FIRST_BURN_SECONDS = 600;
@@ -198,11 +201,13 @@ export function createSpaceAgency(host) {
   const flownToHere = () => Boolean(rocket?.state) && rocket.camera === host.game.camera && rocket.system === host.system;
   const steerable = () => rocketAboard() && flownToHere() && !rocket.wrecked;
 
+  const newRocket = () => ({ state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, partsBuilt: [], model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], brokenOff: [], splashes: [], blasts: [], wrecked: null, losses: null, landing: null, parachutes: [], hasEngines: false, crewed: false, hasTelescope: false, power: null, aim: null, aimLeft: Infinity, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), trail: null, launch: null, liftedOff: false, footing: null, settling: null, leftGroundMs: -Infinity, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, place: null, path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', orbit: null, away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null, spin: [0, 0, 0], sas: rocket?.sas ?? true });
+
   function setRocket(on) {
     if (rocket && rocket.view !== 'inside') backInsideRocket();
     editor.leave();
     flightHistory.clear();
-    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, partsBuilt: [], model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], brokenOff: [], splashes: [], blasts: [], wrecked: null, losses: null, landing: null, parachutes: [], hasEngines: false, crewed: false, hasTelescope: false, power: null, aim: null, aimLeft: Infinity, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), trail: null, launch: null, liftedOff: false, footing: null, settling: null, leftGroundMs: -Infinity, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, place: null, path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', orbit: null, away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null, spin: [0, 0, 0], sas: rocket?.sas ?? true } : null;
+    rocket = on ? newRocket() : null;
     showBurnPanel(false);
     rocketViewButton.setAttribute('aria-pressed', 'false');
     document.body.classList.toggle('fh-rocket', on);
@@ -920,14 +925,52 @@ export function createSpaceAgency(host) {
     playFrom(rocket.ms);
     parachuteWarnedUntil = 0;
     if (rocket.view === 'chase') rocket.away = flight.rocket.view === 'chase' ? flight.rocket.away : awayBehindRocket();
-    setBurnPointing(rocket.pointing);
-    burnAutopilotButton.setAttribute('aria-pressed', String(Boolean(rocket.plan?.autopilot)));
+    showBurnControls();
     if (!rocket.plan) showBurnPanel(false);
     letGo();
     aimView();
     clearGuides();
     const further = furthest ? 'That is as far back as it goes.' : 'Press again to go back further.';
     showStatus(`Back ${Math.round(wentBackMs / 1000)} seconds, to ${host.formatSimDate(rocket.ms)}. ${further}`, 6);
+  }
+
+  function showBurnControls() {
+    setBurnPointing(rocket.pointing);
+    burnAutopilotButton.setAttribute('aria-pressed', String(Boolean(rocket.plan?.autopilot)));
+  }
+
+  function keptRocket({ ms, state, vehicle, partsBuilt, power, chute, heat, settling, attitude, crewed, landing, liftedOff, leftGroundMs, fromPad, launch, throttle, enginesOn, sas, spin, plan, pointing, dropped }) {
+    const packed = { partsBuilt: partsBuilt.map(({ id }) => id), settling: settling && { ...settling, patch: null }, dropped: dropped.map(stageToKeep) };
+    return { ms, state, vehicle, power, chute, heat, attitude, crewed, landing, liftedOff, leftGroundMs, fromPad, launch, throttle, enginesOn, sas, spin, plan, pointing, ...packed };
+  }
+
+  let flightKeptAt = -Infinity;
+
+  function keepFlightForReload() {
+    if (!rocketAboard() || !flownToHere()) return;
+    flightKeptAt = performance.now();
+    if (rocket.wrecked || !leftGround()) forgetFlight();
+    else keepFlight({ rules: host.rulesName, camera: host.game.camera, ship: host.game.ship, career: career.flightToKeep(), rocket: keptRocket(rocket) });
+  }
+
+  function resumeFlight({ rocket: kept, career: careerFlight }) {
+    const { vehicle, partsBuilt, leftGroundMs, dropped, plan, state } = kept;
+    const footingOn = ({ solid, parts, bottomM }) => footingOf(solid, parts, bottomM, cheats.indestructible);
+    rocket = {
+      ...newRocket(),
+      ...kept,
+      camera: host.game.camera,
+      system: host.system,
+      partsBuilt: partsBuilt.map((id) => vehicle.entries[id]),
+      leftGroundMs: leftGroundMs ?? -Infinity,
+      plan: plan && { ...plan, version: ++burnPlansMade },
+      dropped: dropped.map((stage) => stageFromKept(stage, footingOn)),
+    };
+    career.resumeFlight(careerFlight);
+    refreshRocketLook();
+    setRotatingWith(state.landedKm ? state.holder : null);
+    showBurnControls();
+    showStatus(`Your flight goes on from ${host.formatSimDate(kept.ms)}. To start again, press Back to the launch pad in Settings.`, 8);
   }
 
   function offsetOf(state) {
@@ -2055,6 +2098,7 @@ export function createSpaceAgency(host) {
   }
 
   const standingOnGround = () => Boolean(rocket?.state?.landedKm);
+  const mayHitGround = () => standingOnGround() || (flying() && Math.hypot(...rocket.place.offsetKm) - rocket.place.body.radiusKm < ABOVE_ANY_MOUNTAIN_KM);
 
   function swungByAir(spin, air, noseward, acrossKgM2, seconds) {
     const kicked = add(spin, scale(air.torqueNm, seconds / acrossKgM2));
@@ -2111,6 +2155,7 @@ export function createSpaceAgency(host) {
 
   function fly({ bodies, placedMs }, framedFromSunKm) {
     const shipFromSunKm = flyRocket(placedMs === rocket.ms ? bodies : host.system.place(rocket.ms), framedFromSunKm);
+    if (performance.now() - flightKeptAt > KEEP_FLIGHT_EVERY_MS) keepFlightForReload();
     if (agencyRules().goesBack) flightHistory.play(performance.now(), rocket.stepSeconds > 0 && !rocket.wrecked, flightToKeep);
     rocket.outward = normalize(subtract(shipFromSunKm, bodyNamed(rocket.state.holder).fromSunKm));
     if (rocket.view === 'inside') showRocketView('chase');
@@ -2213,6 +2258,8 @@ export function createSpaceAgency(host) {
     stickTurnsRocket: rocketAboard,
     editing: () => !editorPanel.hidden,
     setRocket,
+    keepFlightForReload,
+    resumeFlight,
     idle,
     aimRocket,
     spinRocket,
@@ -2222,6 +2269,7 @@ export function createSpaceAgency(host) {
     pointTelescope,
     telescopeAimLeft: () => (rocket?.aim ? rocket.aimLeft : null),
     standingOnGround,
+    mayHitGround,
     dropTelescopeAim,
     shipFromEyeKm: () => rocket?.shipFromEyeKm ?? [0, 0, 0],
     holdCourse,

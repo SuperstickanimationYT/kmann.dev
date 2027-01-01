@@ -1,5 +1,5 @@
 {
-  "bytes": 9918461,
+  "bytes": 9924432,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -139,6 +139,7 @@
     "js/iau-names.js",
     "js/invented-ground.js",
     "js/kepler.js",
+    "js/kept-flight.js",
     "js/lambert.js",
     "js/lander-models.js",
     "js/lanes.js",
