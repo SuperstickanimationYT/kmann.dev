@@ -1,12 +1,14 @@
 import { CITY_LAYERS } from './city-blocks.js';
 import { CITY_CELLS, cityPlaceOf, REACH_PER_METRE } from './city-plan.js';
+import { createRoads, kmFromRoad, NO_ROADS, ROADS_SEEN_BELOW_KM } from './roads.js';
 
 const BUILDS_QUEUED = 3;
 const KEPT_TILES = 700;
 const GROWTH_STEPS = 64;
 const RISING_MS = 1200;
 const BUILT_BEFORE_LIT = 0.25;
-const NOTHING = { drawn: [], beforeSun: [], casters: [] };
+const NOTHING = { drawn: [], beforeSun: [], casters: [], roads: NO_ROADS };
+const HIGHEST_KM = Math.max(ROADS_SEEN_BELOW_KM, ...CITY_LAYERS.map(({ reachMetres }) => reachMetres / 1000));
 const LIGHTS_URL = new URL('../data/planets/earth-lights.webp', import.meta.url).href;
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -40,7 +42,7 @@ export function buildingsAbove({ sizes, count }, smallest) {
 
 export const cityGrowth = ({ name, terraforming, cityLights }) => (name === 'Earth' || terraforming ? Math.round((cityLights ?? 0) ** BUILT_BEFORE_LIT * GROWTH_STEPS) / GROWTH_STEPS : 0);
 
-export function createCityTiles(release, { lightsPicture, onLights }) {
+export function createCityTiles(release, { lightsPicture, onLights, releaseRoad, onRoad, onRoadsForgotten }) {
   let builder = null;
   let lit = false;
   let settings = null;
@@ -48,6 +50,17 @@ export function createCityTiles(release, { lightsPicture, onLights }) {
   let seenFrame = 0;
   const tiles = new Map();
   const building = new Set();
+  const roads = createRoads({
+    ask: (wanted) => builder.postMessage({ ...wanted, groundNumber }),
+    release: releaseRoad,
+    onBuilt(road) {
+      tiles.forEach((tile) => {
+        if (tile.count && kmFromRoad(tile, road) < 0) tile.grown = null;
+      });
+      onRoad(road);
+    },
+    onForgotten: onRoadsForgotten,
+  });
 
   function start() {
     builder = new Worker(new URL('./city-worker.js', import.meta.url), { type: 'module' });
@@ -58,6 +71,10 @@ export function createCityTiles(release, { lightsPicture, onLights }) {
         return;
       }
       if (data.groundNumber !== groundNumber) return;
+      if (data.links || 'road' in data) {
+        roads.receive(data);
+        return;
+      }
       building.delete(data.key);
       const replaced = tiles.get(data.key);
       if (replaced) release(replaced);
@@ -70,6 +87,7 @@ export function createCityTiles(release, { lightsPicture, onLights }) {
     tiles.forEach(release);
     tiles.clear();
     building.clear();
+    roads.forget();
     groundNumber++;
   }
 
@@ -110,12 +128,11 @@ export function createCityTiles(release, { lightsPicture, onLights }) {
     return ready;
   }
 
-  function visible(ground, { withinView, beforeSun, light }) {
+  function visible(ground, { withinView, beforeSun, light, pixelAngle, sun, ms }) {
     const grown = cityGrowth(ground.body);
-    const highest = Math.max(...CITY_LAYERS.map(({ reachMetres }) => reachMetres));
     if (!grown || !ground.settings.land) return NOTHING;
     if (!builder) start();
-    if (!(lit || ground.settings.cityLights) || ground.aboveGroundKm * 1000 > highest) return NOTHING;
+    if (!(lit || ground.settings.cityLights) || ground.aboveGroundKm > HIGHEST_KM) return NOTHING;
     if (ground.settings !== settings) switchTo(ground);
     seenFrame++;
     const inReach = tilesInReach(ground, grown);
@@ -130,6 +147,7 @@ export function createCityTiles(release, { lightsPicture, onLights }) {
       drawn: inReach.filter(withinView).sort((a, b) => a.nearestKm - b.nearestKm),
       beforeSun: inReach.filter(beforeSun),
       casters: light ? inReach.filter(({ risen }) => risen === 1).map(casts).filter(({ within }) => within.some(Boolean)) : [],
+      roads: ground.aboveGroundKm < ROADS_SEEN_BELOW_KM ? roads.visible(ground, { withinView, pixelAngle, grown, sun, ms }) : NO_ROADS,
     };
   }
 

@@ -22,6 +22,7 @@ import {
 } from './shaders.js';
 import { createFillStarTrail } from './fill-star-trail.js';
 import { BUILDING_FRAGMENT, BUILDING_SHADOW_VERTEX, BUILDING_VERTEX, createBuildingView } from './building-view.js';
+import { CAR_FRAGMENT, CAR_LIGHT_FRAGMENT, CAR_LIGHT_VERTEX, CAR_VERTEX, createRoadView, HEADLIGHT_POOL_FRAGMENT, HEADLIGHT_POOL_VERTEX, PAINTED_ROAD_FRAGMENT, PAINTED_ROAD_VERTEX, PILLAR_VERTEX, ROAD_FRAGMENT, ROAD_VERTEX } from './road-view.js';
 import { cityPlaceOf } from './city-plan.js';
 import { cityGrowth } from './city-tiles.js';
 import { createSettlementPainter, settlementShown } from './settlements.js';
@@ -666,6 +667,12 @@ const PROGRAM_SOURCES = {
   shadowProgram: [SHADOW_VERTEX, SHADOW_FRAGMENT],
   buildingProgram: [BUILDING_VERTEX, BUILDING_FRAGMENT],
   buildingShadowProgram: [BUILDING_SHADOW_VERTEX, SHADOW_FRAGMENT],
+  roadProgram: [ROAD_VERTEX, ROAD_FRAGMENT],
+  pillarProgram: [PILLAR_VERTEX, ROAD_FRAGMENT],
+  paintedRoadProgram: [PAINTED_ROAD_VERTEX, PAINTED_ROAD_FRAGMENT],
+  carProgram: [CAR_VERTEX, CAR_FRAGMENT],
+  headlightPoolProgram: [HEADLIGHT_POOL_VERTEX, HEADLIGHT_POOL_FRAGMENT],
+  carLightProgram: [CAR_LIGHT_VERTEX, CAR_LIGHT_FRAGMENT],
   eyeStarProgram: [EYE_STAR_VERTEX, EYE_STAR_FRAGMENT],
   cameraStarProgram: [CAMERA_STAR_VERTEX, CAMERA_STAR_FRAGMENT],
   cameraBodiesProgram: [FULLSCREEN_VERTEX, CAMERA_BODIES_FRAGMENT],
@@ -694,7 +701,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   const blackHoleView = createBlackHoleView(gl, emptyVao, { latticeUnit: LATTICE_UNIT });
   const inventedGround = createInventedGround(gl, { emptyVao, latticeUnit: LATTICE_UNIT, colourUnit: INVENTED_COLOUR_UNIT, landUnit: INVENTED_LAND_UNIT, heightUnit: BODY_HEIGHT_UNIT, heightLayerOf: (name) => mapSlotOf(name), heightRangeOf: (slot) => mapRanges[slot] });
   const {
-    skyProgram, skyFromCubeProgram, eyeProgram, surfacesProgram, inventedSurfacesProgram, bodiesProgram, groundSkyProgram, cloudKeptProgram, cloudProgram, clearSightProgram, hazeProgram, cloudsBeforeCraftProgram, cloudNearbyProgram, stormPatternsProgram, cloudBillowsProgram, patchProgram, groundHiddenProgram, groundKeptProgram, groundMaterialProgram, groundLightProgram, riverProgram, shadowProgram, buildingProgram, buildingShadowProgram,
+    skyProgram, skyFromCubeProgram, eyeProgram, surfacesProgram, inventedSurfacesProgram, bodiesProgram, groundSkyProgram, cloudKeptProgram, cloudProgram, clearSightProgram, hazeProgram, cloudsBeforeCraftProgram, cloudNearbyProgram, stormPatternsProgram, cloudBillowsProgram, patchProgram, groundHiddenProgram, groundKeptProgram, groundMaterialProgram, groundLightProgram, riverProgram, shadowProgram, buildingProgram, buildingShadowProgram, roadProgram, pillarProgram, paintedRoadProgram, carProgram, headlightPoolProgram, carLightProgram,
     eyeStarProgram, cameraStarProgram, cameraBodiesProgram, developProgram, sampleProgram, meterProgram,
   } = await createPrograms(gl, PROGRAM_SOURCES, showProgress, {
     cloudProgram: (program) => compileVariantForTarget(gl, program, createTarget(gl, 1, 1, CLOUD_PASS_OUTPUTS), emptyVao),
@@ -1027,6 +1034,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   const craftView = createCraftView(gl, emptyVao, cloudNoiseTexture);
   const plumeView = createPlumeView(gl, emptyVao);
   const buildingView = createBuildingView(gl, { surfaceProgram: buildingProgram, shadowProgram: buildingShadowProgram });
+  const roadView = createRoadView(gl, { roadProgram, pillarProgram, paintedRoadProgram, carProgram, headlightPoolProgram, carLightProgram });
   const auroraView = createAuroraView(gl, emptyVao, { bindRingProfile });
   const lightningView = createLightningView(gl, emptyVao, { cloudMapUnit: CLOUD_MAP_UNIT, latticeUnit: LATTICE_UNIT, glowUnit: LIGHTNING_UNIT });
   const rainView = createRainView(gl, emptyVao, { cloudNearbyUnit: CLOUD_NEARBY_UNIT });
@@ -1901,6 +1909,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.useProgram(patchProgram.program);
     setUniforms(gl, patchProgram, { ...viewUniforms(view), ...bodyLocalBasis(ground.body, view.basis), uGroundDetail: { int: GROUND_DETAIL_UNIT } });
     buildingView.drawSurfaces(ground.cities.drawn, ground.cameraLocalKm, { uTanHalf: view.tanHalf, ...bodyLocalBasis(ground.body, view.basis) });
+    roadView.drawSurfaces(ground.cities.roads, ground.cameraLocalKm, { pixelAngle: view.pixelAngle, uTanHalf: view.tanHalf, ...bodyLocalBasis(ground.body, view.basis) });
     gl.useProgram(patchProgram.program);
     drawDetails(patchProgram, ground.details.drawn, ground, view.pixelAngle);
     drawPatches(patchProgram, ground.drawn, ground.cameraLocalKm);
@@ -1999,10 +2008,11 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.activeTexture(gl.TEXTURE0);
     gl.enable(gl.DEPTH_TEST);
     drawGroundSurfaces(target.surfaces, view, ground);
+    let material = null;
     whereDepthIs(COVERED_BY_GROUND, () => {
       gl.enable(gl.STENCIL_TEST);
       hideGroundUnderClouds(target, view, ground);
-      const material = layMaterial(target, view, bodies, ground);
+      material = layMaterial(target, view, bodies, ground);
       gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
       gl.stencilFunc(gl.EQUAL, 0, HIDDEN_STENCIL);
       lightGround(target.surfaces, material, view, bodies, ground, shadows);
@@ -2015,6 +2025,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
       useOnGround(riverProgram, view, bodies, ground, shadows);
       drawRivers(ground.rivers, ground, view.pixelAngle);
     }
+    roadView.drawOver(ground.cities.roads, ground.cameraLocalKm, { pixelAngle: view.pixelAngle, albedo: material.textures[1], albedoUnit: GROUND_MATERIAL_UNITS.albedo, screen: [target.width, target.height], uTanHalf: view.tanHalf, ...bodyLocalBasis(ground.body, view.basis) });
     gl.disable(gl.DEPTH_TEST);
     gl.bindVertexArray(null);
     const clouds = ground.settings.clouds ? drawClouds(view, bodies, ground, target) : null;
@@ -2484,5 +2495,5 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     solarFilter = on;
   };
 
-  return { renderEye, exposeCamera, hideLayers, filterSunlight, developCamera, captureSkyCube, loadWarpTable, loadMappedDust, loadRingProfile, loadBodyMap, releaseBodyMap, loadCloudMap, loadSimulatedClouds, loadCityLights, widestTexture: gl.getParameter(gl.MAX_TEXTURE_SIZE), inventGround: inventedGround.groundOf, releaseCityTile: buildingView.release, releasePatch, releaseDetails, releaseRibbon };
+  return { renderEye, exposeCamera, hideLayers, filterSunlight, developCamera, captureSkyCube, loadWarpTable, loadMappedDust, loadRingProfile, loadBodyMap, releaseBodyMap, loadCloudMap, loadSimulatedClouds, loadCityLights, widestTexture: gl.getParameter(gl.MAX_TEXTURE_SIZE), inventGround: inventedGround.groundOf, releaseCityTile: buildingView.release, releaseRoad: roadView.release, releasePatch, releaseDetails, releaseRibbon };
 }

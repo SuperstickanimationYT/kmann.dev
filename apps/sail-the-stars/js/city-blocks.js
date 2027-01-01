@@ -1,5 +1,6 @@
 import { BLOCK_KINDS, buildingsOn, chancesOf, CITY_CELLS, cellsOfFootprint, cityBlock, cityDirection, cityPlaceOf, districtOf, districtPlan, nextHash, planned, REACH_PER_METRE, ROOFS } from './city-plan.js';
 import { riversNear } from './rivers.js';
+import { createRoadTest, roadsWithin } from './road-network.js';
 import { ANCHOR_METRES, groundHeightMetres } from './terrain.js';
 
 export const BUILDING_BYTES = 44;
@@ -21,6 +22,7 @@ const STEEPEST_SLOPE = 0.45;
 const STOREY_METRES = 3.1;
 const TALLEST_TOWER_METRES = 260;
 const CROWNED_FROM_METRES = 60;
+const CLEAR_OF_ROADS_METRES = 2;
 
 const between = (low, high, share) => low + (high - low) * share;
 const pick = (from, chance) => from[Math.floor(chance * from.length)];
@@ -59,7 +61,7 @@ function blocksAround(plan, low, high) {
   });
 }
 
-export function buildCityTile(ground, lights, radiusKm, { layer, face, ix, iy, grown }) {
+export function buildCityTile(ground, lights, radiusKm, { layer, face, ix, iy, grown }, roads) {
   const { cellsAcross, kinds } = CITY_LAYERS[layer];
   const radiusMetres = radiusKm * 1000;
   const [low, high] = [0, 1].map((end) => [(ix + end) * cellsAcross, (iy + end) * cellsAcross]);
@@ -76,6 +78,7 @@ export function buildCityTile(ground, lights, radiusKm, { layer, face, ix, iy, g
   const along = (axis, v) => axis[0] * v[0] + axis[1] * v[1] + axis[2] * v[2];
   const centreHeight = Math.max(0, heightAt(middle).height);
   const centre = middle.map((value) => value * (radiusMetres + centreHeight));
+  const onRoad = createRoadTest(roadsWithin(roads, centre, tileMetres), centre, tileMetres);
   const placed = [];
   let farthest = 0;
 
@@ -94,6 +97,7 @@ export function buildCityTile(ground, lights, radiusKm, { layer, face, ix, iy, g
     if (drop > STEEPEST_SLOPE * 2 * Math.hypot(halfX, halfY)) return;
     const shape = shapeOf(block.kind, building, block);
     const point = up.map((value, axis) => value * (radiusMetres + height) - centre[axis]);
+    if (onRoad(point, Math.hypot(halfX, halfY) + CLEAR_OF_ROADS_METRES)) return;
     const aside = cornerUps[1].map((value, axis) => value - cornerUps[0][axis]);
     const [x, y] = [along(east, aside), along(north, aside)];
     const length = Math.hypot(x, y);

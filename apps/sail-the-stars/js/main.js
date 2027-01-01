@@ -1712,7 +1712,7 @@ function groundInView(bodies) {
   const star = nearestStar(bodies);
   const disc = star && sunDiscSeen(star);
   const standing = solarCraft.filter((craft) => craft.landed && craft.parent === body.name && Math.hypot(...subtract(craft.localKm, cameraLocalKm)) < STANDING_SHADOWS_WITHIN_KM);
-  return { ...seen, standing, splashes: agency.splashesOn(body), ...groundPatches.visible(seen, { basis: { right: toBodyLocal(body, game.basis.right), up: toBodyLocal(body, game.basis.up), forward: toBodyLocal(body, game.basis.forward) }, tanHalf, pixelAngle, sun: toBodyLocal(body, sunwardSeen(body)), sunDisc: star && { ...disc, toward: toBodyLocal(body, disc.toward) } }) };
+  return { ...seen, standing, splashes: agency.splashesOn(body), ...groundPatches.visible(seen, { basis: { right: toBodyLocal(body, game.basis.right), up: toBodyLocal(body, game.basis.up), forward: toBodyLocal(body, game.basis.forward) }, tanHalf, pixelAngle, sun: toBodyLocal(body, sunwardSeen(body)), sunDisc: star && { ...disc, toward: toBodyLocal(body, disc.toward) }, ms: simNow() }) };
 }
 
 function bodiesInView() {
@@ -3115,7 +3115,7 @@ if (rendererProblem) {
   resize();
   loadPictures();
   loadSpacecraft(new URL('data/', window.location.href), groundFor).catch(() => showStatus('Spacecraft paths failed to load; only landers and rovers show.'));
-  groundPatches = createGroundPatches(renderer.releasePatch, renderer.releaseDetails, renderer.releaseRibbon, { release: renderer.releaseCityTile, lightsPicture: cityLightsPicture(renderer.widestTexture) });
+  groundPatches = createGroundPatches(renderer.releasePatch, renderer.releaseDetails, renderer.releaseRibbon, { release: renderer.releaseCityTile, releaseRoad: renderer.releaseRoad, lightsPicture: cityLightsPicture(renderer.widestTexture) });
   mapSlots = createMapSlots({
     fetchMaps: (name) => fetchBodyMaps(new URL('data/planets/', window.location.href), name, renderer.widestTexture),
     upload: (slot, name, maps) => {

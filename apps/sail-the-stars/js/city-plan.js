@@ -293,7 +293,7 @@ function inventedLevelsAt(towns, grown, up) {
   return [withTowns * grown, level * grown];
 }
 
-function levelsAt({ fine, coarse, towns }, grown, up) {
+export function levelsAt({ fine, coarse, towns }, grown, up) {
   if (towns) return inventedLevelsAt(towns, grown, up);
   const { direction, cosine } = LAUNCH_SITE;
   if (up[0] * direction[0] + up[1] * direction[1] + up[2] * direction[2] > cosine) return [0, 0];

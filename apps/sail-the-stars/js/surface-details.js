@@ -1,6 +1,7 @@
 import { cityGrowth } from './city-tiles.js';
 import { CUBE_FACES, patchCorners, patchEdgeMetres } from './terrain.js';
 import { SCATTER_LAYERS, scatterLevel } from './surface-scatter.js';
+import { kmFromRoad } from './roads.js';
 
 const BUILDS_QUEUED = 6;
 const KEPT_TILES = 1500;
@@ -52,17 +53,33 @@ export function createSurfaceDetails(release) {
   let settingsCount = 0;
   let seenFrame = 0;
   let knowsCities = false;
+  let roads = [];
 
   builder.onmessage = ({ data }) => {
     if (data.settingsCount !== settingsCount || !building.delete(data.key)) return;
     const replaced = tiles.get(data.key);
     if (replaced) release(replaced);
-    tiles.set(data.key, { ...data, seenFrame });
+    const builtOnRoad = data.count && roads.slice(data.roadsKnown).some((road) => kmFromRoad(data, road) < 0);
+    tiles.set(data.key, { ...data, seenFrame, grown: builtOnRoad ? null : data.grown });
   };
 
   function keepOffStreets(cityLights) {
     builder.postMessage({ cityLights });
     knowsCities = true;
+  }
+
+  function forgetRoads() {
+    if (roads.length) builder.postMessage({ forgetRoads: true });
+    roads = [];
+  }
+
+  function keepOffRoad({ points, count, centreKm, halfWidth, length, levels }) {
+    const road = { centreKm, levels };
+    roads.push(road);
+    builder.postMessage({ road: { points, count, centreKm, halfWidth, length } });
+    tiles.forEach((tile) => {
+      if (tile.count && kmFromRoad(tile, road) < 0) tile.grown = null;
+    });
   }
 
   function switchTo(ground) {
@@ -136,5 +153,5 @@ export function createSurfaceDetails(release) {
     settings = null;
   }
 
-  return { visible, rebuild, keepOffStreets };
+  return { visible, rebuild, keepOffStreets, keepOffRoad, forgetRoads };
 }
