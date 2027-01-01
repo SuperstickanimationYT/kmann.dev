@@ -1,5 +1,6 @@
 const screen = document.querySelector('[data-loading]');
 const text = screen.querySelector('[data-loading-text]');
+const graphicsNote = screen.querySelector('[data-loading-graphics-note]');
 const reloadButton = screen.querySelector('[data-loading-reload]');
 const OFFER_RELOAD_AFTER_MS = 10000;
 let startedAt = performance.now();
@@ -22,6 +23,7 @@ export function showShadersReady(ready, total) {
 
 export function showGraphicsLost() {
   startedAt = performance.now();
+  graphicsNote.hidden = false;
   text.textContent = 'The browser took the graphics away. Waiting to get them back. Your game is on hold.';
   screen.hidden = false;
   lockBehind(true);
@@ -33,6 +35,15 @@ export function showGraphicsGone(problem) {
   text.textContent = problem;
   offerReload(true);
 }
+
+export function showGroundComing() {
+  text.textContent = 'Building the ground';
+  graphicsNote.hidden = true;
+  screen.hidden = false;
+  lockBehind(true);
+}
+
+export const loadingShown = () => !screen.hidden;
 
 export function hideLoading() {
   offerReload(false);
