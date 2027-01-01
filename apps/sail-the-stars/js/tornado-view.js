@@ -1,5 +1,5 @@
 import { GAS_PLACING, gasProgram } from './gas-view.js';
-import { GROUND_DETAIL_PERIOD_CELLS } from './shaders.js';
+import { CLOUD_DARK_BASE_SHARE, CLOUD_LIT_ALBEDO, CLOUD_SKY_LIGHT, GROUND_DETAIL_PERIOD_CELLS } from './shaders.js';
 import { lightNearGround } from './craft-view.js';
 import { add, cross, dot, normalize, scale, subtract } from './vectors.js';
 
@@ -7,8 +7,8 @@ const COST = { pixels: 100000, steps: 26 };
 const MOST_STEPS = 64;
 const SUNK_METRES = 60;
 const INTO_CLOUDS_METRES = 120;
-const WALL_CLOUD_RADII = 1.8;
-const WALL_CLOUD_METRES = 180;
+const FLARE_RADII = 3.2;
+const FLARE_METRES = 260;
 const LEANS_METRES = 260;
 const SNAKES_METRES = 45;
 const ROPE_SNAKES_TIMES = 3;
@@ -30,14 +30,14 @@ const PREPARED_WITHIN_KM = 200;
 const SEEN_WITHIN_KM = 70;
 const FADES_FROM_SHARE = 0.7;
 const HAZE_KM = 30;
-const DUST = [0.4, 0.31, 0.21];
+const DUST = [0.58, 0.49, 0.38];
 const SPRAY = [0.8, 0.84, 0.88];
-const CLOUD_ALBEDO = 0.62;
-const SUN_THROUGH_CLEARING = 0.6;
-const SUN_THROUGH_STORM = 0.05;
-const SKY_GREYED = 0.1;
-const SKY_UNDER_STORM = 0.9;
-const NIGHT_GLOW = 0.002;
+const SUN_THROUGH_CLEARING = 0.08;
+const SUN_THROUGH_STORM = 0.02;
+const LIGHT_BETWEEN_CLOUDS = 1.25;
+const CLOUD_BASE_ALBEDO = CLOUD_LIT_ALBEDO * CLOUD_DARK_BASE_SHARE;
+const SKY_GREY_SHARES = [0.3, 0.5, 0.2];
+const NIGHT_GLOW = 0.015;
 
 const TORNADO_FRAGMENT = `#version 300 es
 precision highp float;
@@ -54,16 +54,16 @@ uniform vec3 uSunlight;
 uniform vec3 uSkylight;
 uniform float uReach;
 uniform float uSeenShare;
-const float WALL_CLOUD_FROM = 0.8;
+const float FLARES_FROM = 0.35;
 const float EDGE = 1.35;
 const float DENSEST_PER_RADIUS = 5.0;
 const float HOLLOW = 0.03;
 const float OPAQUE_CLEARNESS = 0.06;
 
 float radiusAt(float share) {
-  float wall = clamp((share - WALL_CLOUD_FROM) / (1.0 - WALL_CLOUD_FROM), 0.0, 1.0);
+  float flared = clamp((share - FLARES_FROM) / (1.0 - FLARES_FROM), 0.0, 1.0);
   float tapered = uFunnel.x * (0.5 + 0.75 * share + 0.9 * share * share);
-  return tapered + uFunnel.w * wall * wall;
+  return tapered + uFunnel.w * flared * flared * flared;
 }
 
 vec2 middleAt(float share) {
@@ -102,6 +102,7 @@ void main() {
   vec2 span = crossedColumn(sight);
   if (span.y <= span.x) return;
   vec2 foot = middleAt(0.0);
+  vec3 greyerSky = mix(uSkylight, vec3(dot(uSkylight, vec3(${SKY_GREY_SHARES.join(', ')}))), 0.6);
   float along = span.x;
   float clear = 1.0;
   vec3 seen = vec3(0.0);
@@ -111,7 +112,7 @@ void main() {
     float radius = radiusAt(share);
     vec2 across = place.xy - middleAt(share);
     float distance = length(across);
-    float steepness = (share > WALL_CLOUD_FROM ? 2.0 * uFunnel.w / (1.0 - WALL_CLOUD_FROM) * (share - WALL_CLOUD_FROM) / (1.0 - WALL_CLOUD_FROM) : 1.2 * uFunnel.x) / uFunnel.y;
+    float steepness = (3.0 * uFunnel.w / (1.0 - FLARES_FROM) * pow(max(share - FLARES_FROM, 0.0) / (1.0 - FLARES_FROM), 2.0) + 1.2 * uFunnel.x) / uFunnel.y;
     float toFunnel = max((distance - EDGE * radius) / (1.0 + steepness * abs(sight.toward.z)), alongUntilWithin(uFunnel.z * uFunnel.y - place.z, sight.toward.z));
     vec2 debrisAcross = place.xy - foot;
     float debrisDistance = length(debrisAcross);
@@ -137,13 +138,14 @@ void main() {
       float wall = distance / radius + ragged * (billows - 0.5);
       float tip = smoothstep(0.0, ${TIP_SHARE}, place.z / uFunnel.y - uFunnel.z + 0.1 * (billows - 0.5));
       float thickness = (1.0 - smoothstep(0.72, 1.05, wall)) * mix(HOLLOW, 1.0, smoothstep(0.15, 0.6, distance / radius)) * tip;
-      thickness *= 1.0 - smoothstep(0.5, 0.92, place.z / uFunnel.y + 0.25 * (billows - 0.5));
+      thickness *= 1.0 - smoothstep(0.75, 1.05, place.z / uFunnel.y + 0.25 * (billows - 0.5));
       float facing = 0.5 + 0.5 * dot(across / max(distance, 1.0), uSunward.xy);
-      float relief = 0.25 + 1.5 * (1.0 - billows);
-      float underCloud = mix(1.0, 0.3, smoothstep(0.25, 0.85, share));
-      float extinction = thickness * DENSEST_PER_RADIUS / radius * (1.0 + 1.5 * smoothstep(WALL_CLOUD_FROM, 1.0, share));
+      float intoCloud = smoothstep(0.2, 0.85, share);
+      float relief = mix(0.6 + 0.8 * (1.0 - billows), 1.0, intoCloud);
+      vec3 skyBelowCloud = mix(uSkylight, greyerSky, 1.0 - intoCloud) * mix(1.0 + 0.3 * facing, 1.0, intoCloud);
+      float extinction = thickness * DENSEST_PER_RADIUS / radius;
       blocking += extinction;
-      shining += extinction * ${CLOUD_ALBEDO} * relief * underCloud * (uSunlight * facing * facing + uSkylight * (0.65 + 0.35 * facing));
+      shining += extinction * ${CLOUD_BASE_ALBEDO} * relief * (uSunlight * facing * facing * (1.0 - intoCloud) + skyBelowCloud);
     }
     if (inDebris) {
       vec2 drum = spun(debrisAcross / uDebris.x, uTurned.y - 1.8 * log(debrisDistance / uDebris.x + 0.25));
@@ -154,7 +156,7 @@ void main() {
       float facing = 0.5 + 0.5 * dot(debrisAcross / max(debrisDistance, 1.0), uSunward.xy);
       float extinction = uDebris.z * skirt * smoothstep(0.05, 0.4, debrisDistance / uDebris.x) * 4.5 / uDebris.x;
       blocking += extinction;
-      shining += extinction * uDebrisAlbedo * (0.5 + billows) * (uSunlight * (0.3 + 0.7 * facing) + uSkylight);
+      shining += extinction * uDebrisAlbedo * (0.5 + billows) * (uSunlight * (0.3 + 0.7 * facing) + greyerSky);
     }
     if (blocking > 0.0) {
       float covered = 1.0 - exp(-blocking * stride);
@@ -165,10 +167,20 @@ void main() {
   }
   if (clear >= 1.0) return;
   float opacity = min((1.0 - clear) / (1.0 - OPAQUE_CLEARNESS), 1.0);
-  outColour = vec4(pow(min(seen / (1.0 - clear), 1.0), vec3(1.0 / 2.2)), 1.0) * opacity * uSeenShare;
+  outColour = vec4(min(seen / (1.0 - clear), 1.0), 1.0) * opacity * uSeenShare;
 }`;
 
 const fadeAfter = (distanceKm) => Math.min(1, Math.max(0, (SEEN_WITHIN_KM - distanceKm) / (SEEN_WITHIN_KM * (1 - FADES_FROM_SHARE))));
+
+const smoothstep = (from, to, value) => {
+  const share = Math.min(1, Math.max(0, (value - from) / (to - from)));
+  return share * share * (3 - 2 * share);
+};
+
+function skylightUnderClouds(tint, sunHeight) {
+  const grey = dot(tint, SKY_GREY_SHARES);
+  return tint.map((value) => 0.5 * (grey + value) * CLOUD_SKY_LIGHT * smoothstep(-0.15, 0.1, sunHeight));
+}
 
 function sunThroughClouds({ sunLocal, upLocal, clearingLocal }) {
   const alongGround = subtract(sunLocal, scale(upLocal, dot(sunLocal, upLocal)));
@@ -182,11 +194,11 @@ function shapeOf({ radiusM, heightM, reachedGround, thinned, shape, overWater },
   const lean = LEANS_METRES * (0.4 + thinned);
   const touched = Math.max(0, reachedGround - 0.75) * 4 * (1 - thinned);
   const debrisM = [DEBRIS_METRES + DEBRIS_RADII * radius, 0.45 * DEBRIS_METRES + 1.1 * radius].map((size) => size * (0.5 + 0.5 * touched));
-  const wallM = WALL_CLOUD_METRES + WALL_CLOUD_RADII * radius;
+  const flareM = FLARE_METRES + FLARE_RADII * radius;
   return {
-    reachM: Math.max(wallM + 2.3 * radius, debrisM[0]) * 1.35 + lean,
+    reachM: Math.max(flareM + 2.3 * radius, debrisM[0]) * 1.35 + lean,
     uniforms: {
-      uFunnel: [radius, heightM, 1 - (1 + TIP_SHARE) * reachedGround, wallM],
+      uFunnel: [radius, heightM, 1 - (1 + TIP_SHARE) * reachedGround, flareM],
       uBends: [lean * Math.cos(leanAngle), lean * Math.sin(leanAngle), SNAKES_METRES * (1 + (ROPE_SNAKES_TIMES - 1) * thinned) + 0.2 * radius, 20 * shape + 0.06 * seconds],
       uDebris: [...debrisM, touched],
       uDebrisAlbedo: overWater ? SPRAY : DUST,
@@ -234,9 +246,9 @@ export function createTornadoView(gl, gasView) {
     turnOn(still ? 0 : passedSeconds, tornado, uniforms);
     const sides = [-reachM, reachM];
     const heights = [-SUNK_METRES, tornado.heightM + INTO_CLOUDS_METRES];
-    const { direct, skyColour } = lightNearGround({ up: upLocal, sunward: sunLocal }, ground.body, ground);
+    const { direct } = lightNearGround({ up: upLocal, sunward: sunLocal }, ground.body, ground);
+    const underClouds = skylightUnderClouds(ground.settings.air.tint, dot(upLocal, sunLocal));
     const sunThrough = sunThroughClouds(tornado);
-    const skyGrey = (skyColour[0] + skyColour[1] + skyColour[2]) / 3;
     return {
       program,
       cost: COST,
@@ -251,7 +263,7 @@ export function createTornadoView(gl, gasView) {
         uTurnedPerFrame: turnedPerFrame,
         uSunward: axes.map((axis) => dot(axis, sunLocal)),
         uSunlight: light.map((value) => value * sunThrough * direct),
-        uSkylight: light.map((value, k) => (skyColour[k] + (skyGrey - skyColour[k]) * SKY_GREYED) * SKY_UNDER_STORM + value * NIGHT_GLOW),
+        uSkylight: light.map((value, k) => value * (underClouds[k] * LIGHT_BETWEEN_CLOUDS + NIGHT_GLOW)),
         uSeenShare: Math.exp(-distanceKm / HAZE_KM) * fadeAfter(distanceKm),
       },
     };
