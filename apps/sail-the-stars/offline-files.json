@@ -1,5 +1,5 @@
 {
-  "bytes": 9924432,
+  "bytes": 9953833,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -246,6 +246,8 @@
     "js/thunder.js",
     "js/thunderstorms.js",
     "js/toggle-menu.js",
+    "js/tornado-view.js",
+    "js/tornadoes.js",
     "js/touch-controls.js",
     "js/traffic.js",
     "js/transfer-planner.js",

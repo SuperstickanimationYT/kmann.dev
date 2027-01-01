@@ -279,6 +279,27 @@ function bodyFacts(pick) {
   return { title: body.name, kind, facts };
 }
 
+const MS_PER_MINUTE = 60000;
+
+function tornadoStage({ startsMs, endsMs }, ms) {
+  const minutes = (until) => `${Math.max(1, Math.round((until - ms) / MS_PER_MINUTE))} min`;
+  if (ms < startsMs) return ['Forms in', minutes(startsMs)];
+  return ms < endsMs ? ['Lasts another', minutes(endsMs)] : ['Now', 'gone'];
+}
+
+function tornadoFacts({ tornado, distanceKm, nowMs }) {
+  return {
+    title: 'Tornado',
+    kind: 'Made-up tornado on Earth',
+    facts: [
+      ['Distance', formatMetres(distanceKm)],
+      ['Width at the ground', `about ${Number((2 * tornado.radiusM).toPrecision(2))} m`],
+      tornadoStage(tornado, nowMs),
+    ],
+    note: nowMs >= tornado.endsMs ? 'Select "Nearest tornado" again to find the next one.' : undefined,
+  };
+}
+
 function deepSkyFacts(pick) {
   return {
     title: pick.name,
@@ -317,6 +338,7 @@ export function describePick(pick) {
   if (pick.kind === 'body' && pick.body.pulsar) return pulsarFacts({ name: pick.body.name, iauName: pick.body.iauName, pulsar: pick.body.pulsar, radiusKm: pick.body.radiusKm, distance: formatKm(pick.distanceKm), beamHere: pick.beamHere });
   if (pick.hostData?.pulsar) return pulsarFacts({ name: pick.name, iauName: pick.iauName, pulsar: pick.hostData.pulsar, radiusKm: pick.radiusKm, distance: hostDistance(pick), planets: pick.hostData.planets, beamHere: pick.beamHere });
   if (pick.kind === 'body') return bodyFacts(pick);
+  if (pick.kind === 'tornado') return tornadoFacts(pick);
   if (pick.kind === 'galaxy' || pick.kind === 'nebula') return deepSkyFacts(pick);
   return pick.hostData?.hole ? holeFacts(pick) : starFacts(pick);
 }

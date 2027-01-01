@@ -285,5 +285,5 @@ export function createGasView(gl, emptyVao, noise) {
     gl.disable(gl.BLEND);
   }
 
-  return { draw, prepare };
+  return { draw, prepare, readyToLayOver: () => !laidOver.waiting() };
 }

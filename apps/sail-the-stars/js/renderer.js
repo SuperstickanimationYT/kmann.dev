@@ -34,6 +34,8 @@ import { createAuroraView } from './auroras.js';
 import { createLightningView } from './lightning-view.js';
 import { CLOUD_NEARBY_REACH_KM, RAIN_FROM_SLAB_SHARE } from './rain-shader.js';
 import { createRainView } from './rain-view.js';
+import { createGasView } from './gas-view.js';
+import { createTornadoView } from './tornado-view.js';
 import { createSea } from './sea-waves.js';
 import { splashUniforms } from './splash.js';
 import { createPlumeView } from './enceladus-plumes.js';
@@ -295,6 +297,7 @@ const SIMULATED_CLOUDS_UNIT = 27;
 const SUN_SIGHT_UNIT = 8;
 const CLOUD_NEARBY_UNIT = 17;
 const CLOUD_NEARBY_DRIFT_KM = 12;
+const TORNADO_CLOUD_DRIFT_KM = 0.6;
 const STORM_NEARBY_DRIFT_KM = 0.3;
 const STORM_NEARBY_FRAMES_KEPT = 8;
 const CLOUD_VIEW_UNIT = 11;
@@ -1037,7 +1040,9 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   let motionBlur = null;
   let systemLight = SUNLIGHT;
   let solarFilter = false;
-  const craftView = createCraftView(gl, emptyVao, cloudNoiseTexture);
+  const gasView = createGasView(gl, emptyVao, cloudNoiseTexture);
+  const craftView = createCraftView(gl, emptyVao, gasView);
+  const tornadoView = createTornadoView(gl, gasView);
   const plumeView = createPlumeView(gl, emptyVao);
   const buildingView = createBuildingView(gl, { surfaceProgram: buildingProgram, shadowProgram: buildingShadowProgram });
   const roadView = createRoadView(gl, { roadProgram, pillarProgram, paintedRoadProgram, carProgram, headlightPoolProgram, carLightProgram });
@@ -1804,19 +1809,27 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     return cloudBillows;
   }
 
+  function stormCloudLeftBehind(under, radiusKm) {
+    const { tornado } = cloudNearby;
+    if (!under || !tornado) return under !== tornado;
+    return Math.hypot(...subtract(under, tornado)) * radiusKm > TORNADO_CLOUD_DRIFT_KM;
+  }
+
   function bakeNearbyClouds(bodies, ground) {
     const { name, radiusKm, cloudTurn = 0, storms = [] } = ground.body;
     const up = inCloudFrame(ground.frame.up, cloudTurn);
-    if (cloudNearby?.body === name && Math.hypot(...up.map((value, axis) => value - cloudNearby.up[axis])) * radiusKm < CLOUD_NEARBY_DRIFT_KM) {
+    const { inClouds: under = null, clearingInClouds = [0, 0, 0] } = ground.tornado ?? {};
+    if (cloudNearby?.body === name && !stormCloudLeftBehind(under, radiusKm) && Math.hypot(...up.map((value, axis) => value - cloudNearby.up[axis])) * radiusKm < CLOUD_NEARBY_DRIFT_KM) {
       cloudNearby.framesKept += 1;
       if (cloudNearby.framesKept < STORM_NEARBY_FRAMES_KEPT || stormsMovedKm(storms, cloudNearby.storms, ground.frame.up, CLOUD_NEARBY_REACH_KM) < STORM_NEARBY_DRIFT_KM) return;
     }
     const acrossPole = Math.hypot(up[0], up[1]);
-    cloudNearby = { body: name, storms, framesKept: 0, up: [...up], east: acrossPole > 0 ? [-up[1] / acrossPole, up[0] / acrossPole, 0] : [0, 1, 0] };
+    cloudNearby = { body: name, storms, tornado: under, framesKept: 0, up: [...up], east: acrossPole > 0 ? [-up[1] / acrossPole, up[0] / acrossPole, 0] : [0, 1, 0] };
     gl.bindFramebuffer(gl.FRAMEBUFFER, cloudNearbyTarget.framebuffer);
     gl.viewport(0, 0, CLOUD_NEARBY_WIDTH, CLOUD_NEARBY_WIDTH);
     gl.useProgram(cloudNearbyProgram.program);
     setBodies(cloudNearbyProgram, bodies, ground);
+    setUniforms(gl, cloudNearbyProgram, { uTornadoInClouds: under ?? [0, 0, 0], uTornadoClearing: clearingInClouds, uTornadoOn: under ? 1 : 0 });
     gl.bindVertexArray(emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.activeTexture(gl.TEXTURE0 + CLOUD_NEARBY_UNIT);
@@ -2329,6 +2342,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     flashing.drawBolts();
     const plumed = plumes && !warp && !solarFilter && bodies?.find(({ body }) => body.plumes);
     if (plumed) plumeView.draw(plumed, { view, clock: plumes, light: systemLight, ground: mapRanges[mapSlotOf(plumed.body.name)], groundDepth: ground?.body?.plumes ? groundView?.depth : null, textureUnit: PLUME_UNIT });
+    if (groundView && ground.tornado && !solarFilter) tornadoView.draw(ground.tornado, { view, passedSeconds: cloudSeconds, width: canvas.width, height: canvas.height, groundDepth: groundView.depth, cloudsBefore: (seen) => drawCloudsBefore(seen, view, bodies, ground, groundView.clouds), ground, localBasis: bodyLocalBasis(ground.body, view.basis), light: systemLight });
     if (craft.length && !warp) craftView.draw({ craft, bodies, ground, groundDepth: groundView?.depth ?? null, view, width: canvas.width, height: canvas.height, light: systemLight, solarFilter, drawInto: null, cloudsBefore: (seen) => drawCloudsBefore(seen, view, bodies, ground, groundView?.clouds) });
     if (rainFalls && !solarFilter && groundView && underRainClouds(ground)) drawFallingRain(view, ground, groundView.depth, cloudSeconds);
     gl.colorMask(false, false, false, true);

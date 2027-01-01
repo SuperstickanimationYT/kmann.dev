@@ -4602,6 +4602,15 @@ void main() {
 export const CLOUD_NEARBY_FRAGMENT = `#version 300 es
 ${EYE_SHARED}
 ${RAIN_UNDER_CLOUDS}
+uniform vec3 uTornadoInClouds;
+uniform vec3 uTornadoClearing;
+uniform float uTornadoOn;
+const vec2 TORNADO_CLOUD_KM = vec2(5.0, 11.0);
+const vec2 TORNADO_DRY_KM = vec2(3.0, 8.0);
+const float TORNADO_CLOUD_COVER = 0.95;
+const vec2 TORNADO_CLEARING_FROM_KM = vec2(-1.0, 3.5);
+const vec2 TORNADO_CLEARING_ENDS_KM = vec2(30.0, 60.0);
+
 void main() {
   vec2 place = vUv * 2.0 - 1.0;
   float outward = length(place);
@@ -4611,7 +4620,16 @@ void main() {
   float footprint = cloudNearbyTexelKm(distanceKm) / uGroundRadius;
   useClouds(uGround, groundLocal(uBodySun[uGround].xyz));
   vec2 sheet = cloudSheet(normalize(up), footprint, false);
-  outColour = vec4(sheet, stormShare, rainUnder(normalize(up), sheet, footprint));
+  float rain = rainUnder(normalize(up), sheet, footprint);
+  if (uTornadoOn > 0.5) {
+    vec3 fromTornadoKm = (normalize(up) - uTornadoInClouds) * uGroundRadius;
+    float tornadoKm = length(fromTornadoKm);
+    float clearing = smoothstep(TORNADO_CLEARING_FROM_KM.x, TORNADO_CLEARING_FROM_KM.y, dot(fromTornadoKm, uTornadoClearing) - 0.3 * tornadoKm) * (1.0 - smoothstep(TORNADO_CLEARING_ENDS_KM.x, TORNADO_CLEARING_ENDS_KM.y, tornadoKm));
+    float stormCloud = 1.0 - smoothstep(TORNADO_CLOUD_KM.x, TORNADO_CLOUD_KM.y, tornadoKm);
+    sheet = mix(sheet, vec2(max(sheet.x, TORNADO_CLOUD_COVER), 0.0), stormCloud) * (1.0 - clearing);
+    rain *= smoothstep(TORNADO_DRY_KM.x, TORNADO_DRY_KM.y, tornadoKm) * (1.0 - clearing);
+  }
+  outColour = vec4(sheet, stormShare, rain);
 }`;
 
 const SUN_ON_GROUND = `
