@@ -27,7 +27,7 @@ import { studioPanelOpen, toggleStudioPanel } from '../../../assets/js/studio.js
 import { forgetCloudMaps, loadCloudMapsOf } from './clouds.js';
 import { loadStormTracks } from './hurricanes.js';
 import { CLOUD_MAP_SIZE, SIMULATED_CLOUD_SIZE } from './shaders.js';
-import { fetchBodyMaps, holdingBody, KM_PER_PC, loadCityLights, loadCloudMap, lowestAltitudeKm, placeBodies, radiusBelowKm } from './solar-system.js';
+import { cityLightsPicture, fetchBodyMaps, holdingBody, KM_PER_PC, loadCityLights, loadCloudMap, lowestAltitudeKm, placeBodies, radiusBelowKm } from './solar-system.js';
 import { loadMappedDust } from './mapped-dust.js';
 import { loadRingProfile } from './ring-profile.js';
 import { showSpeculation, speculationShown } from './speculation.js';
@@ -3076,7 +3076,7 @@ if (rendererProblem) {
   resize();
   loadPictures();
   loadSpacecraft(new URL('data/', window.location.href), groundFor).catch(() => showStatus('Spacecraft paths failed to load; only landers and rovers show.'));
-  groundPatches = createGroundPatches(renderer.releasePatch, renderer.releaseDetails, renderer.releaseRibbon);
+  groundPatches = createGroundPatches(renderer.releasePatch, renderer.releaseDetails, renderer.releaseRibbon, { release: renderer.releaseCityTile, lightsPicture: cityLightsPicture(renderer.widestTexture) });
   mapSlots = createMapSlots({
     fetchMaps: (name) => fetchBodyMaps(new URL('data/planets/', window.location.href), name, renderer.widestTexture),
     upload: (slot, name, maps) => {

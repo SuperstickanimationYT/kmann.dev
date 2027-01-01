@@ -124,7 +124,9 @@ export function rocksSeen({ instances, count }, nearestMetres, pixelAngle) {
   return seen;
 }
 
-export function buildScatter(bareGround, radiusKm, tile) {
+const nowherePaved = () => false;
+
+export function buildScatter(bareGround, radiusKm, tile, isPaved = nowherePaved) {
   const layer = SCATTER_LAYERS[tile.layer];
   const radiusMetres = radiusKm * 1000;
   const { s, t, span } = patchCorners(tile);
@@ -135,6 +137,7 @@ export function buildScatter(bareGround, radiusKm, tile) {
   const placed = [];
   let farthest = 0;
   const add = (up, height, size, seed) => {
+    if (isPaved(up)) return;
     const point = up.map((value, axis) => value * (radiusMetres + height) - centre[axis]);
     farthest = Math.max(farthest, Math.hypot(...point) + size);
     placed.push([...point, size, seed]);
