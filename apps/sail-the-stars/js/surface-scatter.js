@@ -125,8 +125,9 @@ export function rocksSeen({ instances, count }, nearestMetres, pixelAngle) {
 }
 
 const nowherePaved = () => false;
+const noRoads = () => nowherePaved;
 
-export function buildScatter(bareGround, radiusKm, tile, isPaved = nowherePaved) {
+export function buildScatter(bareGround, radiusKm, tile, isPaved = nowherePaved, roadsAround = noRoads) {
   const layer = SCATTER_LAYERS[tile.layer];
   const radiusMetres = radiusKm * 1000;
   const { s, t, span } = patchCorners(tile);
@@ -134,11 +135,13 @@ export function buildScatter(bareGround, radiusKm, tile, isPaved = nowherePaved)
   const middle = placeAt(radiusMetres, tile.face, s + span / 2, t + span / 2);
   const ground = { ...bareGround, near: riversNear(bareGround.rivers, radiusMetres, middle.up, patchEdgeMetres(radiusKm, tile.level), GROUND_SEEN_UP_CLOSE_METRES) };
   const centre = middle.up.map((value) => value * (radiusMetres + heightAt(ground, middle).height));
+  const onRoad = roadsAround(centre, patchEdgeMetres(radiusKm, tile.level));
   const placed = [];
   let farthest = 0;
   const add = (up, height, size, seed) => {
     if (isPaved(up)) return;
     const point = up.map((value, axis) => value * (radiusMetres + height) - centre[axis]);
+    if (onRoad(point, size)) return;
     farthest = Math.max(farthest, Math.hypot(...point) + size);
     placed.push([...point, size, seed]);
   };

@@ -28,9 +28,9 @@ const keyOf = (body, face, level, ix, iy) => `${body} ${face} ${level} ${ix} ${i
 const fromCentreKm = (patch) => (patch.fromCentreKm ??= Math.hypot(...patch.centreKm));
 const distanceBetween = (a, b) => Math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2);
 
-export function createGroundPatches(release, releaseDetails, releaseRibbon, { release: releaseCityTile, lightsPicture }) {
+export function createGroundPatches(release, releaseDetails, releaseRibbon, { release: releaseCityTile, releaseRoad, lightsPicture }) {
   const details = createSurfaceDetails(releaseDetails);
-  const cities = createCityTiles(releaseCityTile, { lightsPicture, onLights: details.keepOffStreets });
+  const cities = createCityTiles(releaseCityTile, { lightsPicture, onLights: details.keepOffStreets, releaseRoad, onRoad: details.keepOffRoad, onRoadsForgotten: details.forgetRoads });
   const ribbons = createRiverRibbons(releaseRibbon);
   const builders = Array.from({ length: BUILDERS }, () => new Worker(new URL('./terrain-worker.js', import.meta.url), { type: 'module' }));
   const patches = new Map();
@@ -80,7 +80,7 @@ export function createGroundPatches(release, releaseDetails, releaseRibbon, { re
     return { right, up, sun, halvesKm, depthKm: halvesKm[1] * SHADOW_DEPTH_PER_HALF };
   }
 
-  function visible(ground, { basis, tanHalf, pixelAngle, sun, sunDisc }) {
+  function visible(ground, { basis, tanHalf, pixelAngle, sun, sunDisc, ms }) {
     if (ground.body.name !== body || ground.settings !== settings) switchTo(ground);
     seenFrame++;
     const { radiusKm } = ground.body;
@@ -192,7 +192,7 @@ export function createGroundPatches(release, releaseDetails, releaseRibbon, { re
       nextBuilder = (nextBuilder + 1) % BUILDERS;
     }
     evictUnseen();
-    return { finished: wanted.every(({ early }) => early), drawn: seen.filter(withinView), beforeSun: seen.filter(beforeSun), casters, light, details: details.visible(ground, { withinView, beforeSun, light }), rivers: ribbons.visible(ground, { withinView, pixelAngle }), cities: cities.visible(ground, { withinView, beforeSun, light }) };
+    return { finished: wanted.every(({ early }) => early), drawn: seen.filter(withinView), beforeSun: seen.filter(beforeSun), casters, light, details: details.visible(ground, { withinView, beforeSun, light }), rivers: ribbons.visible(ground, { withinView, pixelAngle }), cities: cities.visible(ground, { withinView, beforeSun, light, pixelAngle, sun, ms }) };
   }
 
   function rebuild() {
