@@ -18,6 +18,7 @@ import { createMusicPlayer } from './music/player.js';
 import { NEBULAE } from './nebulae.js';
 import { describeStar, drawEdgeArrow, drawGuides, formatDistance, formatVastLightYears } from './practice.js';
 import { eased, planGlide } from './glide-path.js';
+import { forgetFlight, keptFlight } from './kept-flight.js';
 import { createRandom, randomSeed } from './random.js';
 import { adaptEyes, glareForRow, loadWarpOptics, rowForSpeed, WARP_SECONDS, warpStage } from './warp.js';
 import { guardGraphics } from './graphics-loss.js';
@@ -173,6 +174,7 @@ const missionBrief = $('[data-mission-brief]');
 const spaceAgencyBrief = $('[data-space-agency-brief]');
 const menuFrame = $('[data-menu]');
 const menuResume = $('[data-menu-resume]');
+const menuFlight = $('[data-menu-flight]');
 const menuModes = $('[data-menu-step="modes"]');
 const menuRules = $('[data-menu-step="rules"]');
 
@@ -247,6 +249,34 @@ function startNearEarth(modeName) {
   setMode(modeName);
 }
 
+function startAgency(kept) {
+  if (kept) {
+    try {
+      resumeKeptFlight(kept);
+      return;
+    } catch {
+      forgetFlight();
+      changeTime(() => playFrom(Date.now()));
+    }
+  }
+  newGame(randomSeed(), 'spaceAgency');
+  startNearEarth('spaceAgency');
+}
+
+function resumeKeptFlight(kept) {
+  agencyRulesName = kept.rules;
+  changeTime(() => playFrom(kept.rocket.ms));
+  newGame(randomSeed(), 'spaceAgency');
+  game.startedNearEarth = true;
+  game.camera = kept.camera;
+  game.ship = kept.ship;
+  solarFrame = null;
+  setMode('spaceAgency');
+  enterSystem(systemNear(game.camera));
+  agency.resumeFlight(kept);
+  aimView();
+}
+
 function newGame(seed = randomSeed(), modeName = modeSelect.value) {
   endIntro();
   warp = null;
@@ -294,8 +324,10 @@ function chooseMenuScene() {
   return scene;
 }
 
+const modeNamed = (name) => menuFrame.querySelector(`[data-menu-mode="${name}"] strong`).textContent;
+
 function parkedGame() {
-  const modeName = menuFrame.querySelector(`[data-menu-mode="${modeSelect.value}"] strong`).textContent;
+  const modeName = modeNamed(modeSelect.value);
   return { game, system, solarFrame, fieldHeight, following, rotatingWith, modeLabel: game.mode.rocket ? `${modeName}: ${agencyRules().name}` : modeName };
 }
 
@@ -307,6 +339,7 @@ function openMenu() {
   }
   endIntro();
   closePhoto();
+  agency.keepFlightForReload();
   atlasFrame.hidden = true;
   timePanel.hidden = true;
   timeButton.setAttribute('aria-pressed', 'false');
@@ -326,6 +359,12 @@ function openMenu() {
   viewChanged();
   menuResume.hidden = !menu.parked;
   if (menu.parked) menuResume.firstElementChild.textContent = `Continue ${menu.parked.modeLabel}`;
+  const kept = menu.parked?.game.mode.rocket ? null : keptFlight();
+  menuFlight.hidden = !kept;
+  if (kept) {
+    menuFlight.firstElementChild.textContent = `Continue ${modeNamed('spaceAgency')}: ${AGENCY_RULES[kept.rules].name}`;
+    menuFlight.lastElementChild.textContent = `Your flight on ${formatSimDate(kept.rocket.ms)}`;
+  }
   showMenuStep(menuModes);
   menuFrame.hidden = false;
   document.body.classList.add('fh-menu-open');
@@ -371,6 +410,11 @@ function showMenuStep(step) {
 function chooseFromMenu(modeName) {
   if (MODES[modeFromName(modeName)].rocket) showMenuStep(menuRules);
   else startFromMenu(modeName);
+}
+
+function resumeKeptFromMenu() {
+  closeMenu();
+  startAgency(keptFlight());
 }
 
 function startAgencyFromMenu(rulesName) {
@@ -1410,7 +1454,7 @@ function settleAt(destination) {
 let thrusting = false;
 const controlsTaken = () => Boolean(menu || intro || photo?.running || warp || aim || glide);
 const cameraTravels = () => Boolean(warp || glide);
-const rocketHeldStill = () => agency.rocketOn() && Boolean(menu || photo?.running);
+const rocketHeldStill = () => agency.rocketOn() && Boolean(menu || photo?.running || loadingShown());
 
 function flightStep(seconds) {
   thrusting = false;
@@ -2006,7 +2050,7 @@ function awaitGround() {
 }
 
 function groundComing(ground) {
-  if (!agency.standingOnGround()) return false;
+  if (!agency.mayHitGround()) return false;
   if (ground) return !ground.finished;
   const body = bodyNamed(solarFrame.holder);
   return Boolean(body.ground || body.invented) && !groundFor(body) && !mapSlots.failedFor(body.name);
@@ -2939,6 +2983,9 @@ const agency = createSpaceAgency({
   agencyRules,
   career,
   cheats,
+  get rulesName() {
+    return agencyRulesName;
+  },
   get game() {
     return game;
   },
@@ -3094,6 +3141,7 @@ speculationToggle.addEventListener('change', () => showSpeculation(speculationTo
 longExposureToggle.addEventListener('change', () => setLongExposure(longExposureToggle.checked));
 $('[data-menu-open]').addEventListener('click', openMenu);
 menuResume.addEventListener('click', resumeFromMenu);
+menuFlight.addEventListener('click', resumeKeptFromMenu);
 menuFrame.querySelectorAll('[data-menu-mode]').forEach((button) => button.addEventListener('click', () => chooseFromMenu(button.dataset.menuMode)));
 menuFrame.querySelectorAll('[data-menu-rules]').forEach((button) => button.addEventListener('click', () => startAgencyFromMenu(button.dataset.menuRules)));
 $('[data-menu-back]').addEventListener('click', () => showMenuStep(menuModes));
@@ -3108,10 +3156,15 @@ if (rendererProblem) {
   const requested = Number(new URL(window.location.href).searchParams.get('seed'));
   const requestedMode = new URL(window.location.href).searchParams.get('mode');
   const seeded = Number.isInteger(requested) && requested > 0;
-  if (seeded || requestedMode) {
+  if (MODES[modeFromName(requestedMode)].rocket) {
+    const kept = keptFlight();
+    startAgency(kept?.rules === agencyRulesName ? kept : null);
+  } else if (seeded || requestedMode) {
     newGame(seeded ? requested : randomSeed(), modeFromName(requestedMode));
-    if ((!seeded && game.mode.solarSystem) || game.mode.rocket) startNearEarth(requestedMode);
+    if (!seeded && game.mode.solarSystem) startNearEarth(requestedMode);
   } else openMenu();
+  window.addEventListener('pagehide', agency.keepFlightForReload);
+  document.addEventListener('visibilitychange', () => document.hidden && agency.keepFlightForReload());
   resize();
   loadPictures();
   loadSpacecraft(new URL('data/', window.location.href), groundFor).catch(() => showStatus('Spacecraft paths failed to load; only landers and rovers show.'));

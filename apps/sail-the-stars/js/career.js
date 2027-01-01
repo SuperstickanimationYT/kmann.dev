@@ -117,6 +117,10 @@ export function createCareer({ playing, openButton, panel, list, title, money, a
       flight = { fromPad, launched: false, marks: new Set() };
       return playing() && fromPad ? refill() : '';
     },
+    flightToKeep: () => flight,
+    resumeFlight(kept) {
+      flight = kept;
+    },
     costOf(parts) {
       if (!paying() || !parts.length) return null;
       const { priceM, flownBefore } = priceOfLaunch(parts);
