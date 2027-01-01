@@ -1,6 +1,7 @@
 import { createTarget, setUniforms, startProgram } from './gl.js';
 import { bendingAt, DEFLECTION_SAMPLES, IMAGE_SAMPLES, starImages } from './light-bending.js';
-import { DEFLECTION, FULLSCREEN_VERTEX, LATTICE_PERIOD } from './shaders.js';
+import { LATTICE_PERIOD } from './lattice-noise.js';
+import { DEFLECTION, FULLSCREEN_VERTEX } from './shaders.js';
 import { GRAVITY_KM_PER_SUN } from './pulsars.js';
 import { simNow } from './sim-clock.js';
 import { KM_PER_PC } from './solar-system.js';

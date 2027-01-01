@@ -14,7 +14,7 @@ import { planckNanomaggies } from './warp.js';
 import {
   BODIES_FRAGMENT, CAMERA_BODIES_FRAGMENT, CAMERA_STAR_FRAGMENT, CAMERA_STAR_VERTEX, CLOUD_BAKED_OCTAVES, STORM_PATTERN_LAYER, STORM_PATTERNS_FRAGMENT, CLOUD_BILLOWS_FRAGMENT, CLOUD_FRAGMENT, CLOUD_HIGH_KM, CLOUD_KEPT_FRAGMENT, CLOUDS_BEFORE_CRAFT_FRAGMENT, HAZE_FRAGMENT, HAZE_LOWEST_SCALES, CLOUD_MAP_SIZE, CLOUD_NEARBY_FRAGMENT, CLOUD_NEARBY_WIDTH, DEVELOP_FRAGMENT, EARTH_CLOUDS, LAYERS_PER_MAP,
   EYE_FRAGMENT, EYE_STAR_FRAGMENT, EYE_STAR_VERTEX, FULLSCREEN_VERTEX,
-  FINER_NOISE_SHIFT_CELLS, GROUND_DETAIL_PERIOD_CELLS, GROUND_DETAIL_SLOPE_RANGE, GIANT_CELLS_FRAGMENT, GROUND_SKY_FRAGMENT, FILL_STAR_TRAIL, LATTICE_PERIOD, DISK_FADE_RADIUS_PIXELS, MAX_BODIES, MAX_HAZY, MAX_GALAXIES, MAX_NEBULAE, NOISE_SIZE, OTHER_SUNS_PER_BODY,
+  FINER_NOISE_SHIFT_CELLS, GROUND_DETAIL_PERIOD_CELLS, GROUND_DETAIL_SLOPE_RANGE, GIANT_CELLS_FRAGMENT, GROUND_SKY_FRAGMENT, FILL_STAR_TRAIL, DISK_FADE_RADIUS_PIXELS, MAX_BODIES, MAX_HAZY, MAX_GALAXIES, MAX_NEBULAE, NOISE_SIZE, OTHER_SUNS_PER_BODY,
   GROUND_HIDDEN_FRAGMENT, GROUND_HIDDEN_VERTEX, HIDDEN_TILE_PIXELS, GROUND_KEPT_FRAGMENT, GROUND_LIGHT_FRAGMENT, GROUND_MATERIAL_FRAGMENT, PATCH_FRAGMENT, PATCH_VERTEX, RIVER_FRAGMENT, RIVER_VERTEX, SAMPLE_FRAGMENT, SAMPLE_LOG_FLOOR, SAMPLE_LOG_SPAN, ROCK_SHADOW_LAYER, SHADOW_CASCADES, SHADOW_FRAGMENT, SHADOW_VERTEX,
   SKY_FRAGMENT, SKY_FROM_CUBE_FRAGMENT, STAR_FACE_FRAGMENT, SURFACES_FRAGMENT, INVENTED_SURFACES_FRAGMENT, TABLE_HEIGHT, TABLE_ROWS, TABLE_WIDTH,
   FAINTEST_PHOTO_STAR, METER_FRAGMENT, UNRESOLVED_FARTHEST, UNRESOLVED_NEAREST, UNRESOLVED_STEPS,
@@ -51,7 +51,8 @@ import { RIBBON_FLOATS } from './rivers.js';
 import { rocksSeen, SCATTER_FLOATS, SCATTER_LAYERS } from './surface-scatter.js';
 import { RING_PROFILE_LEVELS } from './ring-profile.js';
 import { apparentMagnitude, KM_PER_PC, longestRadiusKm, narrowAxis, SATURN_RING_OUTER_KM, sunShareVisible } from './solar-system.js';
-import { lattice, mapCoordinates, PATCH_FLOATS, patchIndices } from './terrain.js';
+import { latticeBytes, LATTICE_PERIOD } from './lattice-noise.js';
+import { mapCoordinates, PATCH_FLOATS, patchIndices } from './terrain.js';
 import { nebulaLight, nebulaRadius, STAR_FLOATS } from './stars.js';
 import { DISPLAY_GAMMA } from './exoplanets.js';
 import { CLEAR_SIGHT_FRAGMENT, createSunSight, nearestStar, sunDiscSeen } from './sun-sight.js';
@@ -345,16 +346,6 @@ const INVENTED_LAND_UNIT = 24;
 const CITY_LIGHTS_UNIT = 25;
 const SETTLEMENTS_UNIT = 26;
 const EARTH_LAMPS = { dim: [1, 0.58, 0.24], bright: [1, 0.84, 0.6] };
-const LATTICE_ORIGIN = 4096;
-
-const nearestToZero = (index) => (index < LATTICE_PERIOD / 2 ? index : index - LATTICE_PERIOD) + LATTICE_ORIGIN;
-
-function latticeByte(_, index) {
-  const x = nearestToZero(index % LATTICE_PERIOD);
-  const y = nearestToZero(Math.floor(index / LATTICE_PERIOD) % LATTICE_PERIOD);
-  const z = nearestToZero(Math.floor(index / LATTICE_PERIOD ** 2));
-  return Math.floor(255 * lattice(x, y, z, 0) + 0.5);
-}
 const NO_GROUND = { uGround: { int: -1 } };
 const NO_CLOUDS = [0, 0, 0, 0];
 const CLOUD_SETTING_ORDER = ['baseKm', 'topKm', 'extinctionPerKm', 'coverShift'];
@@ -776,7 +767,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   };
   const random = createRandom(NOISE_SEED);
   const noiseTexture = createNoiseTexture(0, NOISE_SIZE, new Uint8Array(NOISE_SIZE ** 3).map(() => Math.floor(random.next() * 256)));
-  createNoiseTexture(LATTICE_UNIT, LATTICE_PERIOD, new Uint8Array(LATTICE_PERIOD ** 3).map(latticeByte));
+  createNoiseTexture(LATTICE_UNIT, LATTICE_PERIOD, latticeBytes());
   const mappedDustTexture = gl.createTexture();
   gl.activeTexture(gl.TEXTURE0 + MAPPED_DUST_UNIT);
   gl.bindTexture(gl.TEXTURE_3D, mappedDustTexture);
@@ -1042,7 +1033,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   const settlements = createSettlementPainter(gl, SETTLEMENTS_UNIT);
 
   function placeCities(program, ground) {
-    const grown = cityLightsOn && ground ? cityGrowth(ground.body) : 0;
+    const grown = ground && litAtNight(ground.body) ? cityGrowth(ground.body) : 0;
     if (!grown) return setUniforms(gl, program, { uCitiesGrown: 0 });
     const { face, x, y } = cityPlaceOf(ground.frame.up);
     const cell = [Math.floor(x), Math.floor(y)];

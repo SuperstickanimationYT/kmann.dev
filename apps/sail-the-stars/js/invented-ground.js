@@ -117,6 +117,7 @@ export function createInventedGround(gl, { emptyVao, latticeUnit, colourUnit, la
       invented: true,
       heights: { width, height, values: channel(pixels, 0) },
       land: kind.sea ? { width, height, values: land } : null,
+      ...(body.terraforming && { cityLights: { towns: { width, height, values: channel(pixels, 2) } } }),
       vegetation: body.invented.terrain ? { width, height, values: channel(pixels, 3).map((value) => Math.max(0, 2 * value - 255)) } : null,
       runny: kind.sea || kind.molten ? { width, height, values: channel(pixels, 3).map((value) => Math.min(255, 2 * value)) } : null,
     };

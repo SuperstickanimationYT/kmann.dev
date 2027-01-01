@@ -87,7 +87,7 @@ export function createSurfaceDetails(release) {
   function tilesInReach(ground, layers) {
     const camera = ground.cameraLocalKm;
     const { radiusKm } = ground.body;
-    const grown = knowsCities ? cityGrowth(ground.body) : 0;
+    const grown = knowsCities || ground.settings.cityLights ? cityGrowth(ground.body) : 0;
     const wanted = [];
     const ready = [];
     for (const tile of layers.flatMap((index) => tilesAround(radiusKm, index, ground.frame.up))) {

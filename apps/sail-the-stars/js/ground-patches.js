@@ -53,7 +53,8 @@ export function createGroundPatches(release, releaseDetails, releaseRibbon, { re
     building.clear();
     body = ground.body.name;
     settings = ground.settings;
-    builders.forEach((builder) => builder.postMessage({ body, ground: ground.settings }));
+    const { cityLights, ...needed } = settings;
+    builders.forEach((builder) => builder.postMessage({ body, ground: needed }));
   }
 
   function evictUnseen() {

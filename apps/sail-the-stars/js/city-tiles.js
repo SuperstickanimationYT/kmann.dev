@@ -38,7 +38,7 @@ export function buildingsAbove({ sizes, count }, smallest) {
   return seen;
 }
 
-export const cityGrowth = ({ name, cityLights }) => (name === 'Earth' ? Math.round((cityLights ?? 0) ** BUILT_BEFORE_LIT * GROWTH_STEPS) / GROWTH_STEPS : 0);
+export const cityGrowth = ({ name, terraforming, cityLights }) => (name === 'Earth' || terraforming ? Math.round((cityLights ?? 0) ** BUILT_BEFORE_LIT * GROWTH_STEPS) / GROWTH_STEPS : 0);
 
 export function createCityTiles(release, { lightsPicture, onLights }) {
   let builder = null;
@@ -115,7 +115,7 @@ export function createCityTiles(release, { lightsPicture, onLights }) {
     const highest = Math.max(...CITY_LAYERS.map(({ reachMetres }) => reachMetres));
     if (!grown || !ground.settings.land) return NOTHING;
     if (!builder) start();
-    if (!lit || ground.aboveGroundKm * 1000 > highest) return NOTHING;
+    if (!(lit || ground.settings.cityLights) || ground.aboveGroundKm * 1000 > highest) return NOTHING;
     if (ground.settings !== settings) switchTo(ground);
     seenFrame++;
     const inReach = tilesInReach(ground, grown);

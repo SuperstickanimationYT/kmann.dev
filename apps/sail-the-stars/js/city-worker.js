@@ -14,7 +14,7 @@ self.onmessage = async ({ data }) => {
     ground = data.ground;
     return;
   }
-  const tile = buildCityTile(ground, lights, data.radiusKm, data);
+  const tile = buildCityTile(ground, ground.cityLights ?? lights, data.radiusKm, data);
   self.postMessage({ key: data.key, grown: data.grown, groundNumber: data.groundNumber, ...tile }, [tile.instances, tile.sizes.buffer]);
 };
 self.onunhandledrejection = ({ reason }) => {

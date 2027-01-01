@@ -1,7 +1,8 @@
 import { createLightTarget, createProgram, setUniforms, withTexturesBound } from './gl.js';
 import { boltPieces, BOLT_PIECE_FLOATS } from './lightning-bolt.js';
 import { cross, dot, scale, subtract } from './vectors.js';
-import { FARTHEST_SEEN_METRES, LATTICE_PERIOD, NEAREST_SEEN_METRES } from './shaders.js';
+import { LATTICE_PERIOD } from './lattice-noise.js';
+import { FARTHEST_SEEN_METRES, NEAREST_SEEN_METRES } from './shaders.js';
 import { MOST_FLASHES_SHOWN } from './thunderstorms.js';
 
 const BOLT_SEEN_WITHIN_KM = 60;

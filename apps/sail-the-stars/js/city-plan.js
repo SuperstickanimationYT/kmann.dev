@@ -1,4 +1,5 @@
-import { CUBE_FACES } from './terrain.js';
+import { detailNoise } from './lattice-noise.js';
+import { CUBE_FACES, mapCoordinates, sampleMap } from './terrain.js';
 
 export const CITY_CELLS = 6000;
 export const BLOCK_KINDS = { empty: 0, houses: 1, midrise: 2, works: 3, towers: 4, park: 5, farm: 6 };
@@ -15,6 +16,8 @@ const WOBBLE_ORIGIN = 32;
 const STREET_HALF_METRES = 5.5;
 const ARTERIAL_HALF_METRES = 11;
 export const COARSE_LIGHTS = 8;
+export const TOWN_OCTAVES = 4;
+export const TOWN_CONTRAST = 4.5;
 export const CITY_SALTS = { bendX: 11, bendY: 12, district: 13, neighbourhood: 14, quarter: 15, block: 16, lot: 17, wobbleX: 18, wobbleY: 19, lamps: 20 };
 const LAUNCH_SITE = { direction: [0.143324, -0.866135, 0.478819], cosine: 0.9999972 };
 const LOT_METRES = { house: 19, midrise: 31, tower: 52 };
@@ -102,7 +105,15 @@ vec3 cityDirection(int face, vec2 cells) {
   return normalize(CITY_FACE_NORMAL[face] + CITY_FACE_ACROSS[face] * on.x + CITY_FACE_ALONG[face] * on.y);
 }
 
+vec2 inventedCityLevels(vec3 up) {
+  vec2 uv = vec2(atan(up.y, up.x) * 0.15915494 + 0.5, 0.5 - asin(clamp(up.z, -1.0, 1.0)) * 0.31830989);
+  float level = textureLod(uInventedLand, uv, 0.0).g;
+  if (level <= 0.0) return vec2(0.0);
+  return vec2(withTowns(level, up * float(textureSize(uInventedLand, 0).x) * 0.15915494, TOWN_OCTAVES), level) * uCitiesGrown;
+}
+
 vec2 cityLevels(vec3 up) {
+  if (uCitiesInvented > 0.5) return inventedCityLevels(up);
   if (dot(up, vec3(${LAUNCH_SITE.direction.join(', ')})) > ${LAUNCH_SITE.cosine}) return vec2(0.0);
   vec2 uv = vec2(atan(up.y, up.x) * 0.15915494 + 0.5, (90.0 - ${CITY_LIGHTS_NORTH}.0) / ${CITY_LIGHTS_SPAN}.0);
   uv.y = (90.0 - degrees(asin(clamp(up.z, -1.0, 1.0))) - (90.0 - ${CITY_LIGHTS_NORTH}.0)) / ${CITY_LIGHTS_SPAN}.0;
@@ -274,7 +285,16 @@ function lightAt({ width, height, tiles, values, texels }, u, v) {
 
 export const REACH_PER_METRE = 180;
 
-function levelsAt({ fine, coarse }, grown, up) {
+function inventedLevelsAt(towns, grown, up) {
+  const level = sampleMap(towns, mapCoordinates(up));
+  if (level <= 0) return [0, 0];
+  const inTexels = up.map((value) => (value * towns.width) / (2 * Math.PI));
+  const withTowns = Math.min(1, Math.max(0, level * (1 + TOWN_CONTRAST * detailNoise(inTexels, TOWN_OCTAVES))));
+  return [withTowns * grown, level * grown];
+}
+
+function levelsAt({ fine, coarse, towns }, grown, up) {
+  if (towns) return inventedLevelsAt(towns, grown, up);
   const { direction, cosine } = LAUNCH_SITE;
   if (up[0] * direction[0] + up[1] * direction[1] + up[2] * direction[2] > cosine) return [0, 0];
   const u = Math.atan2(up[1], up[0]) / (2 * Math.PI) + 0.5;

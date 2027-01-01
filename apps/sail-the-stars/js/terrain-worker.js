@@ -26,7 +26,8 @@ self.onmessage = ({ data }) => {
     return;
   }
   if (data.scatter) {
-    const tile = buildScatter(grounds.get(data.body), data.radiusKm, data, data.grown ? createPavedTest(cityLights, data.grown, data.radiusKm) : undefined);
+    const ground = grounds.get(data.body);
+    const tile = buildScatter(ground, data.radiusKm, data, data.grown ? createPavedTest(ground.cityLights ?? cityLights, data.grown, data.radiusKm) : undefined);
     self.postMessage({ key: data.key, settingsCount: data.settingsCount, grown: data.grown, ...tile }, [tile.instances.buffer]);
     return;
   }
