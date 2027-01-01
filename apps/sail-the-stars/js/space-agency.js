@@ -202,7 +202,7 @@ export function createSpaceAgency(host) {
     if (rocket && rocket.view !== 'inside') backInsideRocket();
     editor.leave();
     flightHistory.clear();
-    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, partsBuilt: [], model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], brokenOff: [], splashes: [], blasts: [], wrecked: null, losses: null, landing: null, parachutes: [], hasEngines: false, crewed: false, hasTelescope: false, power: null, aim: null, aimLeft: Infinity, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), trail: null, launch: null, liftedOff: false, footing: null, settling: null, leftGroundMs: -Infinity, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, place: null, path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', orbit: null, away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null, spin: [0, 0, 0], sas: rocket?.sas ?? true, bodiesBefore: null } : null;
+    rocket = on ? { state: null, ms: simNow(), stepSeconds: 0, camera: null, system: null, push: [0, 0, 0], firing: 0, jets: null, vehicle: null, partsBuilt: [], model: null, bottomM: 0, lengthM: 0, pods: [0, 0], dropped: [], brokenOff: [], splashes: [], blasts: [], wrecked: null, losses: null, landing: null, parachutes: [], hasEngines: false, crewed: false, hasTelescope: false, power: null, aim: null, aimLeft: Infinity, chute: { state: 'packed', openedMs: 0 }, heat: coldHeat(), trail: null, launch: null, liftedOff: false, footing: null, settling: null, leftGroundMs: -Infinity, throttle: 1, enginesOn: false, seaLevels: 0, warnedDry: false, place: null, path: null, plan: null, pointing: false, burnLeftKmS: null, view: 'inside', orbit: null, away: [0, 0, 1], outward: [0, 0, 1], zoom: 1, shipFromEyeKm: [0, 0, 0], shipFromSunKm: null, spin: [0, 0, 0], sas: rocket?.sas ?? true } : null;
     showBurnPanel(false);
     rocketViewButton.setAttribute('aria-pressed', 'false');
     document.body.classList.toggle('fh-rocket', on);
@@ -766,7 +766,7 @@ export function createSpaceAgency(host) {
     } else {
       const heatBefore = rocket.heat;
       const craft = rocketCraft();
-      const flight = flown(rocket.state, { wells: felt, before: bodiesBefore ?? host.solarBodies, now: host.solarBodies, fromMs: rocket.ms, toMs: ms, pushKmS2: rocket.push, placeAt: host.system.place, groundKm: restingDistanceKm, drag: { airOf: rocketAir, craft, throughAir: cheats.noHeat ? null : heatThroughAir(craft) } });
+      const flight = flown(rocket.state, { wells: felt, before: bodiesBefore, now: host.solarBodies, fromMs: rocket.ms, toMs: ms, pushKmS2: rocket.push, placeAt: host.system.place, groundKm: restingDistanceKm, drag: { airOf: rocketAir, craft, throughAir: cheats.noHeat ? null : heatThroughAir(craft) } });
       rocket.state = flight.state;
       if (rocket.heat === heatBefore) rocket.heat = cooled(rocket.heat, (ms - rocket.ms) / 1000);
       meltParts(flight.ms);
@@ -910,8 +910,7 @@ export function createSpaceAgency(host) {
     }
     const { flight, wentBackMs, furthest } = past;
     const { camera, view: seenFrom, away, zoom, shipFromEyeKm, shipFromSunKm, motions, target, place, sas } = rocket;
-    const bodiesBefore = host.system.place(flight.rocket.ms);
-    rocket = { ...copyOfRocket(flight.rocket), camera, view: seenFrom, away, zoom, shipFromEyeKm, shipFromSunKm, motions, target, place, sas, bodiesBefore };
+    rocket = { ...copyOfRocket(flight.rocket), camera, view: seenFrom, away, zoom, shipFromEyeKm, shipFromSunKm, motions, target, place, sas };
     const { holder, landedKm, beforeGroundMap } = rocket.state;
     if (landedKm) rocket.state = { ...rocket.state, beforeGroundMap: beforeGroundMap || groundMapPending(bodyNamed(holder)) };
     host.game.ship = flight.ship;
@@ -936,7 +935,7 @@ export function createSpaceAgency(host) {
   }
 
   function stepDroppedStages(wells, bodiesBefore, ms) {
-    const flight = { wells, before: bodiesBefore ?? host.solarBodies, now: host.solarBodies, fromMs: rocket.ms, toMs: ms, placeAt: host.system.place, solidGroundKm, airOf: cheats.noDrag ? () => null : rocketAir };
+    const flight = { wells, before: bodiesBefore, now: host.solarBodies, fromMs: rocket.ms, toMs: ms, placeAt: host.system.place, solidGroundKm, airOf: cheats.noDrag ? () => null : rocketAir };
     const seconds = (ms - rocket.ms) / 1000;
     rocket.dropped = rocket.dropped.flatMap((stage) => (stage.grounded ? settleStage(stage, wells.get(stage.state.holder), seconds, ms) : flyStage(stage, flight)));
     const lying = rocket.dropped.filter(({ grounded }) => grounded);
@@ -2110,9 +2109,8 @@ export function createSpaceAgency(host) {
     if (rocket && rocket.view !== 'inside' && !rocketAboard()) backInsideRocket();
   }
 
-  function fly(bodiesBefore, framedFromSunKm) {
-    const shipFromSunKm = flyRocket(rocket.bodiesBefore ?? bodiesBefore, framedFromSunKm);
-    rocket.bodiesBefore = null;
+  function fly({ bodies, placedMs }, framedFromSunKm) {
+    const shipFromSunKm = flyRocket(placedMs === rocket.ms ? bodies : host.system.place(rocket.ms), framedFromSunKm);
     if (agencyRules().goesBack) flightHistory.play(performance.now(), rocket.stepSeconds > 0 && !rocket.wrecked, flightToKeep);
     rocket.outward = normalize(subtract(shipFromSunKm, bodyNamed(rocket.state.holder).fromSunKm));
     if (rocket.view === 'inside') showRocketView('chase');
@@ -2127,7 +2125,7 @@ export function createSpaceAgency(host) {
 
   function followCamera(shipFromSunKm, eyeFromSunKm) {
     if (!rocket) return;
-    rocket.camera = rocketAboard() ? host.game.camera : null;
+    rocket.camera = host.cameraTravels() ? null : host.game.camera;
     rocket.shipFromEyeKm = subtract(shipFromSunKm, eyeFromSunKm);
     rocket.shipFromSunKm = shipFromSunKm;
     if (rocketOutside()) host.game.basis = outsideBasis();
