@@ -77,8 +77,12 @@ uniform sampler2D uClearToGas;
 uniform float uCloudsBefore;
 uniform sampler2D uCraftDepth;
 uniform float uCraftOn;
+uniform sampler2D uGroundDepth;
+uniform float uGroundOn;
+uniform vec2 uGasDepths;
 in vec2 vUv;
 out vec4 outColour;
+const float KEPT_TO_SAME_DEPTH = 12.0;
 
 bool onSolid(vec2 pixel) {
   return texelFetch(uCraftDepth, ivec2(pixel), 0).r < 1.0;
@@ -106,10 +110,59 @@ vec4 besideSameSolid(vec2 texel, vec4 blended) {
   return mixed && weights > 0.0 ? total / weights : blended;
 }
 
+float shareOfGasInFront(vec2 pixel) {
+  return clamp((texelFetch(uGroundDepth, ivec2(pixel), 0).r - uGasDepths.x) / (uGasDepths.y - uGasDepths.x), 0.0, 1.0);
+}
+
+vec4 smoothingShares(float across) {
+  float left = 1.0 - across;
+  vec2 inner = vec2(4.0 - 6.0 * across * across + 3.0 * across * across * across, 4.0 - 6.0 * left * left + 3.0 * left * left * left);
+  return vec4(left * left * left, inner, across * across * across) / 6.0;
+}
+
+vec4 smoothed(vec2 lowest, vec4 columns, vec4 rows) {
+  vec4 places = vec4(lowest - 0.5 + vec2(columns.y, rows.y) / vec2(columns.x + columns.y, rows.x + rows.y), lowest + 1.5 + vec2(columns.w, rows.w) / vec2(columns.z + columns.w, rows.z + rows.w));
+  places = clamp(places, vec4(0.5), uFilled.xyxy - 0.5) / vec2(textureSize(uGas, 0)).xyxy;
+  float left = columns.x + columns.y;
+  return mix(mix(texture(uGas, places.zw), texture(uGas, places.xw), left), mix(texture(uGas, places.zy), texture(uGas, places.xy), left), rows.x + rows.y);
+}
+
+bool clearOfGround(vec2 lowest) {
+  float nearest = 1.0;
+  for (int k = 0; k < 8; k++) {
+    vec2 corner = vec2(k & 1, (k >> 1) & 1);
+    nearest = min(nearest, shareOfGasInFront(uBoxCorner + (clamp(lowest + (k < 4 ? corner : 3.0 * corner - 1.0), vec2(0.0), uFilled - 1.0) + 0.5) * uCoarseness));
+  }
+  return nearest >= 1.0;
+}
+
+vec4 besideSameGround(vec2 texel) {
+  float here = shareOfGasInFront(gl_FragCoord.xy);
+  if (here <= 0.0) return vec4(0.0);
+  vec2 lowest = floor(texel - 0.5);
+  vec2 across = texel - 0.5 - lowest;
+  vec4 columns = smoothingShares(across.x);
+  vec4 rows = smoothingShares(across.y);
+  vec4 everywhere = smoothed(lowest, columns, rows);
+  if (everywhere.a <= 0.0 || (here >= 1.0 && clearOfGround(lowest))) return everywhere;
+  vec4 total = vec4(0.0);
+  float weights = 0.0;
+  for (int k = 0; k < 16; k++) {
+    ivec2 toward = ivec2(k & 3, k >> 2);
+    vec2 place = clamp(lowest + vec2(toward) - 1.0, vec2(0.0), uFilled - 1.0);
+    float apart = abs(shareOfGasInFront(uBoxCorner + (place + 0.5) * uCoarseness) - here);
+    float weight = columns[toward.x] * rows[toward.y] * exp(-KEPT_TO_SAME_DEPTH * apart) + 1e-9;
+    total += weight * texelFetch(uGas, ivec2(place), 0);
+    weights += weight;
+  }
+  return total / weights;
+}
+
 void main() {
   vec2 texel = clamp((gl_FragCoord.xy - uBoxCorner) / uCoarseness, vec2(0.5), uFilled - 0.5);
   vec4 gas = texture(uGas, texel / vec2(textureSize(uGas, 0)));
   if (uCraftOn > 0.5) gas = besideSameSolid(texel, gas);
+  else if (uGroundOn > 0.5) gas = besideSameGround(texel);
   outColour = gas * mix(1.0, texture(uClearToGas, vUv).r, uCloudsBefore);
 }`;
 
@@ -120,6 +173,13 @@ function boxAround(corners, { tanHalf }, width, height) {
     return [Math.max(0, Math.floor(Math.min(...places)) - 2), Math.min(size, Math.ceil(Math.max(...places)) + 2)];
   });
   return [across[0], up[0], Math.max(0, across[1] - across[0]), Math.max(0, up[1] - up[0])];
+}
+
+const groundDepthAt = (metres) => Math.max(0, Math.log2(metres / NEAREST_SEEN_METRES) / Math.log2(FARTHEST_SEEN_METRES / NEAREST_SEEN_METRES));
+
+function depthsSpanned(corners) {
+  const metres = corners.map(([, , z]) => Math.max(NEAREST_SEEN_METRES, z));
+  return [Math.min(...metres), Math.max(...metres)].map(groundDepthAt);
 }
 
 const boxHolding = (boxes) => {
@@ -259,7 +319,7 @@ export function createGasView(gl, emptyVao, noise) {
       });
       gl.bindVertexArray(emptyVao);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-      layOver(fitted, { craftOn: solids.length && coarseness > 1, drawInto, box, coarseness, filled, clearToGas });
+      layOver(fitted, { craftOn: solids.length && coarseness > 1, groundDepth: coarseness > 1 ? scene.groundDepth : null, depths: depthsSpanned(gas.corners), drawInto, box, coarseness, filled, clearToGas });
       if (veils) {
         veiled = { box, coarseness, filled };
         gl.scissor(0, 0, width, height);
@@ -270,7 +330,7 @@ export function createGasView(gl, emptyVao, noise) {
     gl.activeTexture(gl.TEXTURE0);
   }
 
-  function layOver({ texture, craftDepth }, { craftOn, drawInto, box, coarseness, filled, clearToGas }) {
+  function layOver({ texture, craftDepth }, { craftOn, groundDepth, depths, drawInto, box, coarseness, filled, clearToGas }) {
     const program = laidOver.finish();
     gl.bindFramebuffer(gl.FRAMEBUFFER, drawInto);
     gl.scissor(...box);
@@ -278,12 +338,13 @@ export function createGasView(gl, emptyVao, noise) {
     bindTo(GAS_UNITS.groundDepth, texture);
     bindTo(GAS_UNITS.veil, clearToGas);
     bindTo(GAS_UNITS.craftDepth, craftDepth);
-    setUniforms(gl, program, { uGas: { int: GAS_UNITS.groundDepth }, uClearToGas: { int: GAS_UNITS.veil }, uCraftDepth: { int: GAS_UNITS.craftDepth }, uCraftOn: craftOn ? 1 : 0, uCloudsBefore: clearToGas ? 1 : 0, uBoxCorner: box.slice(0, 2), uCoarseness: coarseness, uFilled: filled });
+    bindTo(GAS_UNITS.field, groundDepth);
+    setUniforms(gl, program, { uGas: { int: GAS_UNITS.groundDepth }, uGroundDepth: { int: GAS_UNITS.field }, uGroundOn: groundDepth ? 1 : 0, uGasDepths: depths, uClearToGas: { int: GAS_UNITS.veil }, uCraftDepth: { int: GAS_UNITS.craftDepth }, uCraftOn: craftOn ? 1 : 0, uCloudsBefore: clearToGas ? 1 : 0, uBoxCorner: box.slice(0, 2), uCoarseness: coarseness, uFilled: filled });
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.disable(gl.BLEND);
   }
 
-  return { draw, prepare };
+  return { draw, prepare, readyToLayOver: () => !laidOver.waiting() };
 }

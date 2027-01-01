@@ -37,6 +37,9 @@ export const LONGEST_BLUR_PIXELS = 40;
 export const MAX_HAZY = 4;
 export const CLOUD_NEARBY_WIDTH = 1024;
 export const CLOUD_HIGH_KM = 9;
+export const CLOUD_LIT_ALBEDO = 0.8;
+export const CLOUD_DARK_BASE_SHARE = 0.75;
+export const CLOUD_SKY_LIGHT = 0.5;
 export const CLOUD_MAP_SIZE = [3072, 1536];
 export const SIMULATED_CLOUD_SIZE = [2048, 1024];
 export const EARTH_CLOUDS = -1;
@@ -3341,8 +3344,8 @@ const float CLOUD_STEP_BLUR_SHARE = 0.5;
 const ivec4 CLOUD_JITTER_ORDER = ivec4(0, 2, 3, 1);
 const float CLOUD_JITTER_PER_FRAME = 0.5698;
 const float CLOUD_LONGEST_MARCH_KM = 160.0;
-const float CLOUD_LIT_ALBEDO = 0.8;
-const float CLOUD_DARK_BASE_SHARE = 0.75;
+const float CLOUD_LIT_ALBEDO = ${CLOUD_LIT_ALBEDO};
+const float CLOUD_DARK_BASE_SHARE = ${CLOUD_DARK_BASE_SHARE};
 const float CLOUD_CLEAR_BILLOWS = 0.4;
 const float CLOUD_OVERCAST_BILLOWS = 0.75;
 const float CLOUD_SPARSEST_CELL = 1.0;
@@ -3367,7 +3370,7 @@ const float CLOUD_FORWARD_GLOW = 1.6;
 const float CLOUD_FAR_PROBE = 2.4;
 const int CLOUD_FAR_CELL_OCTAVES = 1;
 const float CLOUD_SHOULDER = 0.75;
-const float CLOUD_SKY_LIGHT = 0.5;
+const float CLOUD_SKY_LIGHT = ${CLOUD_SKY_LIGHT};
 const int CLOUD_ALL_CELL_OCTAVES = 4;
 const int CLOUD_COARSE_CELL_OCTAVES = 2;
 const int CLOUD_SHADOW_SAMPLES = 3;
@@ -4602,6 +4605,15 @@ void main() {
 export const CLOUD_NEARBY_FRAGMENT = `#version 300 es
 ${EYE_SHARED}
 ${RAIN_UNDER_CLOUDS}
+uniform vec3 uTornadoInClouds;
+uniform vec3 uTornadoClearing;
+uniform float uTornadoOn;
+const vec2 TORNADO_CLOUD_KM = vec2(5.0, 11.0);
+const vec2 TORNADO_DRY_KM = vec2(3.0, 8.0);
+const float TORNADO_CLOUD_COVER = 0.95;
+const vec2 TORNADO_CLEARING_FROM_KM = vec2(-1.0, 3.5);
+const vec2 TORNADO_CLEARING_ENDS_KM = vec2(30.0, 60.0);
+
 void main() {
   vec2 place = vUv * 2.0 - 1.0;
   float outward = length(place);
@@ -4611,7 +4623,16 @@ void main() {
   float footprint = cloudNearbyTexelKm(distanceKm) / uGroundRadius;
   useClouds(uGround, groundLocal(uBodySun[uGround].xyz));
   vec2 sheet = cloudSheet(normalize(up), footprint, false);
-  outColour = vec4(sheet, stormShare, rainUnder(normalize(up), sheet, footprint));
+  float rain = rainUnder(normalize(up), sheet, footprint);
+  if (uTornadoOn > 0.5) {
+    vec3 fromTornadoKm = (normalize(up) - uTornadoInClouds) * uGroundRadius;
+    float tornadoKm = length(fromTornadoKm);
+    float clearing = smoothstep(TORNADO_CLEARING_FROM_KM.x, TORNADO_CLEARING_FROM_KM.y, dot(fromTornadoKm, uTornadoClearing) - 0.3 * tornadoKm) * (1.0 - smoothstep(TORNADO_CLEARING_ENDS_KM.x, TORNADO_CLEARING_ENDS_KM.y, tornadoKm));
+    float stormCloud = 1.0 - smoothstep(TORNADO_CLOUD_KM.x, TORNADO_CLOUD_KM.y, tornadoKm);
+    sheet = mix(sheet, vec2(max(sheet.x, TORNADO_CLOUD_COVER), 0.0), stormCloud) * (1.0 - clearing);
+    rain *= smoothstep(TORNADO_DRY_KM.x, TORNADO_DRY_KM.y, tornadoKm) * (1.0 - clearing);
+  }
+  outColour = vec4(sheet, stormShare, rain);
 }`;
 
 const SUN_ON_GROUND = `

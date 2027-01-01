@@ -38,13 +38,14 @@ import { beamReaches, visibleFlash } from './pulsars.js';
 import { createPulsarSound } from './pulsar-sound.js';
 import { createThunder } from './thunder.js';
 import { createThunderstorms } from './thunderstorms.js';
+import { createTornadoes, middleOfTornadoKm, placeTornado } from './tornadoes.js';
 import { bodyWithoutAir, groundWithoutAir } from './without-air.js';
 import { knowStarsNearSun, nearestCivilization, otherSystems, SOLAR_SYSTEM, SYSTEM_REACH_PC, systemAround, systemNamed, systemNear, systemOf, systemPullingHarder, withinSystem } from './planetary-systems.js';
 import { drawCraftMarks, drawCraftPath, drawOrbits } from './orbits.js';
 import { cruiseOf, cruisePoint, flightDates, isOut, loadSpacecraft, placeSpacecraft } from './spacecraft.js';
 import { createPathTracer } from './craft-path-line.js';
 import { offsetInStretch } from './spacecraft-paths.js';
-import { backToNow, borrowClock, canUndoNow, describeRate, EARLIEST_MS, faster, fasterForward, hitTimeLimit, holdTime, jumpTo, keepForward, LATEST_MS, newsOfReachedStop, ownSimNow, paused, playFrom, realTime, releaseTime, returnClock, simNow, simYearsSinceJ2000, slower, slowerForward, stopOwnClock, togglePause, undoNow } from './sim-clock.js';
+import { backToNow, borrowClock, canUndoNow, describeRate, EARLIEST_MS, faster, fasterForward, hitTimeLimit, holdTime, jumpTo, keepForward, LATEST_MS, newsOfReachedStop, ownSimNow, passesSlowerThan, paused, playFrom, realTime, releaseTime, returnClock, simNow, simYearsSinceJ2000, slower, slowerForward, stopOwnClock, togglePause, undoNow } from './sim-clock.js';
 import { nearestStar, sunDiscSeen } from './sun-sight.js';
 import { EYE_HEIGHT_METRES, groundFrame, groundHeightMetres, mappedHeightKm } from './terrain.js';
 import { createGroundPatches } from './ground-patches.js';
@@ -108,6 +109,11 @@ const SHIP_TOOLS_STORAGE_KEY = 'sail-the-stars-ship-tools';
 const PULSAR_SOUND_STORAGE_KEY = 'sail-the-stars-pulsar-sound';
 const THUNDER_SOUND_STORAGE_KEY = 'sail-the-stars-thunder-sound';
 const LIGHTNING_SEEN_WITHIN_KM = 60000;
+const TORNADO_MATTERS_WITHIN_KM = 200;
+const LOWEST_FUNNEL_KM = 0.3;
+const TORNADOES_ARE_GONE_AT_RATE = 600;
+const NO_CELLS = new Set();
+const INTO_CLOUD_BASE_KM = 0.3;
 const TRUE_SIZE_STORAGE_KEY = 'sail-the-stars-true-size';
 const MUSIC_STORAGE_KEY = 'find-home-music';
 const MENU_STEADY_PIXELS = 0.5;
@@ -160,6 +166,7 @@ const pulsarSound = createPulsarSound();
 const thunderSoundToggle = $('[data-thunder-sound]');
 const thunder = createThunder();
 const thunderstorms = createThunderstorms();
+const tornadoes = createTornadoes();
 const fieldOfViewInput = $('[data-field-of-view]');
 const trueSizeToggle = $('[data-true-size]');
 const screenWidthInput = $('[data-screen-width]');
@@ -1101,7 +1108,21 @@ function departureRoomPc() {
   return solarFrame ? Math.hypot(...solarFrame.offsetKm) / KM_PER_PC : eyeNearestStarPc * REGATHER_SHARE_OF_NEAREST_STAR;
 }
 
-const craftAt = ({ craft }) => (craft && solarBodies && system === SOLAR_SYSTEM ? solarCraft.find(({ name }) => name === craft.name) ?? null : null);
+const isStandingObject = ({ craft, tornado }) => Boolean(craft || tornado);
+
+function craftAt({ craft, tornado }) {
+  if (!solarBodies || system !== SOLAR_SYSTEM) return null;
+  if (tornado) return placeTornado(tornado, bodyNamed('Earth'), solarBodiesPlacedMs, footOfTornadoKm(tornado));
+  return solarCraft.find(({ name }) => name === craft?.name) ?? null;
+}
+
+function footOfTornadoKm(tornado) {
+  const earth = bodyNamed('Earth');
+  return lowestDistanceKm(earth, fromBodyLocal(earth, scale(tornado.upAt(solarBodiesPlacedMs), earth.radiusKm))) - EYE_HEIGHT_METRES / 1000;
+}
+
+const placedOffWorld = ({ craft, tornado }) => (tornado ? placeTornado(tornado, placedNow({ name: 'Earth' }), simNow()) : craftNow(craft));
+
 
 function cameraFromSunKm() {
   const holder = bodyNamed(solarFrame.holder) ?? solarFrame.body;
@@ -1121,8 +1142,8 @@ function towardMiddle(destination) {
 
 function standoffAt(destination) {
   if (destination.beside) return destination.beside(game.camera);
-  if (!destination.craft) return subtract(destination.arrival(game.camera), destination.target);
-  const craft = craftAt(destination) ?? craftNow(destination.craft);
+  if (!isStandingObject(destination)) return subtract(destination.arrival(game.camera), destination.target);
+  const craft = craftAt(destination) ?? placedOffWorld(destination);
   const parent = craft.parent === 'Sun' ? SUN_AS_PARENT : placedNow({ name: craft.parent });
   return destination.standoff({ craft, parent });
 }
@@ -1200,7 +1221,7 @@ function faceWhileRolling(direction, share) {
 }
 
 function offsetFromTarget(progress) {
-  const away = glide.destination.craft ? glide.away : subtract(glide.from, glide.destination.target);
+  const away = isStandingObject(glide.destination) ? glide.away : subtract(glide.from, glide.destination.target);
   const [start, finish] = [normalize(away), normalize(glide.standoff)];
   const angle = Math.acos(Math.max(-1, Math.min(1, dot(start, finish))));
   const axis = angle < ALREADY_AIMED_RADIANS || Math.PI - angle < ALREADY_AIMED_RADIANS ? glide.up : normalize(cross(start, finish));
@@ -1230,12 +1251,12 @@ function frameAroundCraft(craft, offsetKm) {
   }
   const fromParentKm = subtract(craft.fromSunKm, parent.fromSunKm);
   const lowest = craft.landed ? Math.hypot(...fromParentKm) : CRAFT_CLEARANCE * parent.radiusKm;
-  const floor = lowest + CRAFT_CLIMB_SHARE * Math.min(Math.hypot(...offsetKm), parent.radiusKm);
+  const floor = lowest + (craft.seenFromAboveKm ?? CRAFT_CLIMB_SHARE * Math.min(Math.hypot(...offsetKm), parent.radiusKm));
   const placeKm = add(fromParentKm, offsetKm);
   const height = Math.hypot(...placeKm);
   const clearKm = height < floor ? scale(placeKm, floor / height) : placeKm;
   if (craft.landed) {
-    const aboveGroundKm = scale(clearKm, Math.max(1, lowestDistanceKm(parent, clearKm) / Math.hypot(...clearKm)));
+    const aboveGroundKm = scale(clearKm, Math.max(1, (lowestDistanceKm(parent, clearKm) + (craft.seenFromAboveKm ?? 0)) / Math.hypot(...clearKm)));
     frameAround(parent, aboveGroundKm);
     solarFrame = { ...solarFrame, coRotating: true, localKm: toBodyLocal(parent, aboveGroundKm) };
   } else frameAround(craft, subtract(clearKm, fromParentKm));
@@ -1273,7 +1294,7 @@ function advanceGlide(now) {
   }
   const offset = offsetFromTarget(progress);
   moveCameraAlongGlide(offset);
-  faceWhileRolling(glide.pastHalfway && !destination.craft ? scale(offset, -1) : towardMiddle(destination), eased(progress));
+  faceWhileRolling(glide.pastHalfway && !isStandingObject(destination) ? scale(offset, -1) : towardMiddle(destination), eased(progress));
   if (progress < 1) return;
   glide = null;
   settleAt(destination);
@@ -1349,6 +1370,7 @@ function destinations() {
       galaxies,
       speculative,
       nearestHole: (wanted) => nearestBlackHole(game.camera, armMap, (star) => !withinSystem(star, game.camera) && wanted(star)),
+      nearestTornado,
       nearestCivilization: () => nearestCivilization(game.camera, (reachPc) => starsWithin(game.camera, reachPc, { armMap, nearby })),
     });
     listedSystems = otherSystems().length;
@@ -1736,6 +1758,34 @@ function turnWithSpin(before, after) {
 let groundPatches = null;
 const STANDING_SHADOWS_WITHIN_KM = 0.5;
 
+const tornadoesLastAWhile = () => passesSlowerThan(TORNADOES_ARE_GONE_AT_RATE);
+
+function tornadoNear({ body, settings, cameraLocalKm, frame }) {
+  if (body.name !== 'Earth' || !settings.clouds || !tornadoesLastAWhile()) return null;
+  const ms = solarBodiesPlacedMs;
+  const tornado = tornadoes.nearestTo(frame.up, ms);
+  if (!tornado) return null;
+  const upLocal = tornado.upAt(ms);
+  const awayKm = Math.hypot(...subtract(scale(upLocal, body.radiusKm), cameraLocalKm));
+  if (awayKm > TORNADO_MATTERS_WITHIN_KM) return null;
+  const footRadiusKm = footOfTornadoKm(tornado);
+  const footLocalKm = scale(upLocal, footRadiusKm);
+  return {
+    ...tornado,
+    atMs: ms,
+    upLocal,
+    footLocalKm,
+    offsetKm: fromBodyLocal(body, subtract(footLocalKm, cameraLocalKm)),
+    inClouds: tornado.inCloudsAt(ms),
+    clearingLocal: tornado.clearingAt(ms),
+    heightM: Math.max(LOWEST_FUNNEL_KM, settings.clouds.baseKm + INTO_CLOUD_BASE_KM + body.radiusKm - footRadiusKm) * 1000,
+    reachedGround: tornado.reachedGroundAt(ms),
+    thinned: tornado.thinnedAt(ms),
+    overWater: overWater(body, fromBodyLocal(body, footLocalKm)),
+    sunLocal: toBodyLocal(body, sunwardSeen(body)),
+  };
+}
+
 function groundInView(bodies) {
   if (!solarFrame) return null;
   const holder = bodyNamed(solarFrame.holder);
@@ -1756,7 +1806,7 @@ function groundInView(bodies) {
   const star = nearestStar(bodies);
   const disc = star && sunDiscSeen(star);
   const standing = solarCraft.filter((craft) => craft.landed && craft.parent === body.name && Math.hypot(...subtract(craft.localKm, cameraLocalKm)) < STANDING_SHADOWS_WITHIN_KM);
-  return { ...seen, standing, splashes: agency.splashesOn(body), ...groundPatches.visible(seen, { basis: { right: toBodyLocal(body, game.basis.right), up: toBodyLocal(body, game.basis.up), forward: toBodyLocal(body, game.basis.forward) }, tanHalf, pixelAngle, sun: toBodyLocal(body, sunwardSeen(body)), sunDisc: star && { ...disc, toward: toBodyLocal(body, disc.toward) }, ms: simNow() }) };
+  return { ...seen, standing, tornado: tornadoNear(seen), splashes: agency.splashesOn(body), ...groundPatches.visible(seen, { basis: { right: toBodyLocal(body, game.basis.right), up: toBodyLocal(body, game.basis.up), forward: toBodyLocal(body, game.basis.forward) }, tanHalf, pixelAngle, sun: toBodyLocal(body, sunwardSeen(body)), sunDisc: star && { ...disc, toward: toBodyLocal(body, disc.toward) }, ms: simNow() }) };
 }
 
 function bodiesInView() {
@@ -1845,6 +1895,7 @@ function lightningSeen(shown, passedSeconds) {
     sunLocal: toBodyLocal(body, body.sunward),
     hurricanes: body.storms ?? [],
     land: groundMaps.get('Earth')?.land ?? null,
+    stormCellsIn: tornadoesLastAWhile() ? tornadoes.stormCellsIn : () => NO_CELLS,
   });
   return { body, offsetKm, cameraLocalKm, flashes };
 }
@@ -1982,6 +2033,7 @@ function loadPictures() {
       .then((images) => {
         renderer.loadCloudMap(images);
         thunderstorms.readClouds(images);
+        tornadoes.readTowers(thunderstorms.towers());
       })
       .catch(() => showStatus("Earth's cloud map failed to load; Earth shows no clouds.")),
     loadStormTracks(planets).catch(() => showStatus('The storm tracks failed to load; Earth shows no hurricanes.')),
@@ -2521,6 +2573,7 @@ function craftPick(listed) {
 function pickFor(destination) {
   const { subject } = destination;
   if (destination.craft) return craftPick(destination.craft);
+  if (destination.tornado) return tornadoPick(destination);
   if (subject.kind === 'body') return bodyPick(subject.body);
   if (subject.kind === 'nebula') return { ...nebulaPick(subject.nebula), destination };
   if (subject.kind === 'galaxy') return { ...galaxyPick(subject.galaxy), destination };
@@ -2562,6 +2615,30 @@ function planetStandingInFor(body, pixelsPerKm) {
   if (!planet) return body;
   const orbitPx = Math.hypot(...subtract(body.fromSunKm, planet.fromSunKm)) * pixelsPerKm;
   return orbitPx < MOON_PICKABLE_ORBIT_PX ? planet : body;
+}
+function nearestTornado() {
+  const ms = simNow();
+  const earth = (system === SOLAR_SYSTEM && solarBodies && bodyNamed('Earth')) || placedNow({ name: 'Earth' });
+  const fromEarth = solarFrame && system === SOLAR_SYSTEM ? subtract(cameraFromSunKm(), earth.fromSunKm) : subtract(game.camera, earth.centre);
+  return tornadoes.worthVisitingFrom(normalize(toBodyLocal(earth, fromEarth)), ms);
+}
+
+function tornadoOffsetPc(destination) {
+  const placed = solarFrame && craftAt(destination);
+  if (!placed) return subtract(destination.target, game.camera);
+  return scale(add(subtract(placed.fromSunKm, cameraFromSunKm()), middleOfTornadoKm(placed)), 1 / KM_PER_PC);
+}
+
+function tornadoPick(destination) {
+  return {
+    kind: 'tornado',
+    tornado: destination.tornado,
+    get nowMs() {
+      return simNow();
+    },
+    locate: () => tornadoOffsetPc(destination),
+    destination,
+  };
 }
 
 const SMALLEST_PICKABLE_CRAFT_PX = 2;
@@ -3174,6 +3251,7 @@ if (rendererProblem) {
     upload: (slot, name, maps) => {
       renderer.loadBodyMap(slot, name, maps);
       if (maps.ground) groundMaps.set(name, maps.ground);
+      if (name === 'Earth' && maps.ground) tornadoes.readHeights((up) => mappedHeightKm(maps.ground, up));
     },
     release: (name) => {
       renderer.releaseBodyMap(name);

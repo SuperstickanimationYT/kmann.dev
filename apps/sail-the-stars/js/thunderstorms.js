@@ -90,10 +90,10 @@ export function createThunderstorms() {
     return weights.map((weight) => (STORMS_ON_EARTH * weight) / total);
   }
 
-  function gatherStorms(hour, sky) {
+  function gatherStorms(hour, sky, surelyIn) {
     const chances = stormChances(sky);
     const roll = (cell, seed) => lattice(cell, hour, 0, seed);
-    storms = towers.filter(({ cell }, i) => roll(cell, SEEDS.gathers) < chances[i]).map((tower) => ({ ...tower, liveliness: CALMEST_STORM + (1 - CALMEST_STORM) * roll(tower.cell, SEEDS.liveliness) }));
+    storms = towers.filter(({ cell }, i) => surelyIn.has(cell) || roll(cell, SEEDS.gathers) < chances[i]).map((tower) => ({ ...tower, liveliness: CALMEST_STORM + (1 - CALMEST_STORM) * roll(tower.cell, SEEDS.liveliness) }));
     const total = storms.reduce((sum, { liveliness }) => sum + liveliness, 0);
     for (const storm of storms) storm.chance = (SLOT_SECONDS * FLASHES_PER_SECOND_ON_EARTH * storm.liveliness) / total;
     gathered = { hour, seconds, land: sky.land };
@@ -135,11 +135,11 @@ export function createThunderstorms() {
     });
   }
 
-  function flashesSeenFrom(cameraLocalKm, { ms, passedSeconds, cloudTurn, sunLocal, hurricanes, land }) {
+  function flashesSeenFrom(cameraLocalKm, { ms, passedSeconds, cloudTurn, sunLocal, hurricanes, land, stormCellsIn }) {
     seconds += passedSeconds;
     if (!towers.length) return [];
     const hour = Math.floor(ms / MS_PER_HOUR);
-    if (outOfDate(hour, land)) gatherStorms(hour, { sunLocal, cloudTurn, land });
+    if (outOfDate(hour, land)) gatherStorms(hour, { sunLocal, cloudTurn, land }, stormCellsIn(hour));
     scheduleUntil(Math.floor(seconds / SLOT_SECONDS));
     const inHurricane = (up) => hurricanes.some(({ centre, reach }) => dot(centre, up) > Math.cos(reach));
     const aboveHorizon = ({ placeKm, distanceKm }) => distanceKm < ALWAYS_CHECKED_WITHIN_KM || dot(cameraLocalKm, placeKm) > EARTH_RADIUS_KM * EARTH_RADIUS_KM;
@@ -163,6 +163,7 @@ export function createThunderstorms() {
       towers = toweringCells(images);
       gathered.land = undefined;
     },
+    towers: () => towers,
     flashesSeenFrom,
   };
 }

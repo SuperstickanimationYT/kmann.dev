@@ -7,6 +7,7 @@ import { simNow } from './sim-clock.js';
 import { speculationShown } from './speculation.js';
 import { nebulaRadius } from './stars.js';
 import { halfSizeKm } from './spacecraft-models.js';
+import { besideTornadoKm, middleOfTornadoKm, placeTornado } from './tornadoes.js';
 import { add, cross, dot, normalize, scale, subtract } from './vectors.js';
 import { mouthsOpen, placeMouth, spokenHost } from './wormholes.js';
 
@@ -164,6 +165,26 @@ export function craftDestination(listed) {
   };
 }
 
+const TORNADO_CROSSING_KM_PER_SECOND = 0.25;
+
+const tornadoDestination = (tornado) =>
+  tornado && {
+    name: 'Nearest tornado',
+    group: 'Weather on Earth',
+    subject: { kind: 'tornado' },
+    tornado,
+    get target() {
+      const earth = placedNow({ name: 'Earth' });
+      return add(earth.centre, scale(placeTornado(tornado, earth, simNow()).up, earth.radius));
+    },
+    standoff: ({ craft }) => scale(besideTornadoKm(craft), 1 / KM_PER_PC),
+    middle: (craft) => scale(middleOfTornadoKm(craft), 1 / KM_PER_PC),
+    upNear: ({ up }) => up,
+    speed: (TORNADO_CROSSING_KM_PER_SECOND / KM_PER_PC) * LY_PER_PC,
+  };
+
+const nearestTornadoDestination = (nearest) => ({ name: 'Nearest tornado', group: 'Weather on Earth', now: () => tornadoDestination(nearest()) });
+
 export const nebulaDestination = (nebula) =>
   approach(nebula.name, 'Nebulae', () => placeNow(nebula.present), NEBULA_STANDOFF_RADII * nebulaRadius(nebula), { kind: 'nebula', nebula });
 
@@ -186,7 +207,7 @@ export function speculativeBodiesNow() {
 
 export const isSpeculative = ({ kind, speculative }) => Boolean(speculative) || kind === 'mirror' || kind === 'wormhole';
 
-export function listDestinations({ nearby, nebulae, galaxies, speculative, nearestHole, nearestCivilization }) {
+export function listDestinations({ nearby, nebulae, galaxies, speculative, nearestHole, nearestTornado, nearestCivilization }) {
   const starsByName = nearby.filter((star) => star.name && !star.host).map(starDestination);
   const hosts = otherSystems().map(({ catalogueStar }) => hostDestination(catalogueStar));
   const stars = new Map([...starsByName, ...hosts].map((place) => [place.name, place]));
@@ -195,6 +216,7 @@ export function listDestinations({ nearby, nebulae, galaxies, speculative, neare
     ...BODIES.filter((body) => body.kind !== 'star').map(bodyDestination),
     ...speculative.map(bodyDestination),
     ...[...SPACECRAFT, ...LANDED].filter(craftShown).map(craftDestination),
+    nearestTornadoDestination(nearestTornado),
     MILKY_WAY_DESTINATION,
     ...nearestBlackHoleDestinations(nearestHole),
     ...(speculationShown() ? [nearestCivilizationDestination(nearestCivilization)] : []),

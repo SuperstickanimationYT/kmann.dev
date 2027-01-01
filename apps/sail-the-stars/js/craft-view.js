@@ -5,7 +5,6 @@ import { createExhaustView } from './rocket-exhaust.js';
 import { createGlowView, GLOW_REACH_METRES } from './reentry-glow.js';
 import { createSprayView } from './spray-view.js';
 import { createBlastView } from './blast-view.js';
-import { createGasView } from './gas-view.js';
 import { FARTHEST_SEEN_METRES, FULLSCREEN_VERTEX, NEAREST_SEEN_METRES } from './shaders.js';
 import { mayHideSun } from './sun-sight.js';
 import { cross, dot, normalize, scale, subtract } from './vectors.js';
@@ -239,9 +238,8 @@ function orbitLight(craft, parentSeen) {
   return { below, belowColour: scale(squared(parentSeen.body.tint), phase), belowReach: Math.sqrt(1 - share * share), ...SPACE_LIGHT };
 }
 
-function groundLight(craft, parent, ground) {
-  const up = normalize(subtract(craft.body.fromSunKm, parent.fromSunKm));
-  const sunHeight = dot(up, craft.body.sunward);
+export function lightNearGround({ up, sunward }, parent, ground) {
+  const sunHeight = dot(up, sunward);
   const daylight = Math.max(0, sunHeight);
   const air = ground?.settings.air;
   const overcast = air?.overcast ?? 0;
@@ -256,11 +254,12 @@ function groundLight(craft, parent, ground) {
   };
 }
 
-export function createCraftView(gl, emptyVao, gasNoise) {
+const groundLight = ({ body }, parent, ground) => lightNearGround({ up: normalize(subtract(body.fromSunKm, parent.fromSunKm)), sunward: body.sunward }, parent, ground);
+
+export function createCraftView(gl, emptyVao, gasView) {
   let programs = null;
   let target = null;
   const buffers = new Map();
-  const gasView = createGasView(gl, emptyVao, gasNoise);
   const exhaustView = createExhaustView(gl);
   const glowView = createGlowView(gl, emptyVao);
   const sprayView = createSprayView(gl, emptyVao);
