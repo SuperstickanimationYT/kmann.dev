@@ -2323,7 +2323,7 @@ const telescopeTanHalf = Math.tan(LORRI.fieldRadians / 2);
 
 function telescopeDirection() {
   const offset = selection?.locate();
-  return offset ? normalize(subtract(scale(offset, KM_PER_PC), agency.shipFromEyeKm())) : null;
+  return offset ? normalize(offsetFromShipKm(offset)) : null;
 }
 
 function useTelescope() {
@@ -2785,6 +2785,8 @@ function timewarpToMissionStart() {
 const stillShown = (body, name) => (body.speculative ? speculationShown() : speculativeBodiesNow().some((other) => other.name === name));
 const dismantled = ({ kind, destination }) => kind === 'body' && isSpeculative(destination.subject.body) && !stillShown(destination.subject.body, destination.name);
 
+const offsetFromShipKm = (offsetPc) => subtract(scale(offsetPc, KM_PER_PC), agency.aboard() ? agency.shipFromEyeKm() : [0, 0, 0]);
+
 function followSelection(context, now) {
   if (dismantled(selection)) {
     clearSelection();
@@ -2792,8 +2794,8 @@ function followSelection(context, now) {
   }
   const offset = selection.locate();
   if (offset) {
-    selection.distance = Math.hypot(...offset);
-    selection.distanceKm = selection.distance * KM_PER_PC;
+    selection.distanceKm = Math.hypot(...offsetFromShipKm(offset));
+    selection.distance = selection.distanceKm / KM_PER_PC;
   }
   if (now - selectionShownAt >= SELECTION_REFRESH_MS) {
     showSelectionFacts();
@@ -2808,7 +2810,7 @@ function followSelection(context, now) {
   context.fillStyle = SELECTION_COLOUR;
   if (!spot || spot.x < 0 || spot.x > width || spot.y < 0 || spot.y > bottom) {
     context.font = SELECTION_FONT;
-    drawEdgeArrow(context, { direction: edgeDirection(offset) }, width, height, `${describePick(selection).title} · ${formatDistance(Math.hypot(...offset))}`, bottom);
+    drawEdgeArrow(context, { direction: edgeDirection(offset) }, width, height, `${describePick(selection).title} · ${formatDistance(selection.distance)}`, bottom);
     return;
   }
   if (discPixels(selection, offset) > SELECTION_RING_PX) return;
