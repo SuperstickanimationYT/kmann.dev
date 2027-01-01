@@ -43,7 +43,7 @@ import { drawCraftMarks, drawCraftPath, drawOrbits } from './orbits.js';
 import { cruiseOf, cruisePoint, flightDates, isOut, loadSpacecraft, placeSpacecraft } from './spacecraft.js';
 import { createPathTracer } from './craft-path-line.js';
 import { offsetInStretch } from './spacecraft-paths.js';
-import { backToNow, borrowClock, canUndoNow, describeRate, EARLIEST_MS, faster, fasterForward, hitTimeLimit, holdTime, jumpTo, keepForward, LATEST_MS, newsOfReachedStop, ownSimNow, paused, playFrom, realTime, releaseTime, returnClock, simNow, simYearsSinceJ2000, slower, slowerForward, togglePause, undoNow } from './sim-clock.js';
+import { backToNow, borrowClock, canUndoNow, describeRate, EARLIEST_MS, faster, fasterForward, hitTimeLimit, holdTime, jumpTo, keepForward, LATEST_MS, newsOfReachedStop, ownSimNow, paused, playFrom, realTime, releaseTime, returnClock, simNow, simYearsSinceJ2000, slower, slowerForward, stopOwnClock, togglePause, undoNow } from './sim-clock.js';
 import { nearestStar, sunDiscSeen } from './sun-sight.js';
 import { EYE_HEIGHT_METRES, groundFrame, groundHeightMetres, mappedHeightKm } from './terrain.js';
 import { createGroundPatches } from './ground-patches.js';
@@ -286,12 +286,11 @@ let lastMenuScene = null;
 const menuView = () => menu.scene.frame(placeBodies(simNow()), view.width / view.height);
 
 function chooseMenuScene() {
-  const scene = pickMenuScene(placeBodies(ownSimNow()), lastMenuScene);
+  const ownMs = ownSimNow();
+  const scene = pickMenuScene(placeBodies(ownMs), lastMenuScene);
   lastMenuScene = scene;
-  if (scene.clock) {
-    const { simMs, simPerReal } = scene.clock(ownSimNow(), placeBodies);
-    changeTime(() => borrowClock(simMs, simPerReal));
-  }
+  const clock = scene.clock?.(ownMs, placeBodies) ?? (agency.rocketOn() ? { simMs: ownMs, simPerReal: 1 } : null);
+  if (clock) changeTime(() => borrowClock(clock.simMs, clock.simPerReal));
   return scene;
 }
 
@@ -1410,6 +1409,8 @@ function settleAt(destination) {
 
 let thrusting = false;
 const controlsTaken = () => Boolean(menu || intro || photo?.running || warp || aim || glide);
+const cameraTravels = () => Boolean(warp || glide);
+const rocketHeldStill = () => agency.rocketOn() && Boolean(menu || photo?.running);
 
 function flightStep(seconds) {
   thrusting = false;
@@ -1641,8 +1642,8 @@ function followSolarSystem() {
     return;
   }
   if (solarFrame && game.camera !== solarFrame.camera) solarFrame = null;
-  agency.returnInsideWhenIdle();
-  const bodiesBefore = solarBodies;
+  if (!menu) agency.returnInsideWhenIdle();
+  const before = { bodies: solarBodies, placedMs: solarBodiesPlacedMs };
   enterSystem((!solarFrame && systemNear(game.camera)) || system);
   const pullingHarder = systemPullingHarder(system, solarBodies, game.camera);
   if (pullingHarder) {
@@ -1655,7 +1656,7 @@ function followSolarSystem() {
   if (solarFrame.coRotating && rotatingWith === solarFrame.holder) turnWithSpin(solarFrame.body, previous);
   const carriedFrom = following ? previous.fromSunKm : solarFrame.body.fromSunKm;
   const framedFromSunKm = add(carriedFrom, frameOffsetKm(previous, solarFrame));
-  const shipFromSunKm = agency.aboard() ? agency.fly(bodiesBefore, framedFromSunKm) : framedFromSunKm;
+  const shipFromSunKm = agency.aboard() ? agency.fly(before, framedFromSunKm) : framedFromSunKm;
   const fromSunKm = agency.outside() ? agency.eyeFromSunKm(shipFromSunKm) : shipFromSunKm;
   const holder = holdingBody(holders(), fromSunKm);
   if (rotatingWith && rotatingWith !== holder.name) setRotatingWith(null);
@@ -1673,7 +1674,7 @@ function followSolarSystem() {
   game.camera = add(system.position, scale(add(holder.fromSunKm, offsetKm), 1 / KM_PER_PC));
   const coRotating = rotatingWith === holder.name;
   solarFrame = { holder: holder.name, offsetKm, coRotating, localKm: coRotating ? toBodyLocal(holder, offsetKm) : null, camera: game.camera, landed, landingArmed: landingArmed && !touchedDown, body: holder };
-  agency.followCamera(shipFromSunKm, add(holder.fromSunKm, offsetKm));
+  if (!menu) agency.followCamera(shipFromSunKm, add(holder.fromSunKm, offsetKm));
   if (withinSystem(system, game.camera)) return;
   if (agency.aboard()) showStatus(`The rocket is ${(SYSTEM_REACH_PC * LY_PER_PC).toFixed(2)} light-years out, and the game doesn't fly rockets between stars. To start again, press Back to the launch pad in Settings.`, 15);
   solarFrame = null;
@@ -2033,6 +2034,7 @@ let lastFrameDoneMs = Date.now();
 function frame(now) {
   const seconds = Math.min(0.1, (now - lastFrame) / 1000);
   lastFrame = now;
+  stopOwnClock(rocketHeldStill());
   setStarYears(simYearsSinceJ2000());
   if (!intro && !game.over && game.mode.scored && !photo?.running && !warp && document.visibilityState === 'visible') game.clock += seconds;
   if (intro) advanceIntro(now);
@@ -2963,6 +2965,7 @@ const agency = createSpaceAgency({
   aimView,
   awaitGround,
   bodyNamed,
+  cameraTravels,
   clearGuides,
   edgeDirection,
   faceDirection,

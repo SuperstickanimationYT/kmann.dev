@@ -51,14 +51,26 @@ let borrowed = null;
 let stopAtMs = null;
 let stopNews = '';
 
+let ownStoppedAtMs = null;
+const ownRealNow = () => ownStoppedAtMs ?? realNow();
+
+export function stopOwnClock(stopped) {
+  if (stopped) {
+    ownStoppedAtMs ??= realNow();
+    return;
+  }
+  anchorRealMs += realNow() - ownRealNow();
+  ownStoppedAtMs = null;
+}
+
 const rate = () => LADDER[step][0];
-const runMs = () => anchorSimMs + (realNow() - anchorRealMs) * rate();
+const runMs = () => anchorSimMs + (ownRealNow() - anchorRealMs) * rate();
 const ownMs = () => (stopAtMs === null ? runMs() : Math.min(stopAtMs, runMs()));
 const unclamped = () => (borrowed ? borrowed.simMs + (realNow() - borrowed.realMs) * borrowed.rate : ownMs());
 
 function reanchor(simMs) {
   anchorSimMs = Math.min(LATEST_MS, Math.max(EARLIEST_MS, simMs));
-  anchorRealMs = realNow();
+  anchorRealMs = ownRealNow();
   stopAtMs = null;
 }
 
