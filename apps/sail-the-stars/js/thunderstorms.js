@@ -24,18 +24,18 @@ const SLOT_SECONDS = 6;
 const RISE_SECONDS = 0.08;
 const HOLD_SECONDS = 0.1;
 const FADE_SECONDS = 0.18;
-const FLASH_SECONDS = 0.65;
+export const FLASH_SECONDS = 0.65;
 const STORM_SPREAD_DEGREES = 0.45 * CELL_DEGREES;
 const FLASH_HEIGHTS_KM = [4, 7];
 const DIMMEST_FLASH = 0.35;
 const GROUND_FLASH_SHARE = 0.35;
 const NEARBY_KM = 120;
 const ALWAYS_CHECKED_WITHIN_KM = 1000;
-const DAYLIGHT_SUN_HEIGHTS = [-0.12, 0.1];
+export const DAYLIGHT_SUN_HEIGHTS = [-0.12, 0.1];
 const SEEDS = { gathers: 6398, liveliness: 6399, happens: 6400, starts: 6401, east: 6402, north: 6403, height: 6404, brightness: 6405, strikes: 6406 };
 export const MOST_FLASHES_SHOWN = 12;
 
-const smoothstep = ([from, to], value) => {
+export const smoothstep = ([from, to], value) => {
   const t = Math.min(1, Math.max(0, (value - from) / (to - from)));
   return t * t * (3 - 2 * t);
 };
@@ -61,7 +61,7 @@ function toweringCells([cover, tops]) {
   }).filter(({ towering }) => towering > LEAST_TOWERING);
 }
 
-function flashStrength(age) {
+export function flashStrength(age) {
   if (age < 0 || age > FLASH_SECONDS) return 0;
   const leaving = 1 - smoothstep([0.7 * FLASH_SECONDS, FLASH_SECONDS], age);
   return smoothstep([0, RISE_SECONDS], age) * Math.exp(-Math.max(0, age - HOLD_SECONDS) / FADE_SECONDS) * leaving;

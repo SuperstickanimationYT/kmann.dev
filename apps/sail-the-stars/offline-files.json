@@ -1,5 +1,5 @@
 {
-  "bytes": 9959238,
+  "bytes": 9970679,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -122,6 +122,7 @@
     "js/galaxies.js",
     "js/galaxy-arms.js",
     "js/giant-cells.js",
+    "js/giant-lightning.js",
     "js/giant-painter.js",
     "js/giant-shader.js",
     "js/giants.js",
