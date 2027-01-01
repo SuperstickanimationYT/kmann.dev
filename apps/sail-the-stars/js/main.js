@@ -1772,6 +1772,7 @@ function tornadoNear({ body, settings, cameraLocalKm, frame }) {
   const footLocalKm = scale(upLocal, footRadiusKm);
   return {
     ...tornado,
+    atMs: ms,
     upLocal,
     footLocalKm,
     offsetKm: fromBodyLocal(body, subtract(footLocalKm, cameraLocalKm)),

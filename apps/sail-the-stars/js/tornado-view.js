@@ -1,4 +1,5 @@
 import { GAS_PLACING, gasProgram } from './gas-view.js';
+import { GROUND_DETAIL_PERIOD_CELLS } from './shaders.js';
 import { lightNearGround } from './craft-view.js';
 import { add, cross, dot, normalize, scale, subtract } from './vectors.js';
 
@@ -16,9 +17,14 @@ const DEBRIS_RADII = 2.6;
 const DEBRIS_METRES = 60;
 const WIND_METRES_PER_SECOND = 55;
 const CLIMB_METRES_PER_SECOND = 22;
-const CLIMB_CYCLE_METRES = 80000;
+const CLIMB_CYCLE_CELLS = 100 * GROUND_DETAIL_PERIOD_CELLS;
+const FINE_CLIMB_TIMES = 2.5;
+const DEBRIS_CLIMB_TIMES = 1.25;
+const FUNNEL_CELL_RADII = 2.2;
 const FUNNEL_TURNS_AT_RADII = 2.2;
 const DEBRIS_TURNS_AT_RADII = 2;
+const JUMPED_SECONDS = 120;
+const BLUR_EASE = 0.2;
 const TIP_SHARE = 0.16;
 const PREPARED_WITHIN_KM = 200;
 const SEEN_WITHIN_KM = 70;
@@ -41,6 +47,7 @@ uniform vec4 uFunnel;
 uniform vec4 uBends;
 uniform vec3 uDebris;
 uniform vec3 uTurned;
+uniform vec2 uTurnedPerFrame;
 uniform vec3 uDebrisAlbedo;
 uniform vec3 uSunward;
 uniform vec3 uSunlight;
@@ -79,6 +86,10 @@ float alongUntilWithin(float metresPast, float closingIn) {
   return closingIn > 1e-4 ? metresPast / closingIn : 1e9;
 }
 
+vec4 blurredBillows(vec2 coarse, vec2 fine, float turnedPerFrame) {
+  return 0.5 + (vec4(coarse, fine) - 0.5) * vec4(vec2(1.0 - smoothstep(0.4, 2.0, turnedPerFrame)), vec2(1.0 - smoothstep(0.13, 0.7, turnedPerFrame)));
+}
+
 vec2 spun(vec2 across, float angle) {
   float c = cos(angle);
   float s = sin(angle);
@@ -113,14 +124,15 @@ void main() {
     bool inFunnel = toFunnel <= 0.0;
     bool inDebris = toDebris <= 0.0;
     float stride = (inFunnel ? 0.17 * min(radius, 2.2 * uFunnel.x) : 0.14 * uDebris.x);
+    if (!inFunnel) stride = min(stride, max(toFunnel, 0.17 * radius));
     stride = min(stride * (2.5 - 1.5 * clear), span.y - along + 1.0);
     float blocking = 0.0;
     vec3 shining = vec3(0.0);
     if (inFunnel) {
       vec2 drum = spun(across / radius, uTurned.x - 2.4 * log(distance / radius + 0.2) + 5.0 * share);
-      vec2 swirls = swirlsAt(vec3(drum * 2.1, (place.z - uTurned.z) / (1.6 * uFunnel.x + 0.6 * radius)));
-      vec2 fine = swirlsAt(vec3(drum * 6.3, (place.z - uTurned.z) / (0.55 * uFunnel.x + 0.3 * radius)) + swirls.r);
-      float billows = 0.5 * swirls.r + 0.26 * swirls.g + 0.16 * fine.r + 0.08 * fine.g;
+      vec2 swirls = swirlsAt(vec3(drum * 2.1, place.z / (1.6 * uFunnel.x + 0.6 * radius) - uTurned.z));
+      vec2 fine = swirlsAt(vec3(drum * 6.3, place.z / (0.55 * uFunnel.x + 0.3 * radius) - ${FINE_CLIMB_TIMES} * uTurned.z) + swirls.r);
+      float billows = dot(blurredBillows(swirls, fine, uTurnedPerFrame.x), vec4(0.5, 0.26, 0.16, 0.08));
       float ragged = mix(0.9, 0.3, smoothstep(0.7, 1.0, share));
       float wall = distance / radius + ragged * (billows - 0.5);
       float tip = smoothstep(0.0, ${TIP_SHARE}, place.z / uFunnel.y - uFunnel.z + 0.1 * (billows - 0.5));
@@ -135,8 +147,8 @@ void main() {
     }
     if (inDebris) {
       vec2 drum = spun(debrisAcross / uDebris.x, uTurned.y - 1.8 * log(debrisDistance / uDebris.x + 0.25));
-      vec2 swirls = swirlsAt(vec3(drum * 2.7, (place.z - 0.6 * uTurned.z) / (0.8 * uDebris.y)) + 7.0);
-      float billows = 0.6 * swirls.r + 0.4 * swirls.g;
+      vec2 swirls = swirlsAt(vec3(drum * 2.7, place.z / (0.8 * uDebris.y) - ${DEBRIS_CLIMB_TIMES} * uTurned.z) + 7.0);
+      float billows = dot(blurredBillows(swirls, swirls, uTurnedPerFrame.y).xy, vec2(0.6, 0.4));
       float height = max(place.z, 0.0) / uDebris.y;
       float skirt = (1.0 - smoothstep(0.3, 0.9, debrisDistance / uDebris.x + 0.9 * (billows - 0.5))) * (1.0 - smoothstep(0.1, 0.9, height + 0.9 * (billows - 0.5)));
       float facing = 0.5 + 0.5 * dot(debrisAcross / max(debrisDistance, 1.0), uSunward.xy);
@@ -186,18 +198,28 @@ export function createTornadoView(gl, gasView) {
   const program = gasProgram(gl, TORNADO_FRAGMENT);
   let seconds = 0;
   let turned = [0, 0, 0];
+  let turnedPerFrame = [0, 0];
+  let shownAtMs = null;
+
+  function secondsSinceShown(atMs) {
+    const passed = (atMs - (shownAtMs ?? atMs)) / 1000;
+    shownAtMs = atMs;
+    return Math.abs(passed) < JUMPED_SECONDS ? passed : 0;
+  }
 
   function turnOn(passedSeconds, { southern }, { uFunnel: [radius], uDebris: [debrisM] }) {
     seconds += passedSeconds;
     const wind = (southern ? -1 : 1) * WIND_METRES_PER_SECOND * passedSeconds;
+    const turns = [wind / (FUNNEL_TURNS_AT_RADII * radius), wind / (DEBRIS_TURNS_AT_RADII * debrisM)];
+    turnedPerFrame = turnedPerFrame.map((eased, k) => eased + (Math.abs(turns[k]) - eased) * BLUR_EASE);
     turned = [
-      (turned[0] + wind / (FUNNEL_TURNS_AT_RADII * radius)) % (2 * Math.PI),
-      (turned[1] + wind / (DEBRIS_TURNS_AT_RADII * debrisM)) % (2 * Math.PI),
-      (turned[2] + CLIMB_METRES_PER_SECOND * passedSeconds) % CLIMB_CYCLE_METRES,
+      (turned[0] + turns[0]) % (2 * Math.PI),
+      (turned[1] + turns[1]) % (2 * Math.PI),
+      (turned[2] + (CLIMB_METRES_PER_SECOND * passedSeconds) / (FUNNEL_CELL_RADII * radius)) % CLIMB_CYCLE_CELLS,
     ];
   }
 
-  function gasOf(tornado, { ground, localBasis, light, passedSeconds }) {
+  function gasOf(tornado, { ground, localBasis, light, still }) {
     const { footLocalKm, upLocal, sunLocal } = tornado;
     const east = normalize(cross([0, 0, 1], upLocal));
     const axes = [east, cross(upLocal, east), upLocal];
@@ -207,8 +229,9 @@ export function createTornadoView(gl, gasView) {
     const toCamera = axes.flatMap((axis) => seenAxes.map((seen) => dot(axis, seen)));
     const inCamera = (vector) => [0, 1, 2].map((axis) => vector.reduce((sum, value, k) => sum + value * toCamera[k * 3 + axis], 0));
     const spot = seenAxes.map((seen) => 1000 * dot(offsetLocalKm, seen));
+    const passedSeconds = secondsSinceShown(tornado.atMs);
     const { reachM, uniforms } = shapeOf(tornado, seconds);
-    turnOn(passedSeconds, tornado, uniforms);
+    turnOn(still ? 0 : passedSeconds, tornado, uniforms);
     const sides = [-reachM, reachM];
     const heights = [-SUNK_METRES, tornado.heightM + INTO_CLOUDS_METRES];
     const { direct, skyColour } = lightNearGround({ up: upLocal, sunward: sunLocal }, ground.body, ground);
@@ -225,6 +248,7 @@ export function createTornadoView(gl, gasView) {
         uToCamera: toCamera,
         uReach: reachM,
         uTurned: turned,
+        uTurnedPerFrame: turnedPerFrame,
         uSunward: axes.map((axis) => dot(axis, sunLocal)),
         uSunlight: light.map((value) => value * sunThrough * direct),
         uSkylight: light.map((value, k) => (skyColour[k] + (skyGrey - skyColour[k]) * SKY_GREYED) * SKY_UNDER_STORM + value * NIGHT_GLOW),
