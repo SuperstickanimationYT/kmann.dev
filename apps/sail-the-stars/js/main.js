@@ -38,6 +38,7 @@ import { beamReaches, visibleFlash } from './pulsars.js';
 import { createPulsarSound } from './pulsar-sound.js';
 import { createThunder } from './thunder.js';
 import { createThunderstorms } from './thunderstorms.js';
+import { createGiantLightning, GIANT_LIGHTNING_SEEN_WITHIN_KM, hasLightning } from './giant-lightning.js';
 import { createTornadoes, middleOfTornadoKm, placeTornado } from './tornadoes.js';
 import { bodyWithoutAir, groundWithoutAir } from './without-air.js';
 import { knowStarsNearSun, nearestCivilization, otherSystems, SOLAR_SYSTEM, SYSTEM_REACH_PC, systemAround, systemNamed, systemNear, systemOf, systemPullingHarder, withinSystem } from './planetary-systems.js';
@@ -167,6 +168,7 @@ const thunderSoundToggle = $('[data-thunder-sound]');
 const thunder = createThunder();
 const thunderstorms = createThunderstorms();
 const tornadoes = createTornadoes();
+const giantLightning = createGiantLightning();
 const fieldOfViewInput = $('[data-field-of-view]');
 const trueSizeToggle = $('[data-true-size]');
 const screenWidthInput = $('[data-screen-width]');
@@ -1885,7 +1887,7 @@ const craftInView = () => (solarFrame ? seenFromCamera(solarCraft) : []);
 function lightningSeen(shown, passedSeconds) {
   if (!visibility.lightning || !visibility.atmospheres || lineup || !shown) return null;
   const earth = shown.find(({ body }) => body.name === 'Earth');
-  if (!earth || Math.hypot(...earth.offsetKm) > LIGHTNING_SEEN_WITHIN_KM) return null;
+  if (!earth || Math.hypot(...earth.offsetKm) > LIGHTNING_SEEN_WITHIN_KM) return giantLightningSeen(shown, passedSeconds);
   const { body, offsetKm } = earth;
   const cameraLocalKm = toBodyLocal(body, scale(offsetKm, -1));
   const flashes = thunderstorms.flashesSeenFrom(cameraLocalKm, {
@@ -1900,9 +1902,18 @@ function lightningSeen(shown, passedSeconds) {
   return { body, offsetKm, cameraLocalKm, flashes };
 }
 
+function giantLightningSeen(shown, passedSeconds) {
+  const giant = shown.find(({ body, offsetKm }) => hasLightning(body) && Math.hypot(...offsetKm) < GIANT_LIGHTNING_SEEN_WITHIN_KM);
+  if (!giant) return null;
+  const { body, offsetKm } = giant;
+  const cameraLocalKm = toBodyLocal(body, scale(offsetKm, -1));
+  const flashes = giantLightning.flashesSeenFrom(body, cameraLocalKm, { ms: simNow(), passedSeconds, sunLocal: toBodyLocal(body, body.sunward) });
+  return { body, offsetKm, cameraLocalKm, flashes };
+}
+
 function hearThunder(lightning) {
   if (!soundHeard(thunderSoundToggle)) thunder.silence();
-  else if (lightning) thunder.hear(lightning.flashes, Math.max(0, Math.hypot(...lightning.cameraLocalKm) - lightning.body.radiusKm));
+  else if (lightning?.body.name === 'Earth') thunder.hear(lightning.flashes, Math.max(0, Math.hypot(...lightning.cameraLocalKm) - lightning.body.radiusKm));
 }
 
 let skyStale = true;

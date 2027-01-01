@@ -2293,7 +2293,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
       drawFullscreen();
       drawGiantCells(bodies, view, useEyeView);
     });
-    const flashing = lightningView.follow(cloudMapOn && !warp && !solarFilter ? lightning : null, { view, groundView: lightning?.body.name === ground?.body.name ? groundView : null, blend: ground?.blend ?? 0, occluders: bodies });
+    const flashing = lightningView.follow((cloudMapOn || lightning?.body.kind === 'giant') && !warp && !solarFilter ? lightning : null, { view, groundView: lightning?.body.name === ground?.body.name ? groundView : null, blend: ground?.blend ?? 0, occluders: bodies });
     const haze = groundView && hazeSeenAround(ground) ? drawHaze(view, bodies, ground) : null;
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.bindFramebuffer(gl.FRAMEBUFFER, motion?.needed ? motionBlur.pictureFitting(canvas.width, canvas.height).framebuffer : null);

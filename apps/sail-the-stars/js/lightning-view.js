@@ -13,6 +13,13 @@ const SHEET_GLOW_RESOLUTION_SHARE = 1 / 3;
 const GLOW_SHARE_BY_DAY = 0.12;
 const BOLT_SHARE_BY_DAY = 0.85;
 const WHOLE_VIEW = [0, 0, 1, 1];
+const SIGMAS_PER_HALF_WIDTH = 1 / Math.sqrt(2 * Math.log(2));
+const DEEP_GLOW_RESOLUTION_SHARE = 1 / 2;
+const CLOSE_DEEP_GLOW_RESOLUTION_SHARE = 1 / 4;
+const DEEP_GLOW_CLOSE_WITHIN_KM = 500;
+const DEEP_GLOW_REACH_SIGMAS = 3.5;
+const DEEP_GLOW_MARGIN_PIXELS = 3;
+const DEEP_BILLOWS_KM = 60;
 
 const seenAgainstDay = (night, shareByDay) => shareByDay + (1 - shareByDay) * night;
 
@@ -150,6 +157,66 @@ void main() {
   outColour = vec4(glow * vFlash.w, 0.0);
 }`;
 
+const DEEP_GLOW_VERTEX = `#version 300 es
+precision highp float;
+uniform vec4 uFlashes[${MOST_FLASHES_SHOWN}];
+uniform vec4 uRects[${MOST_FLASHES_SHOWN}];
+uniform vec4 uUpAndSigma[${MOST_FLASHES_SHOWN}];
+uniform vec3 uBillowPlaces[${MOST_FLASHES_SHOWN}];
+out vec2 vUv;
+flat out vec4 vFlash;
+flat out vec4 vUpAndSigma;
+flat out vec3 vBillowPlace;
+
+void main() {
+  vec4 rect = uRects[gl_InstanceID];
+  vUv = mix(rect.xy, rect.zw, vec2(gl_VertexID & 1, gl_VertexID >> 1));
+  vFlash = uFlashes[gl_InstanceID];
+  vUpAndSigma = uUpAndSigma[gl_InstanceID];
+  vBillowPlace = uBillowPlaces[gl_InstanceID];
+  gl_Position = vec4(vUv * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+const DEEP_GLOW_FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 vUv;
+flat in vec4 vFlash;
+flat in vec4 vUpAndSigma;
+flat in vec3 vBillowPlace;
+uniform vec2 uTanHalf;
+uniform float uPixelAngle;
+uniform mat3 uToClouds;
+uniform highp sampler3D uLattice;
+out vec4 outColour;
+
+const float DEEP_GLOW = 1.5;
+const float PIXEL_SPREAD = 0.6;
+const float DIMS_WITH_SHARE_OF_PIXEL = 0.12;
+const float FINE_BILLOWS_PIXEL_KM = 2.0;
+
+float noise(vec3 place) {
+  vec3 f = fract(place);
+  return textureLod(uLattice, (floor(place) + f * f * (3.0 - 2.0 * f) + 0.5) / ${LATTICE_PERIOD}.0, 0.0).r;
+}
+
+void main() {
+  vec3 ray = normalize(vec3((vUv * 2.0 - 1.0) * uTanHalf, 1.0));
+  vec3 up = vUpAndSigma.xyz;
+  float sinking = -dot(ray, up);
+  float alongKm = -dot(vFlash.xyz, up) / max(sinking, 1e-6);
+  if (sinking <= 0.0 || alongKm <= 0.0) discard;
+  vec3 fromFlash = ray * alongKm - vFlash.xyz;
+  float sigmaKm = vUpAndSigma.w;
+  float pixelKm = PIXEL_SPREAD * alongKm * uPixelAngle;
+  float seenSquared = sigmaKm * sigmaKm + pixelKm * pixelKm;
+  vec3 billows = vBillowPlace + uToClouds * fromFlash / ${DEEP_BILLOWS_KM}.0;
+  float uneven = 0.55 + 0.45 * noise(billows) + 0.3 * noise(billows * 4.0);
+  if (pixelKm < FINE_BILLOWS_PIXEL_KM) uneven += 0.3 * (noise(billows * 15.0) - 0.5) * smoothstep(FINE_BILLOWS_PIXEL_KM, 0.5 * FINE_BILLOWS_PIXEL_KM, pixelKm);
+  float shown = smoothstep(0.5, 0.1, pixelKm / sigmaKm);
+  float glow = DEEP_GLOW * vFlash.w * pow(sigmaKm * sigmaKm / seenSquared, DIMS_WITH_SHARE_OF_PIXEL) * exp(-0.5 * dot(fromFlash, fromFlash) / seenSquared);
+  outColour = vec4(0.0, 0.0, glow * mix(1.0, uneven, shown), 0.0);
+}`;
+
 const BOLT_VERTEX = `#version 300 es
 precision highp float;
 layout(location = 0) in vec3 aFrom;
@@ -228,6 +295,7 @@ void main() {
 
 export function createLightningView(gl, emptyVao, { cloudMapUnit, latticeUnit, glowUnit }) {
   let glow = null;
+  let deepGlow = null;
   let glowTarget = null;
   let bolt = null;
   const flashValues = new Float32Array(4 * MOST_FLASHES_SHOWN);
@@ -266,10 +334,44 @@ export function createLightningView(gl, emptyVao, { cloudMapUnit, latticeUnit, g
     return glowTarget;
   }
 
+  function startGlow(target) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
+    gl.viewport(0, 0, target.width, target.height);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+  }
+
+  function drawDeepGlow({ flashes, view, inCamera, toCamera, cameraLocalKm, body }) {
+    const close = Math.hypot(...cameraLocalKm) < body.radiusKm + DEEP_GLOW_CLOSE_WITHIN_KM;
+    const resolutionShare = close ? CLOSE_DEEP_GLOW_RESOLUTION_SHARE : DEEP_GLOW_RESOLUTION_SHARE;
+    const pixelAngle = view.pixelAngle / resolutionShare;
+    const placed = flashes
+      .map((flash) => {
+        const seenKm = inCamera(subtract(flash.placeKm, cameraLocalKm));
+        const sigmaKm = SIGMAS_PER_HALF_WIDTH * flash.halfWidthKm;
+        const reachKm = DEEP_GLOW_REACH_SIGMAS * sigmaKm + DEEP_GLOW_MARGIN_PIXELS * pixelAngle * Math.hypot(...seenKm);
+        return { ...flash, seenKm, sigmaKm, rect: glowRect(seenKm, view.tanHalf, reachKm) };
+      })
+      .filter(({ rect }) => rect);
+    if (!placed.length) return null;
+    deepGlow ??= createProgram(gl, DEEP_GLOW_VERTEX, DEEP_GLOW_FRAGMENT);
+    const target = glowTargetFitting(gl.canvas, resolutionShare);
+    startGlow(target);
+    gl.useProgram(deepGlow.program);
+    setUniforms(gl, deepGlow, { uTanHalf: view.tanHalf, uPixelAngle: pixelAngle, uToClouds: cloudAxesFrom(toCamera, 0), uLattice: { int: latticeUnit } });
+    gl.uniform4fv(deepGlow.uniforms.uFlashes, placed.flatMap(({ seenKm, strength }) => [...seenKm, strength]));
+    gl.uniform4fv(deepGlow.uniforms.uRects, placed.flatMap(({ rect }) => rect));
+    gl.uniform4fv(deepGlow.uniforms.uUpAndSigma, placed.flatMap(({ up, sigmaKm }) => [...inCamera(up), sigmaKm]));
+    gl.uniform3fv(deepGlow.uniforms.uBillowPlaces, placed.flatMap(({ placeKm }) => placeKm.map((km) => (km / DEEP_BILLOWS_KM) % LATTICE_PERIOD)));
+    gl.bindVertexArray(emptyVao);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, placed.length);
+    return target.textures[0];
+  }
+
   function drawGlow({ flashes, seen, view, inCamera, toCamera, centreKm, cameraLocalKm, body, blend }) {
     const placed = flashes
       .map(({ placeKm, strength, night }) => ({ seenKm: inCamera(subtract(placeKm, cameraLocalKm)), brightness: strength * seenAgainstDay(night, GLOW_SHARE_BY_DAY) }))
-      .map((flash) => ({ ...flash, rect: glowRect(flash.seenKm, view.tanHalf) }))
+      .map((flash) => ({ ...flash, rect: glowRect(flash.seenKm, view.tanHalf, GLOW_REACH_KM) }))
       .filter(({ rect }) => rect);
     if (!placed.length) return null;
     const nearBlend = seen.groundDepth ? blend : 0;
@@ -279,10 +381,7 @@ export function createLightningView(gl, emptyVao, { cloudMapUnit, latticeUnit, g
       rectValues.set(rect, 4 * i);
     });
     const target = glowTargetFitting(gl.canvas, nearBlend > 0 ? NEAR_GLOW_RESOLUTION_SHARE : SHEET_GLOW_RESOLUTION_SHARE);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
-    gl.viewport(0, 0, target.width, target.height);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
+    startGlow(target);
     gl.useProgram(glow.program);
     bindSeen(glow, seen);
     setUniforms(gl, glow, {
@@ -353,7 +452,7 @@ export function createLightningView(gl, emptyVao, { cloudMapUnit, latticeUnit, g
   function follow(lightning, around) {
     const placed = lightning && placing(lightning, around);
     let glowing = null;
-    if (placed?.flashes.length) blended(placed, () => { glowing = drawGlow(placed); });
+    if (placed?.flashes.length) blended(placed, () => { glowing = placed.body.kind === 'giant' ? drawDeepGlow(placed) : drawGlow(placed); });
     const bolts = placed?.seen.groundDepth && placed.blend >= 1 ? placed.flashes.filter(({ strikesGround, distanceKm }) => strikesGround && distanceKm < BOLT_SEEN_WITHIN_KM) : [];
     return {
       glow: glowing,
@@ -371,13 +470,13 @@ export function createLightningView(gl, emptyVao, { cloudMapUnit, latticeUnit, g
   return { follow };
 }
 
-function glowRect([x, y, z], tanHalf) {
-  const nearestZ = z - GLOW_REACH_KM;
-  const surrounded = Math.hypot(x, y, z) < 1.5 * GLOW_REACH_KM;
-  if (!surrounded && z < -GLOW_REACH_KM) return null;
-  if (surrounded || nearestZ < 0.5 * GLOW_REACH_KM) return WHOLE_VIEW;
+function glowRect([x, y, z], tanHalf, reachKm) {
+  const nearestZ = z - reachKm;
+  const surrounded = Math.hypot(x, y, z) < 1.5 * reachKm;
+  if (!surrounded && z < -reachKm) return null;
+  if (surrounded || nearestZ < 0.5 * reachKm) return WHOLE_VIEW;
   const middle = [x / z, y / z];
-  const reach = (GLOW_REACH_KM / nearestZ) * (1 + Math.hypot(...middle));
+  const reach = (reachKm / nearestZ) * (1 + Math.hypot(...middle));
   const uv = (side) => middle.map((value, axis) => Math.min(1, Math.max(0, ((value + side * reach) / tanHalf[axis]) * 0.5 + 0.5)));
   const [[left, bottom], [right, top]] = [uv(-1), uv(1)];
   return left < right && bottom < top ? [left, bottom, right, top] : null;
