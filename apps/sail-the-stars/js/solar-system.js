@@ -755,9 +755,13 @@ export function loadCloudMap(folder, [width, height]) {
     mapImage(new URL(name, folder), { colorSpaceConversion: 'none', resizeWidth: width, resizeHeight: height, resizeQuality: 'high' })));
 }
 
-export async function loadCityLights(folder, widestTexture) {
+export function cityLightsPicture(widestTexture) {
   const [width, height] = CITY_LIGHTS_SIZE.map((size) => Math.round(size * Math.min(1, widestTexture / CITY_LIGHTS_SIZE[0])));
-  return mapImage(new URL('earth-lights.webp', folder), { colorSpaceConversion: 'none', resizeWidth: width, resizeHeight: height });
+  return { colorSpaceConversion: 'none', resizeWidth: width, resizeHeight: height };
+}
+
+export async function loadCityLights(folder, widestTexture) {
+  return mapImage(new URL('earth-lights.webp', folder), cityLightsPicture(widestTexture));
 }
 
 const FIRST_LIGHTS_MS = Date.UTC(1882, 8, 4);

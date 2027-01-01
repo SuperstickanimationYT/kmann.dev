@@ -1,3 +1,4 @@
+import { cityGrowth } from './city-tiles.js';
 import { CUBE_FACES, patchCorners, patchEdgeMetres } from './terrain.js';
 import { SCATTER_LAYERS, scatterLevel } from './surface-scatter.js';
 
@@ -50,10 +51,19 @@ export function createSurfaceDetails(release) {
   let settings = null;
   let settingsCount = 0;
   let seenFrame = 0;
+  let knowsCities = false;
 
   builder.onmessage = ({ data }) => {
-    if (data.settingsCount === settingsCount && building.delete(data.key)) tiles.set(data.key, { ...data, seenFrame });
+    if (data.settingsCount !== settingsCount || !building.delete(data.key)) return;
+    const replaced = tiles.get(data.key);
+    if (replaced) release(replaced);
+    tiles.set(data.key, { ...data, seenFrame });
   };
+
+  function keepOffStreets(cityLights) {
+    builder.postMessage({ cityLights });
+    knowsCities = true;
+  }
 
   function switchTo(ground) {
     tiles.forEach(release);
@@ -77,14 +87,13 @@ export function createSurfaceDetails(release) {
   function tilesInReach(ground, layers) {
     const camera = ground.cameraLocalKm;
     const { radiusKm } = ground.body;
+    const grown = knowsCities || ground.settings.cityLights ? cityGrowth(ground.body) : 0;
     const wanted = [];
     const ready = [];
     for (const tile of layers.flatMap((index) => tilesAround(radiusKm, index, ground.frame.up))) {
       const built = tiles.get(tile.key);
-      if (!built) {
-        if (!building.has(tile.key)) wanted.push(tile);
-        continue;
-      }
+      if (built?.grown !== grown && !building.has(tile.key)) wanted.push(tile);
+      if (!built) continue;
       built.seenFrame = seenFrame;
       const nearestKm = Math.max(0, Math.hypot(...between(built.centreKm, camera)) - built.boundKm);
       if (built.count && nearestKm * 1000 < SCATTER_LAYERS[tile.layer].reachMetres) ready.push(Object.assign(built, { layer: tile.layer, nearestKm }));
@@ -92,7 +101,7 @@ export function createSurfaceDetails(release) {
     wanted.sort((a, b) => a.reachShare - b.reachShare);
     for (const tile of wanted.slice(0, Math.max(0, BUILDS_QUEUED - building.size))) {
       building.add(tile.key);
-      builder.postMessage({ ...tile, scatter: true, settingsCount, body, radiusKm });
+      builder.postMessage({ ...tile, scatter: true, grown, settingsCount, body, radiusKm });
     }
     return ready;
   }
@@ -127,5 +136,5 @@ export function createSurfaceDetails(release) {
     settings = null;
   }
 
-  return { visible, rebuild };
+  return { visible, rebuild, keepOffStreets };
 }

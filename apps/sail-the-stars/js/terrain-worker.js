@@ -1,13 +1,19 @@
+import { createPavedTest } from './city-blocks.js';
 import { drainedBy } from './drainage.js';
 import { buildRibbon } from './rivers.js';
 import { buildScatter } from './surface-scatter.js';
 import { buildPatch } from './terrain.js';
 
 const grounds = new Map();
+let cityLights = null;
 
 self.onmessage = ({ data }) => {
   if (data.ground) {
     grounds.set(data.body, data.ground);
+    return;
+  }
+  if (data.cityLights) {
+    cityLights = data.cityLights;
     return;
   }
   if (data.drain) {
@@ -20,8 +26,9 @@ self.onmessage = ({ data }) => {
     return;
   }
   if (data.scatter) {
-    const tile = buildScatter(grounds.get(data.body), data.radiusKm, data);
-    self.postMessage({ key: data.key, settingsCount: data.settingsCount, ...tile }, [tile.instances.buffer]);
+    const ground = grounds.get(data.body);
+    const tile = buildScatter(ground, data.radiusKm, data, data.grown ? createPavedTest(ground.cityLights ?? cityLights, data.grown, data.radiusKm) : undefined);
+    self.postMessage({ key: data.key, settingsCount: data.settingsCount, grown: data.grown, ...tile }, [tile.instances.buffer]);
     return;
   }
   const patch = buildPatch(grounds.get(data.body), data.radiusKm, data);
