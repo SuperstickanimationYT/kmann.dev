@@ -62,5 +62,5 @@ export function createMapSlots({ count = MAP_SLOTS, fetchMaps, upload, release, 
 
   const refill = () => Promise.all(slots.map(({ name }, index) => name && fill(index, name)));
 
-  return { approach, ignoreFetching, refill };
+  return { approach, ignoreFetching, refill, failedFor: (name) => unavailable.has(name) };
 }

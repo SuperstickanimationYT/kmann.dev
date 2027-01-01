@@ -21,7 +21,7 @@ import { eased, planGlide } from './glide-path.js';
 import { createRandom, randomSeed } from './random.js';
 import { adaptEyes, glareForRow, loadWarpOptics, rowForSpeed, WARP_SECONDS, warpStage } from './warp.js';
 import { guardGraphics } from './graphics-loss.js';
-import { hideLoading, showGraphicsGone, showGraphicsLost, showShadersReady } from './loading-screen.js';
+import { hideLoading, loadingShown, showGraphicsGone, showGraphicsLost, showGroundComing, showShadersReady } from './loading-screen.js';
 import { createRenderer } from './renderer.js';
 import { studioPanelOpen, toggleStudioPanel } from '../../../assets/js/studio.js';
 import { forgetCloudMaps, loadCloudMapsOf } from './clouds.js';
@@ -360,6 +360,7 @@ function resumeFromMenu() {
   eyeStars = null;
   setField(parked.fieldHeight);
   aimView();
+  awaitGround();
 }
 
 function showMenuStep(step) {
@@ -813,7 +814,10 @@ function setMode(name) {
   if (!mode.solarSystem) timePanel.hidden = true;
   longExposureField.hidden = !mode.longExposure;
   if (mode.rocket || agency.rocketOn()) agency.setRocket(mode.rocket);
-  if (mode.rocket) changeTime(keepForward);
+  if (mode.rocket) {
+    changeTime(keepForward);
+    awaitGround();
+  }
   showPanelAs(mode);
   exploreBrief.hidden = mode !== MODES.explore;
   spaceAgencyBrief.hidden = mode !== MODES.spaceAgency;
@@ -1978,15 +1982,45 @@ async function renewPicture() {
   eyeStarsChanged = true;
   viewChanged();
   if (photoLost) showStatus('The browser took the graphics away, and the photo with them.', 6);
+  awaitGround();
   startDrawing();
   onceDrawn(releaseTime);
 }
 
 const onceDrawn = (then) => requestAnimationFrame(() => requestAnimationFrame(() => {
   if (!drawing) return;
+  if (groundAwaited) {
+    onceDrawn(then);
+    return;
+  }
   hideLoading();
   then?.();
 }));
+
+const GROUND_TAKES_AT_MOST_MS = 20000;
+let groundAwaited = null;
+
+function awaitGround() {
+  groundAwaited = { since: null };
+}
+
+function groundComing(ground) {
+  if (!agency.standingOnGround()) return false;
+  if (ground) return !ground.finished;
+  const body = bodyNamed(solarFrame.holder);
+  return Boolean(body.ground || body.invented) && !groundFor(body) && !mapSlots.failedFor(body.name);
+}
+
+function coverComingGround(ground, now) {
+  if (!groundAwaited) return;
+  groundAwaited.since ??= now;
+  if (!groundComing(ground) || now - groundAwaited.since > GROUND_TAKES_AT_MOST_MS) {
+    groundAwaited = null;
+    return;
+  }
+  if (!loadingShown()) onceDrawn();
+  showGroundComing();
+}
 
 function startDrawing() {
   drawing = true;
@@ -2020,6 +2054,7 @@ function frame(now) {
     const view = eyeView();
     const shown = lineup ? lineupShown() : bodiesShown();
     const ground = lineup ? null : groundInView(shown);
+    coverComingGround(ground, now);
     mapSlots?.approach(approachedMapped(shown, view.pixelAngle));
     const lightning = lightningSeen(shown, paused() ? 0 : seconds);
     hearThunder(lightning);
@@ -2760,7 +2795,7 @@ function zoomWithKey(event) {
 
 const FLIGHT_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyF', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 window.addEventListener('keydown', (event) => {
-  if (!drawing) return;
+  if (!drawing || loadingShown()) return;
   if (event.target.closest?.('select, input, textarea')) return;
   if (agency.editing()) {
     if (event.code === 'Escape') agency.closeEditor();
@@ -2926,6 +2961,7 @@ const agency = createSpaceAgency({
   controlsTaken,
   aboveDock,
   aimView,
+  awaitGround,
   bodyNamed,
   clearGuides,
   edgeDirection,

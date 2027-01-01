@@ -887,6 +887,7 @@ export function createSpaceAgency(host) {
     rocket.spin = [0, 0, 0];
     const { holder, landedKm } = rocket.state;
     if (landedKm) {
+      host.awaitGround();
       faceDirection(fromBodyLocal(bodyNamed(holder), landedKm), bodyNamed(holder).north);
       setRotatingWith(holder);
     }

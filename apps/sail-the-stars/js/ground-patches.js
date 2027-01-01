@@ -192,7 +192,7 @@ export function createGroundPatches(release, releaseDetails, releaseRibbon, { re
       nextBuilder = (nextBuilder + 1) % BUILDERS;
     }
     evictUnseen();
-    return { drawn: seen.filter(withinView), beforeSun: seen.filter(beforeSun), casters, light, details: details.visible(ground, { withinView, beforeSun, light }), rivers: ribbons.visible(ground, { withinView, pixelAngle }), cities: cities.visible(ground, { withinView, beforeSun, light }) };
+    return { finished: wanted.every(({ early }) => early), drawn: seen.filter(withinView), beforeSun: seen.filter(beforeSun), casters, light, details: details.visible(ground, { withinView, beforeSun, light }), rivers: ribbons.visible(ground, { withinView, pixelAngle }), cities: cities.visible(ground, { withinView, beforeSun, light }) };
   }
 
   function rebuild() {
