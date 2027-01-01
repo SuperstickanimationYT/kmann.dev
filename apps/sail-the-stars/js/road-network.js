@@ -34,6 +34,8 @@ const SURFACE_FOOTPRINT_METRES = 4;
 const RAISED_METRES = 0.35;
 const BRIDGE_CLEARANCE_METRES = 7;
 const LEVELLED_STEPS = 5;
+const TEST_SQUARE_METRES = 64;
+const TEST_SQUARES_ACROSS = 1e6;
 const NEIGHBOURS = [[1, 0], [0, 1], [1, 1], [1, -1], [2, 1], [1, 2], [2, -1], [1, -2]].flatMap(([x, y]) => [[x, y], [-x, -y]]);
 
 const clamped = (value, low, high) => Math.min(high, Math.max(low, value));
@@ -44,7 +46,7 @@ function placeAt(radiusMetres, up) {
   return { anchor, offset: surface.map((value, axis) => value - anchor[axis] * ANCHOR_METRES) };
 }
 
-function groundAt(ground, radiusMetres, up, footprint, near) {
+export function groundAt(ground, radiusMetres, up, footprint, near) {
   const { anchor, offset } = placeAt(radiusMetres, up);
   return groundHeightMetres(ground, up, anchor, offset, footprint, near);
 }
@@ -301,21 +303,44 @@ export function buildRoad(ground, radiusKm, link) {
 
 export const roadsWithin = (roads, centre, reach) => roads.filter(({ centreKm, length }) => Math.hypot(...centreKm.map((value, axis) => value * 1000 - centre[axis])) < reach + length);
 
+const squaresAround = (low, high) => {
+  const [from, to] = [low, high].map((corner) => corner.map((value) => Math.floor(value / TEST_SQUARE_METRES)));
+  const keys = [];
+  for (let x = from[0]; x <= to[0]; x++) for (let y = from[1]; y <= to[1]; y++) keys.push(x * TEST_SQUARES_ACROSS + y);
+  return keys;
+};
+
 export function createRoadTest(roads, centre, reach) {
-  const pieces = roads.flatMap(({ points, count, centreKm, halfWidth }) => {
+  const middle = normalize(centre);
+  const aside = normalize(cross(middle, Math.abs(middle[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0]));
+  const ahead = cross(middle, aside);
+  const flat = (point) => [dot(point, aside), dot(point, ahead)];
+  const squares = new Map();
+  for (const { points, count, centreKm, halfWidth } of roads) {
     const from = centreKm.map((value, axis) => value * 1000 - centre[axis]);
-    const found = [];
-    for (let k = 0; k + 1 < count; k++) {
-      const [a, b] = [k, k + 1].map((step) => [0, 1, 2].map((axis) => points[step * 4 + axis] + from[axis]));
-      if (Math.hypot(...a) < reach + halfWidth + 2 * ROAD_STEP_METRES) found.push({ a, run: subtract(b, a), halfWidth: halfWidth + EMBANKMENT_RUN * Math.min(points[k * 4 + 3], VIADUCT_FROM_METRES) });
+    const placeOf = (step) => [0, 1, 2].map((axis) => points[step * 4 + axis] + from[axis]);
+    for (let k = 0, a = placeOf(0); k + 1 < count; k++) {
+      const b = placeOf(k + 1);
+      if (Math.hypot(...a) < reach + halfWidth + 2 * ROAD_STEP_METRES) {
+        const piece = { from: flat(a), run: flat(subtract(b, a)), halfWidth: halfWidth + EMBANKMENT_RUN * Math.min(points[k * 4 + 3], VIADUCT_FROM_METRES) };
+        const ends = [piece.from, flat(b)];
+        const edge = (most, side) => [0, 1].map((axis) => most(ends[0][axis], ends[1][axis]) + side * piece.halfWidth);
+        for (const key of squaresAround(edge(Math.min, -1), edge(Math.max, 1))) {
+          if (!squares.has(key)) squares.set(key, []);
+          squares.get(key).push(piece);
+        }
+      }
+      a = b;
     }
-    return found;
-  });
-  return (point, clearance) => pieces.some(({ a, run, halfWidth }) => {
-    const toPoint = subtract(point, a);
-    const share = clamped(dot(toPoint, run) / dot(run, run), 0, 1);
-    const apart = subtract(toPoint, scale(run, share));
-    const upward = normalize(add(centre, point));
-    return Math.hypot(...subtract(apart, scale(upward, dot(apart, upward)))) < halfWidth + clearance;
-  });
+  }
+  const touches = ({ from, run, halfWidth }, [x, y], clearance) => {
+    const [dx, dy] = [x - from[0], y - from[1]];
+    const share = clamped((dx * run[0] + dy * run[1]) / (run[0] * run[0] + run[1] * run[1]), 0, 1);
+    return Math.hypot(dx - share * run[0], dy - share * run[1]) < halfWidth + clearance;
+  };
+  return (point, clearance) => {
+    if (!squares.size) return false;
+    const at = flat(point);
+    return squaresAround(at.map((value) => value - clearance), at.map((value) => value + clearance)).some((key) => squares.get(key)?.some((piece) => touches(piece, at, clearance)));
+  };
 }

@@ -14,7 +14,7 @@ const WOBBLE_METRES = 420;
 const MOST_WOBBLE = 55;
 const WOBBLE_ORIGIN = 32;
 const STREET_HALF_METRES = 5.5;
-const ARTERIAL_HALF_METRES = 11;
+export const ARTERIAL_HALF_METRES = 11;
 export const COARSE_LIGHTS = 8;
 export const TOWN_OCTAVES = 4;
 export const TOWN_CONTRAST = 4.5;
@@ -374,6 +374,8 @@ function withoutWobble(plan, at, guess, steps) {
   }
   return turned;
 }
+
+export const cellsOfPlanned = (plan, at) => cellsFromTurned(plan, withoutWobble(plan, at, at, WOBBLE_UNDOING_STEPS));
 
 export function cellsOfFootprint(plan, { centre, half: [halfX, halfY] }) {
   const middle = withoutWobble(plan, centre, centre, WOBBLE_UNDOING_STEPS);

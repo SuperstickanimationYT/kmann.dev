@@ -15,7 +15,7 @@ const WALLS = { white: 0, cream: 1, brick: 2, concrete: 3, sand: 4, glass: 5 };
 const HOME_WALLS = [WALLS.white, WALLS.cream, WALLS.brick, WALLS.sand, WALLS.brick, WALLS.white, WALLS.cream, WALLS.concrete];
 const FLAT_WALLS = [WALLS.cream, WALLS.sand, WALLS.brick, WALLS.white, WALLS.concrete, WALLS.cream, WALLS.brick, WALLS.sand];
 const TOWER_WALLS = [WALLS.glass, WALLS.glass, WALLS.concrete, WALLS.glass, WALLS.sand, WALLS.white, WALLS.glass, WALLS.brick];
-const DISTRICT_BEND_REACH = 0.36;
+export const DISTRICT_BEND_REACH = 0.36;
 const FOOTPRINT_SEEN_METRES = 2;
 const LOWEST_ABOVE_WATER_METRES = 1;
 const STEEPEST_SLOPE = 0.45;
@@ -53,7 +53,7 @@ function placeAt(radiusMetres, up) {
   return { anchor, offset: surface.map((value, axis) => value - anchor[axis] * ANCHOR_METRES) };
 }
 
-function blocksAround(plan, low, high) {
+export function blocksAround(plan, low, high) {
   const corners = [0, 1, 2, 3].map((corner) => planned(plan, corner & 1 ? high[0] : low[0], corner >> 1 ? high[1] : low[1]));
   return [0, 1].map((axis) => {
     const values = corners.map((corner) => corner[axis]);

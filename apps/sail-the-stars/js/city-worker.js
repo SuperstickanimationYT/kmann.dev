@@ -1,5 +1,6 @@
 import { buildCityTile } from './city-blocks.js';
 import { readCityLights } from './city-lights.js';
+import { buildLanes } from './lanes.js';
 import { buildRoad, linksNear } from './road-network.js';
 
 const KEPT_ROADS = 300;
@@ -31,6 +32,11 @@ self.onmessage = async ({ data }) => {
     if (road) roads.set(key, road);
     if (roads.size > KEPT_ROADS) roads.delete(roads.keys().next().value);
     self.postMessage({ groundNumber, key, road });
+    return;
+  }
+  if (data.layer === 'streets') {
+    const lanes = buildLanes(ground, shown, radiusKm, data, [...roads.values()]);
+    self.postMessage({ key: data.key, grown: data.grown, groundNumber, ...lanes }, [lanes.lanePoints.buffer, lanes.cars.buffer]);
     return;
   }
   const tile = buildCityTile(ground, shown, radiusKm, data, [...roads.values()]);

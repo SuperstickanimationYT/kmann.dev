@@ -1,6 +1,6 @@
 import { ROAD_KINDS, STEPS_PER_SPAN } from './road-network.js';
-import { trafficOn, trafficShare } from './traffic.js';
-import { dot, normalize, subtract } from './vectors.js';
+import { trafficOn } from './traffic.js';
+import { dot, subtract } from './vectors.js';
 
 const NEAREST_REACH_KM = 15;
 const FARTHEST_REACH_KM = 42;
@@ -127,7 +127,7 @@ export function createRoads({ ask, release, onBuilt, onForgotten }) {
       seen.painted.push(...fine.filter(({ awayKm, boundKm }) => awayKm < reachKm && awayKm + 2 * boundKm > paintedFromKm));
       lit.push(...spansSeen(road, camera, withinView, (level, awayKm) => (road.stepMetres * STEPS_PER_SPAN * 2 ** level) / 1000 <= awayKm * LIGHTS_SPAN_PER_KM_AWAY).filter(({ awayKm }) => awayKm < reachKm));
     }
-    const traffic = trafficOn(lit, { sun, ms, up: normalize(ground.frame.up), share: trafficShare(ground.body, ms) });
+    const traffic = trafficOn(lit, ground, { sun, ms });
     seen.cars = traffic.filter(({ awayKm }) => awayKm < CARS_SEEN_KM);
     seen.lights = traffic.filter(({ dark }) => dark > 0);
     seen.solid.sort((a, b) => a.awayKm - b.awayKm);

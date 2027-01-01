@@ -1,5 +1,5 @@
 {
-  "bytes": 9893272,
+  "bytes": 9918461,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -90,6 +90,7 @@
     "js/bright-galaxy-catalogue.js",
     "js/building-view.js",
     "js/camera.js",
+    "js/car-shaders.js",
     "js/career.js",
     "js/cheats.js",
     "js/city-blocks.js",
@@ -140,6 +141,7 @@
     "js/kepler.js",
     "js/lambert.js",
     "js/lander-models.js",
+    "js/lanes.js",
     "js/lattice-noise.js",
     "js/launch-cost.js",
     "js/light-bending.js",
@@ -229,6 +231,8 @@
     "js/star-worker.js",
     "js/stars.js",
     "js/stellar-properties.js",
+    "js/street-view.js",
+    "js/streets.js",
     "js/sun-sight.js",
     "js/sunspots.js",
     "js/surface-details.js",

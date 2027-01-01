@@ -4817,19 +4817,24 @@ layout(location = 0) out vec4 outDetail;
 layout(location = 1) out vec4 outAlbedo;
 
 const float SAME_PLACE_LOG_DISTANCE = 0.1;
+const float UNBUILT_THROUGHOUT = 0.99;
 
 void main() {
   ivec2 tile = (ivec2(gl_FragCoord.xy) / ${REFRESHED_TILE_PIXELS}) & 1;
   if (tile.x + 2 * tile.y == uRefreshedTile) discard;
-  float distance = seenDistance(texelFetch(uGroundSurfaces, ivec2(gl_FragCoord.xy), 0));
+  uvec4 seen = texelFetch(uGroundSurfaces, ivec2(gl_FragCoord.xy), 0);
+  float distance = seenDistance(seen);
   vec3 fromPast = localRay() * distance + uPastShiftMetres;
   float ahead = dot(fromPast, uPastLocalForward);
   vec2 pastUv = vec2(dot(fromPast, uPastLocalRight), dot(fromPast, uPastLocalUp)) / (max(ahead, 1e-6) * uPastTanHalf) * 0.5 + 0.5;
   vec4 detail = textureLod(uPastDetail, pastUv, 0.0);
   bool outOfView = ahead <= 0.0 || any(lessThan(pastUv, vec2(0.0))) || any(greaterThan(pastUv, vec2(1.0)));
   if (outOfView || abs(detail.w - log2(length(fromPast))) > SAME_PLACE_LOG_DISTANCE) discard;
+  vec4 albedo = textureLod(uPastAlbedo, pastUv, 0.0);
+  bool building = seenBuilding(seen);
+  if (!building && albedo.a < UNBUILT_THROUGHOUT) discard;
   outDetail = vec4(detail.xyz, log2(distance));
-  outAlbedo = textureLod(uPastAlbedo, pastUv, 0.0);
+  outAlbedo = vec4(albedo.rgb, building ? 0.0 : 1.0);
 }`;
 
 export const GROUND_MATERIAL_FRAGMENT = `#version 300 es
@@ -4857,7 +4862,7 @@ void main() {
   GroundMaterial material = groundMaterial(up, offset, kind == WATER_KIND, surfaceGain, footprint, groundLocal(uBodySun[uGround].xyz));
   slope *= 1.0 - pavedShare;
   outColour = vec4(slope, material.kelvin > 0.0 ? material.kelvin : material.sunThroughClouds, log2(distance));
-  outAlbedo = vec4(material.albedo / BRIGHTEST_ALBEDO, 1.0);
+  outAlbedo = vec4(material.albedo / BRIGHTEST_ALBEDO, seenBuilding(seen) ? 0.0 : 1.0);
 }`;
 
 export const GROUND_LIGHT_FRAGMENT = `#version 300 es

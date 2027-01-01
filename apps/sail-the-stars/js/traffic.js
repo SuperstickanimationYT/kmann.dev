@@ -1,5 +1,5 @@
 import { ROAD_KINDS } from './road-network.js';
-import { dot } from './vectors.js';
+import { dot, normalize } from './vectors.js';
 
 const LANES = {
   motorway: [
@@ -10,7 +10,7 @@ const LANES = {
 };
 export const LANES_DRAWN = 4;
 const CARS_COUNTED_ROUND = 65536;
-const BUSY_BY_HOUR = [0.08, 0.05, 0.04, 0.05, 0.12, 0.35, 0.7, 0.95, 0.9, 0.7, 0.62, 0.64, 0.68, 0.68, 0.72, 0.82, 0.95, 1, 0.85, 0.62, 0.45, 0.35, 0.25, 0.15];
+const BUSY_BY_HOUR = [0.08, 0.05, 0.04, 0.05, 0.1, 0.25, 0.6, 0.95, 1, 0.75, 0.52, 0.5, 0.54, 0.52, 0.55, 0.7, 0.92, 1, 0.9, 0.58, 0.4, 0.3, 0.22, 0.14];
 const LIGHTS_ON_BELOW_SUN = 0.12;
 const ALL_LIGHTS_ON_BELOW_SUN = 0;
 const QUIETEST_ROAD = 0.35;
@@ -24,7 +24,7 @@ function hourAt(up, sun) {
   return (12 + (turned * 12) / Math.PI + 24) % 24;
 }
 
-export function trafficShare({ name }, ms) {
+function carsInvented({ name }, ms) {
   if (name !== 'Earth') return 1;
   const year = new Date(ms).getUTCFullYear();
   if (Number.isNaN(year)) return ms < 0 ? 0 : 1;
@@ -37,7 +37,7 @@ function busyAt(hour) {
   return BUSY_BY_HOUR[from] * (1 - share) + BUSY_BY_HOUR[(from + 1) % 24] * share;
 }
 
-const wrapped = (value, most) => ((value % most) + most) % most;
+export const wrapped = (value, most) => ((value % most) + most) % most;
 
 function laneSeen({ road, first, last }, { aside, metresPerSecond, metresApart }, direction, ms) {
   const [low, high] = [first, last].map((step) => step * road.stepMetres);
@@ -47,11 +47,17 @@ function laneSeen({ road, first, last }, { aside, metresPerSecond, metresApart }
   return { from, start: number * metresApart + driven - from, number: wrapped(number, CARS_COUNTED_ROUND), aside: aside * direction, metresApart, count: Math.ceil((high - low) / metresApart) + 2 };
 }
 
-export function trafficOn(spans, { sun, ms, up, share }) {
-  if (share <= 0) return [];
-  const sunHeight = dot(sun, up);
-  const dark = Math.min(1, Math.max(0, (LIGHTS_ON_BELOW_SUN - sunHeight) / (LIGHTS_ON_BELOW_SUN - ALL_LIGHTS_ON_BELOW_SUN)));
-  const busy = busyAt(hourAt(up, sun)) * share;
+export function conditionsAt({ body, frame }, { sun, ms }) {
+  const up = normalize(frame.up);
+  return {
+    dark: Math.min(1, Math.max(0, (LIGHTS_ON_BELOW_SUN - dot(sun, up)) / (LIGHTS_ON_BELOW_SUN - ALL_LIGHTS_ON_BELOW_SUN))),
+    busy: busyAt(hourAt(up, sun)) * carsInvented(body, ms),
+  };
+}
+
+export function trafficOn(spans, ground, { sun, ms }) {
+  const { dark, busy } = conditionsAt(ground, { sun, ms });
+  if (!busy) return [];
   return spans.map((span) => {
     const { road, first, last } = span;
     const lanes = LANES[road.kind].flatMap((lane) => [1, -1].map((direction) => laneSeen(span, lane, direction, ms)));
