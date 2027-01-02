@@ -4132,6 +4132,13 @@ vec3 groundLamps(vec3 up, vec3 fromCamera, float footprint, float facing, float 
   return glow.r <= 0.004 ? glow : glow * cityLampsShare(up, fromCamera, footprint, facing);
 }
 
+const float OVERCAST_SHARE_OF_CLEAR_LIGHT = 0.25;
+
+vec3 skylightUnderCloud(vec3 clearSkylight, vec3 clearSunlight, float skyDome, float hiddenByCloud) {
+  float overcast = dot(clearSkylight + clearSunlight, LUMINANCE) * pow(OVERCAST_SHARE_OF_CLEAR_LIGHT, HAZE_DISPLAY_GAMMA);
+  return mix(clearSkylight, max(vec3(overcast * skyDome), clearSkylight), hiddenByCloud);
+}
+
 vec3 lightMaterial(GroundMaterial material, vec3 up, vec3 normal, bool water, float t, float footprint, vec3 ray, vec3 sun, vec3 upHere, float sunVisible) {
   vec3 seaAlbedo = groundInvented() ? INVENTED_OCEAN : OCEAN_ALBEDO;
   if (freshWater.x >= 0.0) seaAlbedo = mix(seaAlbedo, freshWater, smoothstep(0.0, RIVER_MEETS_SEA_METRES, riverLevel));
@@ -4142,6 +4149,7 @@ vec3 lightMaterial(GroundMaterial material, vec3 up, vec3 normal, bool water, fl
   float skyDome = 0.5 + 0.5 * dot(normal, up);
   vec3 ambient = uGroundAir.w > 0.0 ? uGroundAir.rgb * (CLEAR_SKY_LIGHT + OVERCAST_SKY_LIGHT * uGroundOvercast * skyDome) * smoothstep(-0.15, 0.1, sunHeight) * skylightLeft() : vec3(0.0);
   if (onBuilding) ambient += STREET_BOUNCE * (0.5 - 0.5 * dot(normal, up)) * max(sunHeight, 0.0) * sunlight * (1.0 - uGroundOvercast) * material.sunThroughClouds;
+  if (cloudsHere()) ambient = skylightUnderCloud(ambient, max(sunHeight, 0.0) * sunlight, skyDome, (1.0 - material.sunThroughClouds) * (1.0 - cloudSheetShare()));
   vec4 greySky = greySkyUnderRain(up, sun, footprint);
   ambient = mix(ambient, greySky.rgb * skyDome, greySky.a);
   vec3 lit;
