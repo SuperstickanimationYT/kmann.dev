@@ -11,7 +11,8 @@ import { recentSelections, rememberSelection } from './recent-selections.js';
 import { pickMenuScene, turnedApart } from './menu-scene.js';
 import { DEFAULT_MODE, MENU_SCENE, MODES, modeFromName } from './modes.js';
 import { plumeClock } from './enceladus-plumes.js';
-import { approachedMapped, createMapSlots } from './map-slots.js';
+import { createLoadOnce } from './load-once.js';
+import { approachedBodies, createMapSlots } from './map-slots.js';
 import { canLineUp, LINEUP_FIELD_HEIGHT, lineUp, lineupInView, ORBIT_SAMPLE_MS } from './lineup.js';
 import { KOTO_GARDEN } from './music/koto-garden.js';
 import { createMusicPlayer } from './music/player.js';
@@ -321,12 +322,21 @@ function newGame(seed = randomSeed(), modeName = modeSelect.value) {
 
 let menu = null;
 let lastMenuScene = null;
+const VISITED_STORAGE_KEY = 'sail-the-stars-visited';
 
 const menuView = () => menu.scene.frame(placeBodies(simNow()), view.width / view.height);
 
+function isFirstVisit() {
+  try {
+    if (localStorage.getItem(VISITED_STORAGE_KEY)) return false;
+    localStorage.setItem(VISITED_STORAGE_KEY, 'yes');
+  } catch {}
+  return true;
+}
+
 function chooseMenuScene() {
   const ownMs = ownSimNow();
-  const scene = pickMenuScene(placeBodies(ownMs), lastMenuScene);
+  const scene = pickMenuScene(placeBodies(ownMs), lastMenuScene, { firstVisit: isFirstVisit() });
   lastMenuScene = scene;
   const clock = scene.clock?.(ownMs, placeBodies) ?? (agency.rocketOn() ? { simMs: ownMs, simPerReal: 1 } : null);
   if (clock) changeTime(() => borrowClock(clock.simMs, clock.simPerReal));
@@ -1314,16 +1324,20 @@ function startWarp(lightYears, destination) {
   clearGuides();
 }
 
-function destinationNamed(name) {
+function listedNamed(name) {
   const wanted = name.trim().toLowerCase();
-  const place = destinations().find((listed) => [listed.name, listed.iauName].some((called) => called?.toLowerCase() === wanted));
+  return destinations().find((listed) => [listed.name, listed.iauName].some((called) => called?.toLowerCase() === wanted));
+}
+
+function destinationNamed(name) {
+  const place = listedNamed(name);
   return place?.now ? place.now() : place;
 }
 
 function selectNamed(name) {
   const destination = destinationNamed(name);
   if (!destination) {
-    showStatus(`Nowhere called "${name}" on the list.`);
+    showStatus(listedNamed(name)?.notYet ?? `Nowhere called "${name}" on the list.`);
     return false;
   }
   choose(pickFor(destination));
@@ -1579,7 +1593,6 @@ function enterSystem(entered) {
   solarBodiesPlacedMs = simNow();
   solarBodies = system.place(solarBodiesPlacedMs);
   solarCraft = system === SOLAR_SYSTEM ? placeSpacecraft(solarBodiesPlacedMs, solarBodies) : [];
-  loadCloudMapsOf(solarBodies, SIMULATED_CLOUD_SIZE, (layer, image) => renderer.loadSimulatedClouds(layer, image), () => showStatus('A cloud map failed to load; some planets show no clouds.'));
 }
 
 const holders = () => [...solarBodies, ...solarCraft.filter(({ landed }) => !landed)];
@@ -2027,30 +2040,54 @@ function eyeView() {
   };
 }
 
-function loadPictures() {
-  const planets = new URL('data/planets/', window.location.href);
-  return Promise.allSettled([
-    loadWarpOptics('data/warp-optics.bin').then((optics) => {
+const warpPictures = createLoadOnce(() =>
+  loadWarpOptics('data/warp-optics.bin')
+    .then((optics) => {
       warpOptics = optics;
       renderer.loadWarpTable(optics);
-    }),
+    })
+    .catch(() => showStatus('The view from a warp bubble failed to load; the ship cannot warp.')));
+
+const spacecraftPaths = createLoadOnce(() =>
+  loadSpacecraft(new URL('data/', window.location.href), groundFor).catch(() => showStatus('Spacecraft paths failed to load; only landers and rovers show.')));
+
+const earthSky = createLoadOnce(() => {
+  const planets = new URL('data/planets/', window.location.href);
+  const stormTracks = loadStormTracks(planets).catch(() => showStatus('The storm tracks failed to load; Earth shows no hurricanes.'));
+  return Promise.all([
+    Promise.all([loadCloudMap(planets, CLOUD_MAP_SIZE), stormTracks])
+      .then(([images]) => {
+        renderer.loadCloudMap(images);
+        thunderstorms.readClouds(images);
+        tornadoes.readTowers(thunderstorms.towers());
+      })
+      .catch(() => showStatus("Earth's cloud map failed to load; Earth shows no clouds.")),
+    loadCityLights(planets, renderer.widestTexture)
+      .then((image) => renderer.loadCityLights(image))
+      .catch(() => showStatus("Earth's city lights failed to load; its night side stays dark.")),
+  ]);
+});
+
+function loadForSailing() {
+  warpPictures.start();
+  spacecraftPaths.start();
+}
+
+function loadForApproached(bodies) {
+  const mapped = bodies.filter(({ map }) => map).map(({ name }) => name);
+  mapSlots?.approach(mapped);
+  if (mapped.includes('Earth')) earthSky.start();
+  loadCloudMapsOf(bodies, SIMULATED_CLOUD_SIZE, (layer, image) => renderer.loadSimulatedClouds(layer, image), () => showStatus('A cloud map failed to load; some planets show no clouds.'));
+}
+
+function loadPictures() {
+  return Promise.allSettled([
     loadMappedDust(new URL('data/dust/', window.location.href))
       .then((dust) => renderer.loadMappedDust(dust))
       .catch(() => showStatus('The 3D dust map failed to load; dust near the Sun is made up.')),
     loadRingProfile(new URL('data/rings/', window.location.href))
       .then((profile) => renderer.loadRingProfile(profile))
       .catch(() => showStatus("Saturn's ring profile failed to load; its rings are hidden.")),
-    loadCloudMap(planets, CLOUD_MAP_SIZE)
-      .then((images) => {
-        renderer.loadCloudMap(images);
-        thunderstorms.readClouds(images);
-        tornadoes.readTowers(thunderstorms.towers());
-      })
-      .catch(() => showStatus("Earth's cloud map failed to load; Earth shows no clouds.")),
-    loadStormTracks(planets).catch(() => showStatus('The storm tracks failed to load; Earth shows no hurricanes.')),
-    loadCityLights(planets, renderer.widestTexture)
-      .then((image) => renderer.loadCityLights(image))
-      .catch(() => showStatus("Earth's city lights failed to load; its night side stays dark.")),
   ]);
 }
 
@@ -2060,7 +2097,7 @@ function refurnish() {
   forgetCloudMaps();
   inventedGround = null;
   groundPatches.rebuild();
-  return Promise.all([loadPictures(), mapSlots.refill()]);
+  return Promise.all([loadPictures(), warpPictures.repeat(), earthSky.repeat(), mapSlots.refill()]);
 }
 
 function putMovesOffBy(ms) {
@@ -2164,7 +2201,8 @@ function frame(now) {
     const shown = lineup ? lineupShown() : bodiesShown();
     const ground = lineup ? null : groundInView(shown);
     coverComingGround(ground, now);
-    mapSlots?.approach(approachedMapped(shown, view.pixelAngle));
+    if (!menu) loadForSailing();
+    loadForApproached(approachedBodies(shown, view.pixelAngle));
     const lightning = lightningSeen(shown, paused() ? 0 : seconds);
     hearThunder(lightning);
     redrawTurnedSky();
@@ -2631,7 +2669,12 @@ function nearestTornado() {
   const ms = simNow();
   const earth = (system === SOLAR_SYSTEM && solarBodies && bodyNamed('Earth')) || placedNow({ name: 'Earth' });
   const fromEarth = solarFrame && system === SOLAR_SYSTEM ? subtract(cameraFromSunKm(), earth.fromSunKm) : subtract(game.camera, earth.centre);
-  return tornadoes.worthVisitingFrom(normalize(toBodyLocal(earth, fromEarth)), ms);
+  const found = tornadoes.worthVisitingFrom(normalize(toBodyLocal(earth, fromEarth)), ms);
+  if (!found) {
+    mapSlots.approach(['Earth']);
+    earthSky.start();
+  }
+  return found;
 }
 
 function tornadoOffsetPc(destination) {
@@ -3257,7 +3300,6 @@ if (rendererProblem) {
   document.addEventListener('visibilitychange', () => document.hidden && agency.keepFlightForReload());
   resize();
   loadPictures();
-  loadSpacecraft(new URL('data/', window.location.href), groundFor).catch(() => showStatus('Spacecraft paths failed to load; only landers and rovers show.'));
   groundPatches = createGroundPatches(renderer.releasePatch, renderer.releaseDetails, renderer.releaseRibbon, { release: renderer.releaseCityTile, releaseRoad: renderer.releaseRoad, lightsPicture: cityLightsPicture(renderer.widestTexture) });
   mapSlots = createMapSlots({
     fetchMaps: (name) => fetchBodyMaps(new URL('data/planets/', window.location.href), name, renderer.widestTexture),
@@ -3272,7 +3314,6 @@ if (rendererProblem) {
     },
     failed: (name) => showStatus(`${name}'s map failed to load; it shows a placeholder surface.`),
   });
-  mapSlots.approach(['Earth']);
   loadNearbyStars('data/nearby-stars.bin', 'data/nearby-star-names.json').then((stars) => {
     catalogue = stars;
     nearby = [...withExoplanetHosts(stars), ...PULSAR_HOSTS.map(({ catalogueStar }) => catalogueStar), ...KNOWN_BLACK_HOLES.map(({ name }) => systemNamed(name).catalogueStar)];

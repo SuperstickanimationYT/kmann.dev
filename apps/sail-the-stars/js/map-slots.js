@@ -3,13 +3,12 @@ export const APPROACH_PIXELS = 4;
 
 const EMPTY = { name: null, seenAt: -Infinity };
 
-export const approachedMapped = (shown, pixelAngle) =>
+export const approachedBodies = (shown, pixelAngle) =>
   (shown ?? [])
-    .filter(({ body }) => body.map)
-    .map(({ body, offsetKm }) => ({ name: body.name, pixels: (2 * body.radiusKm) / Math.hypot(...offsetKm) / pixelAngle }))
+    .map(({ body, offsetKm }) => ({ body, pixels: (2 * body.radiusKm) / Math.hypot(...offsetKm) / pixelAngle }))
     .filter(({ pixels }) => pixels >= APPROACH_PIXELS)
     .sort((a, b) => b.pixels - a.pixels)
-    .map(({ name }) => name);
+    .map(({ body }) => body);
 
 export function createMapSlots({ count = MAP_SLOTS, fetchMaps, upload, release, failed }) {
   const slots = Array.from({ length: count }, () => EMPTY);

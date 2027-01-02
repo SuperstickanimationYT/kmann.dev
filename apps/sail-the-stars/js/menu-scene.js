@@ -131,14 +131,14 @@ const MARS_SPIN_PER_REAL_SECOND = (MARS_DAY.spinHours * 3600) / MARS_DAY.realSec
 
 const MENU_SCENES = [
   { frame: earthNight },
-  { frame: marsDay, clock: (ownMs) => ({ simMs: ownMs, simPerReal: MARS_SPIN_PER_REAL_SECOND }) },
+  { frame: marsDay, downloadsLittle: true, clock: (ownMs) => ({ simMs: ownMs, simPerReal: MARS_SPIN_PER_REAL_SECOND }) },
   { frame: totalEclipse, clock: (ownMs, placeAt) => ({ simMs: midTotality(placeAt), simPerReal: 0 }) },
-  { frame: saturnCrescent },
+  { frame: saturnCrescent, downloadsLittle: true },
   { frame: earthrise, suits: (bodies) => earthLitShareFromMoon(bodies) >= EARTHRISE.leastLitShare },
 ];
 
-export function pickMenuScene(bodies, last, random = Math.random) {
-  const fitting = MENU_SCENES.filter((scene) => scene !== last && (scene.suits?.(bodies) ?? true));
+export function pickMenuScene(bodies, last, { firstVisit = false, random = Math.random } = {}) {
+  const fitting = MENU_SCENES.filter((scene) => scene !== last && (scene.downloadsLittle || !firstVisit) && (scene.suits?.(bodies) ?? true));
   return fitting[Math.floor(random() * fitting.length)];
 }
 
