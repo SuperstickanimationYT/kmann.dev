@@ -319,7 +319,7 @@ export function createGasView(gl, emptyVao, noise) {
       });
       gl.bindVertexArray(emptyVao);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-      layOver(fitted, { craftOn: solids.length && coarseness > 1, groundDepth: coarseness > 1 ? scene.groundDepth : null, depths: depthsSpanned(gas.corners), drawInto, box, coarseness, filled, clearToGas });
+      layOver(fitted, { laidOver: made.laidOver ?? laidOver, uniforms, craftOn: solids.length && coarseness > 1, groundDepth: coarseness > 1 ? scene.groundDepth : null, depths: depthsSpanned(gas.corners), drawInto, box, coarseness, filled, clearToGas });
       if (veils) {
         veiled = { box, coarseness, filled };
         gl.scissor(0, 0, width, height);
@@ -330,8 +330,8 @@ export function createGasView(gl, emptyVao, noise) {
     gl.activeTexture(gl.TEXTURE0);
   }
 
-  function layOver({ texture, craftDepth }, { craftOn, groundDepth, depths, drawInto, box, coarseness, filled, clearToGas }) {
-    const program = laidOver.finish();
+  function layOver({ texture, craftDepth }, { laidOver: chosen, uniforms, craftOn, groundDepth, depths, drawInto, box, coarseness, filled, clearToGas }) {
+    const program = chosen.finish();
     gl.bindFramebuffer(gl.FRAMEBUFFER, drawInto);
     gl.scissor(...box);
     gl.useProgram(program.program);
@@ -339,7 +339,7 @@ export function createGasView(gl, emptyVao, noise) {
     bindTo(GAS_UNITS.veil, clearToGas);
     bindTo(GAS_UNITS.craftDepth, craftDepth);
     bindTo(GAS_UNITS.field, groundDepth);
-    setUniforms(gl, program, { uGas: { int: GAS_UNITS.groundDepth }, uGroundDepth: { int: GAS_UNITS.field }, uGroundOn: groundDepth ? 1 : 0, uGasDepths: depths, uClearToGas: { int: GAS_UNITS.veil }, uCraftDepth: { int: GAS_UNITS.craftDepth }, uCraftOn: craftOn ? 1 : 0, uCloudsBefore: clearToGas ? 1 : 0, uBoxCorner: box.slice(0, 2), uCoarseness: coarseness, uFilled: filled });
+    setUniforms(gl, program, { ...uniforms, uGas: { int: GAS_UNITS.groundDepth }, uGroundDepth: { int: GAS_UNITS.field }, uGroundOn: groundDepth ? 1 : 0, uGasDepths: depths, uClearToGas: { int: GAS_UNITS.veil }, uCraftDepth: { int: GAS_UNITS.craftDepth }, uCraftOn: craftOn ? 1 : 0, uCloudsBefore: clearToGas ? 1 : 0, uBoxCorner: box.slice(0, 2), uCoarseness: coarseness, uFilled: filled });
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
