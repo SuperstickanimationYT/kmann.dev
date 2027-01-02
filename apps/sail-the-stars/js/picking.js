@@ -267,6 +267,7 @@ function bodyFacts(pick) {
 }
 
 const MS_PER_MINUTE = 60000;
+const MS_PER_HOUR = 60 * MS_PER_MINUTE;
 
 function tornadoStage({ startsMs, endsMs }, ms) {
   const minutes = (until) => `${Math.max(1, Math.round((until - ms) / MS_PER_MINUTE))} min`;
@@ -284,6 +285,26 @@ function tornadoFacts({ tornado, distanceKm, nowMs }) {
       tornadoStage(tornado, nowMs),
     ],
     note: nowMs >= tornado.endsMs ? 'Select "Nearest tornado" again to find the next one.' : undefined,
+  };
+}
+
+function showerStage({ startsMs, endsMs, wetnessAt }, ms) {
+  const hours = (until) => `${Math.max(0.1, (until - ms) / MS_PER_HOUR).toFixed(1)} h`;
+  if (ms < startsMs) return ['Forms in', hours(startsMs)];
+  return ms < endsMs ? ['Lasts another', hours(endsMs)] : ['Now', wetnessAt(ms) > 0 ? 'over, but the ground is still wet' : 'over, and the ground is dry again'];
+}
+
+function showerFacts({ shower, distanceKm, nowMs }) {
+  return {
+    title: 'Methane shower',
+    kind: 'Made-up shower on Titan',
+    facts: [
+      ['Distance', formatKm(distanceKm)],
+      ['Width', `about ${Number((2 * shower.radiusKm).toPrecision(2))} km`],
+      ['Drops', 'liquid methane, falling at 1.6 m/s'],
+      showerStage(shower, nowMs),
+    ],
+    note: nowMs >= shower.endsMs ? 'Select "Nearest methane shower" again to find the next one.' : undefined,
   };
 }
 
@@ -326,6 +347,7 @@ export function describePick(pick) {
   if (pick.hostData?.pulsar) return pulsarFacts({ name: pick.name, iauName: pick.iauName, pulsar: pick.hostData.pulsar, radiusKm: pick.radiusKm, distance: formatDistance(pick.distance), planets: pick.hostData.planets, beamHere: pick.beamHere });
   if (pick.kind === 'body') return bodyFacts(pick);
   if (pick.kind === 'tornado') return tornadoFacts(pick);
+  if (pick.kind === 'shower') return showerFacts(pick);
   if (pick.kind === 'galaxy' || pick.kind === 'nebula') return deepSkyFacts(pick);
   return pick.hostData?.hole ? holeFacts(pick) : starFacts(pick);
 }

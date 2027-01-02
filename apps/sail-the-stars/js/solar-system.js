@@ -624,6 +624,11 @@ function eclipsersOf(body, bodies) {
 
 export const planetFromSunKm = (name, ms) => scale(eclipticToFrame(planetOffsetAu(name, (ms - J2000_MS) / MS_PER_DAY / DAYS_PER_CENTURY)), KM_PER_AU);
 
+export function sunLatitudeOn(name, ms) {
+  const { pole, parent } = BODIES.find((body) => body.name === name);
+  return Math.asin(-dot(equatorialToFrame(equatorialDirection(...pole)), normalize(planetFromSunKm(parent ?? name, ms))));
+}
+
 const PLANET_NAMES = Object.keys(PLANET_ORBITS);
 const SATELLITE_NAMES = Object.keys(SATELLITE_ORBITS);
 const placedWith = (names) => ({ planets: PLANET_NAMES.filter((name) => names.includes(name)), satellites: SATELLITE_NAMES.filter((name) => names.includes(name) || names.includes(parentOf(name))) });

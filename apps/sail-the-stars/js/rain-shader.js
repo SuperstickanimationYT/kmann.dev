@@ -3,6 +3,7 @@ export const RAIN_CLOUD_TOPS = [0.15, 0.5];
 export const RAIN_FROM_SLAB_SHARE = 0.12;
 
 export const CLOUD_NEARBY_REACH_KM = 800;
+export const WET_PATCHES_SHOWN = 6;
 
 export const CLOUD_NEARBY_PLACE = `
 const float CLOUD_NEARBY_FINE_KM = 40.0;
@@ -196,4 +197,66 @@ vec3 rainedOn(vec3 albedo, vec3 up, vec3 offset, vec3 sun, float footprint) {
   float snow = snowShare(seaLevelCelsius(up.z, sun.z), heightKm);
   vec3 wet = albedo * mix(1.0, WET_GROUND_BRIGHTNESS, smoothstep(GROUND_WET_FROM.x, GROUND_WET_FROM.y, rain) * (1.0 - snow));
   return mix(wet, vec3(FRESH_SNOW_ALBEDO), snow * smoothstep(GROUND_SNOWY_FROM.x, GROUND_SNOWY_FROM.y, rain));
+}`;
+
+export const METHANE_WET_GROUND = `
+uniform int uWetPatches;
+uniform vec4 uWetPatch[${WET_PATCHES_SHOWN}];
+const float METHANE_DARKENS = 0.5;
+const ivec2 WET_EDGE_OCTAVES = ivec2(2, 5);
+const vec2 WET_EDGE_WEIGHTS = vec2(0.48, 0.27);
+const float WET_EDGE_MOST_UNEVEN = 0.25;
+const ivec2 PUDDLE_OCTAVES = ivec2(12, 14);
+const vec2 PUDDLE_WEIGHTS = vec2(0.43, 0.3);
+const vec2 PUDDLES_FILL_ABOVE = vec2(0.56, 0.575);
+const float PUDDLES_DARKEN = 0.65;
+const float PUDDLES_FROM_AFAR = 0.25;
+const float METHANE_FRESNEL_HEAD_ON = 0.04;
+const float SKY_IN_PUDDLES = 0.55;
+const float DAMP_GROUND_SHINE = 0.2;
+
+float unevennessOf(ivec2 octaves, vec2 weights, int seed, vec3 offset, float footprint) {
+  float total = 0.0;
+  for (int k = 0; k < 2; k++) {
+    float cell = ANCHOR_METRES / float(2 << octaves[k]);
+    float shown = octaveFade(cell, footprint);
+    if (shown > 0.0) total += weights[k] * shown * (valueOnTurnedLattice(GRAIN_LATTICE_TURNS[k], octaves[k], offset, cell, seed + k) - 0.5);
+  }
+  return total;
+}
+
+float wetnessOfPatches(vec3 up, float unevenness) {
+  float wetness = 0.0;
+  for (int k = 0; k < uWetPatches; k++) {
+    float radiusKm = length(uWetPatch[k].xyz);
+    float apart = distance(up, uWetPatch[k].xyz / radiusKm) * uGroundRadius / radiusKm;
+    wetness = max(wetness, uWetPatch[k].w * (1.0 - smoothstep(0.65, 1.1, apart + 1.7 * unevenness)));
+  }
+  return wetness;
+}
+
+float methaneWetness(vec3 up, vec3 offset, float footprint) {
+  if (wetnessOfPatches(up, -WET_EDGE_MOST_UNEVEN) <= 0.0) return 0.0;
+  if (wetnessOfPatches(up, WET_EDGE_MOST_UNEVEN) >= 1.0) return 1.0;
+  float unevenness = unevennessOf(WET_EDGE_OCTAVES, WET_EDGE_WEIGHTS, 990, offset, footprint);
+  float wetness = wetnessOfPatches(up, unevenness);
+  float stillDamp = smoothstep(0.05, 0.7, wetness + 1.2 * unevenness * (1.0 - wetness));
+  return stillDamp * mix(0.5, 1.0, wetness) * smoothstep(0.0, 0.1, wetness);
+}
+
+float puddles(vec3 offset, float footprint) {
+  float shown = octaveFade(ANCHOR_METRES / float(4 << PUDDLE_OCTAVES.x), footprint);
+  if (shown <= 0.0) return PUDDLES_FROM_AFAR;
+  float level = 0.5 + unevennessOf(PUDDLE_OCTAVES, PUDDLE_WEIGHTS, 995, offset, footprint);
+  return mix(PUDDLES_FROM_AFAR, smoothstep(PUDDLES_FILL_ABOVE.x, PUDDLES_FILL_ABOVE.y, level), shown);
+}
+
+vec3 wetWithMethane(vec3 lit, vec3 up, vec3 normal, vec3 offset, vec3 ray, vec3 sun, float footprint) {
+  float wetness = wetnessOfPatches(up, 0.0);
+  if (wetness <= 0.0) return lit;
+  float settles = openGround ? smoothstep(0.5, 0.9, wetness) * smoothstep(0.88, 0.95, dot(normal, up)) : 0.0;
+  float puddle = settles > 0.0 ? settles * puddles(offset, footprint) : 0.0;
+  vec3 surface = normalize(mix(normal, up, puddle));
+  float fresnel = METHANE_FRESNEL_HEAD_ON + (1.0 - METHANE_FRESNEL_HEAD_ON) * pow(1.0 - clamp(dot(-ray, surface), 0.0, 1.0), 5.0);
+  return mix(lit * (1.0 - PUDDLES_DARKEN * puddle), uGroundAir.rgb * SKY_IN_PUDDLES * smoothstep(-0.15, 0.05, dot(sun, up)) * skylightLeft(), fresnel * wetness * mix(DAMP_GROUND_SHINE, 1.0, puddle));
 }`;

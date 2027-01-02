@@ -6,7 +6,7 @@ import { STAR_FORMATION_GAS_POWER, STAR_FORMATION_PER_YOUNG_AT_SUN, SUN_POSITION
 import { GIANT_FACE_OVERSCAN, GIANT_FACE_SIZE } from './giant-shader.js';
 import { TOWN_CONTRAST, TOWN_OCTAVES } from './city-plan.js';
 import { CITY_GROUND } from './city-shader.js';
-import { CLOUD_NEARBY_PLACE, RAIN_CURTAINS, RAIN_SEEN, RAIN_UNDER_CLOUDS, SNOWFALL, WET_GROUND } from './rain-shader.js';
+import { CLOUD_NEARBY_PLACE, METHANE_WET_GROUND, RAIN_CURTAINS, RAIN_SEEN, RAIN_UNDER_CLOUDS, SNOWFALL, WET_GROUND } from './rain-shader.js';
 import { SHADOW_MAP_SIZE } from './ground-patches.js';
 import { giantCellsGlsl } from './giant-cells.js';
 import { GRANULES_GLSL } from './granules.js';
@@ -4097,6 +4097,7 @@ const float BRIGHTEST_ALBEDO = ${BRIGHTEST_ALBEDO.toFixed(1)};
 
 ${WET_GROUND}
 ${CITY_GROUND}
+${METHANE_WET_GROUND}
 
 struct GroundMaterial {
   vec3 albedo;
@@ -4115,6 +4116,7 @@ GroundMaterial groundMaterial(vec3 up, vec3 offset, bool water, float surfaceGai
   albedo = cityPainted(albedo, up, offset - uGroundFromAnchor, footprint);
   albedo *= 1.0 + GROUND_GRAIN * grainAt(offset, footprint);
   albedo = rainedOn(albedo, up, offset, sun, footprint);
+  albedo *= 1.0 - METHANE_DARKENS * methaneWetness(up, offset, footprint);
   float kelvin = painted.a * HOTTEST_GROUND_KELVIN;
   bool glows = invented && uBodyMap[uGround].z > HOT_PLANET_KELVIN && kelvin > COOLEST_GLOW_KELVIN;
   return GroundMaterial(albedo, glows ? lavaKelvin(kelvin, offset, footprint) : 0.0, throughClouds);
@@ -4150,6 +4152,7 @@ vec3 lightMaterial(GroundMaterial material, vec3 up, vec3 normal, bool water, fl
     lit = mix(lit, FOAM_ALBEDO * (max(sunHeight, 0.0) * sunlight * shadow + ambient), seaFoam);
   } else {
     lit = albedo * (reflectedTowardViewer(uGround, normal, sun, -ray) * sunlight * shadow + ambient);
+    lit = wetWithMethane(lit, up, normal, uGroundFromAnchor + ray * t * 1000.0, ray, sun, footprint);
   }
   vec3 ownTint = ownSunTint(uGround);
   lit = lit * ownTint + (water ? seaAlbedo : albedo) * otherSunsOnGround(normal, up);
@@ -5004,6 +5007,7 @@ void main() {
   vec3 normal = seenNormal(seen);
   vec3 meshNormal = kind == ROCK_KIND ? seenSmoothRockNormal(seen) : normal;
   bool water = kind == WATER_KIND;
+  openGround = kind == GROUND_KIND;
   if (kind == ROCK_KIND) surfaceTint = vec4(uRockTint * seenShade(seen), uRockGreyness);
   else if (seenBuilding(seen)) {
     onBuilding = true;

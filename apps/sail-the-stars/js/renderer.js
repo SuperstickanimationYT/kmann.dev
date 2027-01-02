@@ -34,7 +34,8 @@ import { createCraftView } from './craft-view.js';
 import { createAuroraView } from './auroras.js';
 import { createLightningView } from './lightning-view.js';
 import { CLOUD_NEARBY_REACH_KM, RAIN_FROM_SLAB_SHARE } from './rain-shader.js';
-import { createRainView } from './rain-view.js';
+import { createRainView, METHANE_RAIN } from './rain-view.js';
+import { createShowerView } from './shower-view.js';
 import { createGasView } from './gas-view.js';
 import { createTornadoView } from './tornado-view.js';
 import { createSea } from './sea-waves.js';
@@ -381,6 +382,8 @@ function groundUniforms(ground, shown) {
     uGroundCameraUp: ground.frame.up,
     uGroundCameraUv: mapCoordinates(ground.frame.up),
     uGroundBlend: ground.blend,
+    uWetPatches: { int: ground.wetPatches.length },
+    ...(ground.wetPatches.length && { uWetPatch: { vec4s: ground.wetPatches.map(({ up, radiusKm, wetness }) => [...scale(up, radiusKm), wetness]) } }),
   };
 }
 
@@ -1056,6 +1059,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   const gasView = createGasView(gl, emptyVao, cloudNoiseTexture);
   const craftView = createCraftView(gl, emptyVao, gasView);
   const tornadoView = createTornadoView(gl, gasView);
+  const showerView = createShowerView(gl, gasView);
   const plumeView = createPlumeView(gl, emptyVao);
   const buildingView = createBuildingView(gl, { surfaceProgram: buildingProgram, shadowProgram: buildingShadowProgram });
   const roadView = createRoadView(gl, { roadProgram, pillarProgram, paintedRoadProgram, carProgram, headlightPoolProgram, carLightProgram });
@@ -2165,12 +2169,17 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     return Math.hypot(...cameraLocalKm) - body.radiusKm < baseKm + RAIN_FROM_SLAB_SHARE * (topKm - baseKm);
   }
 
-  function drawFallingRain(view, ground, groundDepth, seconds) {
+  const fallingOn = (ground) => {
+    if (underRainClouds(ground)) return { acrossKm: acrossNearbyCloudsKm(ground) };
+    return ground.shower?.rainHere > 0 ? { rain: METHANE_RAIN, rainHere: ground.shower.rainHere } : null;
+  };
+
+  function drawFallingRain(falling, view, ground, groundDepth, seconds) {
     const { uLocalRight, uLocalUp, uLocalForward } = bodyLocalBasis(ground.body, view.basis);
     rainView.draw({
       ground, view, seconds, groundDepth,
       sunLocal: toBodyLocal(ground.body, ground.body.sunward),
-      acrossKm: acrossNearbyCloudsKm(ground),
+      ...falling,
       toCamera: [0, 1, 2].flatMap((axis) => [uLocalRight, uLocalUp, uLocalForward].map((seen) => seen[axis])),
       light: systemLight,
     });
@@ -2357,8 +2366,10 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     const plumed = plumes && !warp && !solarFilter && bodies?.find(({ body }) => body.plumes);
     if (plumed) plumeView.draw(plumed, { view, clock: plumes, light: systemLight, ground: mapRanges[mapSlotOf(plumed.body.name)], groundDepth: ground?.body?.plumes ? groundView?.depth : null, textureUnit: PLUME_UNIT });
     if (groundView && ground.tornado && !solarFilter) tornadoView.draw(ground.tornado, { view, still: cloudSeconds === 0, width: canvas.width, height: canvas.height, groundDepth: groundView.depth, cloudsBefore: (seen) => drawCloudsBefore(seen, view, bodies, ground, groundView.clouds), ground, localBasis: bodyLocalBasis(ground.body, view.basis), light: systemLight });
+    if (groundView && ground.shower && !solarFilter) showerView.draw(ground.shower, { view, width: canvas.width, height: canvas.height, groundDepth: groundView.depth, ground, localBasis: bodyLocalBasis(ground.body, view.basis), light: systemLight });
     if (craft.length && !warp) craftView.draw({ craft, bodies, ground, groundDepth: groundView?.depth ?? null, view, width: canvas.width, height: canvas.height, light: systemLight, solarFilter, drawInto: null, cloudsBefore: (seen) => drawCloudsBefore(seen, view, bodies, ground, groundView?.clouds) });
-    if (rainFalls && !solarFilter && groundView && underRainClouds(ground)) drawFallingRain(view, ground, groundView.depth, cloudSeconds);
+    const falling = rainFalls && !solarFilter && groundView && fallingOn(ground);
+    if (falling) drawFallingRain(falling, view, ground, groundView.depth, cloudSeconds);
     gl.colorMask(false, false, false, true);
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
