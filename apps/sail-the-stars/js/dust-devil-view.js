@@ -1,7 +1,7 @@
 import { lightNearGround } from './craft-view.js';
 import { WANDERS, wanderedMetres } from './dust-devils.js';
 import { GAS_PLACING, GAS_UNITS, GROUND_SEEN, gasProgram } from './gas-view.js';
-import { setUniforms } from './gl.js';
+import { createByteTarget, setUniforms } from './gl.js';
 import { CLEAR_SKY_LIGHT, SKY_BRIGHTNESS } from './shaders.js';
 import { add, dot, normalize, scale, subtract } from './vectors.js';
 import { createSpin, createWhirlClock, seenInCamera, WHIRL_MARCHING } from './whirl-view.js';
@@ -10,6 +10,7 @@ const COST = { nearest: { pixels: 30000, steps: 22 }, others: { pixels: 14000, s
 const MOST_STEPS = 48;
 const MOST_DRAWN = 5;
 const MOST_SHADOWS = 3;
+const SHADOW_MAP = [384, 64];
 const MOST_TRACKS = 5;
 const SMALLEST_PIXELS = 4;
 const SHADOWED_PIXELS = 10;
@@ -31,7 +32,6 @@ const SNAKES_RADII = 0.9;
 const DUST = [0.93, 0.7, 0.42];
 const TRACK_DARKENS = 0.13;
 const SHADOW_DARKNESS = 0.8;
-const LEAST_SHADOW_PER_HEIGHT = 0.05;
 const UNEVEN_METRES = 30;
 const UNEVEN_SHARE = 0.08;
 const SPREADS_WITH_DISTANCE = 0.01;
@@ -239,6 +239,7 @@ uniform vec4 uTrack;
 uniform vec4 uTrackPath;
 uniform vec3 uTrackAlong;
 uniform vec3 uTrackAside;
+const float TRACK_FORMS_OVER_RADII = 2.0;
 const vec2 WANDERS_METRES = vec2(${WANDERS.metres.map((value) => value.toFixed(1)).join(', ')});
 const vec2 WANDERS_PER_METRE = vec2(${WANDERS.perMetre.map((value) => value.toFixed(8)).join(', ')});
 
@@ -256,28 +257,71 @@ float darknessOver(vec3 ground, float metres) {
   float halfWidth = uTrack.z * (1.0 + 0.2 * sin(9.0 * waves.x + 2.0 * sin(5.0 * waves.y)));
   float halfSeen = max(halfWidth, footprint);
   float faded = 1.0 - smoothstep(${(0.6 * TRACKS_FADE_KM[1] * 1000).toFixed(1)}, ${(TRACKS_FADE_KM[1] * 1000).toFixed(1)}, abs(along - uTrack.x));
-  return uTrack.w * faded * (1.0 - smoothstep(0.45, 1.25, from / halfSeen)) * halfWidth / halfSeen * smoothstep(0.0, 5.0 * uTrack.z, along);
+  return uTrack.w * faded * (1.0 - smoothstep(0.45, 1.25, from / halfSeen)) * halfWidth / halfSeen * smoothstep(0.0, 5.0 * uTrack.z, along) * smoothstep(0.0, TRACK_FORMS_OVER_RADII * uTrack.z, uTrackPath.w - along);
 }`);
 
-const SHADOW_FRAGMENT = markFragment(`
+const SHADOW_MAP_FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColour;
 ${SHAPE}
-uniform vec3 uFoot;
-uniform mat3 uToCamera;
 uniform vec4 uColumn;
 uniform vec4 uBends;
 uniform vec4 uShadowCast;
+uniform vec2 uShadowAlong;
+uniform vec4 uShadowSpans;
+const int DUST_SAMPLES = 12;
+const float DUST_SPREAD = 1.6;
+const float WIDTH_PER_RADIUS = 1.4;
+const float GAP_COVERED = 0.35;
+
+void main() {
+  vec2 perHeight = uShadowCast.xy;
+  float level = max(length(perHeight), 1e-3);
+  vec2 downSun = uShadowAlong;
+  vec2 spot = mix(uShadowSpans.xz, uShadowSpans.yw, vUv);
+  vec2 atFootLevel = downSun * spot.x + vec2(-downSun.y, downSun.x) * spot.y;
+  float shading = clamp(dot(atFootLevel, downSun) / level, 0.0, uColumn.y);
+  for (int i = 0; i < 2; i++) shading = clamp(dot(atFootLevel - middleAt(shading, uColumn, uBends), downSun) / level, 0.0, uColumn.y);
+  float lowest = max(shading - uShadowCast.w, 0.0);
+  float span = min(shading + uShadowCast.w, uColumn.y) - lowest;
+  vec2 before = perHeight * lowest + middleAt(lowest, uColumn, uBends);
+  float dust = 0.0;
+  for (int i = 0; i < DUST_SAMPLES; i++) {
+    float share = (float(i) + 0.5) / float(DUST_SAMPLES);
+    float height = lowest + span * share * share;
+    float radius = radiusAt(height, uColumn);
+    vec2 middle = perHeight * height + middleAt(height, uColumn, uBends);
+    vec2 gap = (i == 0 ? 2.0 : 1.0) * (middle - before);
+    before = middle;
+    vec2 across = atFootLevel - middle;
+    float alongGap = dot(across, gap);
+    float stretched = radius * radius + GAP_COVERED * dot(gap, gap);
+    float apart = dot(across, across) - GAP_COVERED * alongGap * alongGap / stretched;
+    dust += share * opticalDepthAt(height / uColumn.y, uColumn) / sqrt(stretched) * exp(-DUST_SPREAD * apart / (radius * radius));
+  }
+  dust *= 2.0 * span / float(DUST_SAMPLES) * uShadowCast.z / WIDTH_PER_RADIUS;
+  outColour = vec4(1.0 - exp(-dust));
+}`;
+
+const SHADOW_FRAGMENT = markFragment(`
+uniform sampler2D uShadowMap;
+uniform vec3 uFoot;
+uniform mat3 uToCamera;
+uniform vec4 uShadowCast;
+uniform vec2 uShadowAlong;
+uniform vec4 uShadowSpans;
+uniform float uShadowMapRow;
 uniform float uSunShare;
 
 float darknessOver(vec3 ground, float metres) {
   vec3 place = (ground - uFoot) * uToCamera;
-  vec2 thrown = uShadowCast.xy;
-  float perHeight = uShadowCast.z;
-  float downSun = dot(place.xy, thrown) + place.z * perHeight;
-  float height = clamp(downSun / perHeight, 0.0, uColumn.y);
-  height = clamp((downSun - dot(middleAt(height, uColumn, uBends), thrown)) / perHeight, 0.0, uColumn.y);
-  vec2 across = place.xy - thrown * perHeight * (height - place.z) - middleAt(height, uColumn, uBends);
-  float radius = radiusAt(height, uColumn);
-  return uSunShare * (1.0 - exp(-opticalDepthAt(height / uColumn.y, uColumn) * uShadowCast.w * exp(-1.6 * dot(across, across) / (radius * radius))));
+  vec2 atFootLevel = place.xy + uShadowCast.xy * place.z;
+  vec2 spot = vec2(dot(atFootLevel, uShadowAlong), dot(atFootLevel, vec2(-uShadowAlong.y, uShadowAlong.x)));
+  vec2 share = (spot - uShadowSpans.xz) / (uShadowSpans.yw - uShadowSpans.xz);
+  if (any(lessThan(share, vec2(0.0))) || any(greaterThan(share, vec2(1.0)))) return 0.0;
+  float acrossMap = clamp(share.y, ${(0.5 / SHADOW_MAP[1]).toFixed(7)}, ${(1 - 0.5 / SHADOW_MAP[1]).toFixed(7)});
+  return uSunShare * textureLod(uShadowMap, vec2(share.x, (uShadowMapRow + acrossMap) / ${MOST_SHADOWS.toFixed(1)}), 0.0).r;
 }`);
 
 const held = (value) => Math.min(1, Math.max(0, value));
@@ -314,13 +358,14 @@ function shapeOf({ radiusM, heightM, opticalDepth, blows, metresPerSecond, along
   const snake = SNAKES_RADII * radiusM * (0.6 + shape);
   const column = [radiusM, height, opticalDepth * blows, 0];
   const bends = [lean * dot(alongLocal, axes[0]), lean * dot(alongLocal, axes[1]), snake, 20 * shape];
-  return { column, bends, halfM: 2.2 * radiusM + snake, reachM: lean + 1.5 * snake + WIDEST_RADII * radiusM, slope: (2 * lean + 7 * snake + 2.5 * radiusM) / height };
+  return { column, bends, leansPerHeight: (2 * lean + 5 * snake) / height, halfM: 2.2 * radiusM + snake, reachM: lean + 1.5 * snake + WIDEST_RADII * radiusM, slope: (2 * lean + 7 * snake + 2.5 * radiusM) / height };
 }
 
-function shadowCastBy({ seen, column: [radiusM, heightM] }, sunLocal) {
+function shadowCastBy({ seen, column: [radiusM, heightM], leansPerHeight }, sunLocal) {
   const [east, north, up] = seen.axes.map((axis) => dot(axis, sunLocal));
-  const level = Math.max(Math.hypot(east, north), LEAST_SHADOW_PER_HEIGHT);
-  return [-east / level, -north / level, level / up, Math.min(1 / level, heightM / (2 * radiusM))];
+  const crossingPerHeight = Math.hypot(east, north) / up - leansPerHeight;
+  const shadesOverM = crossingPerHeight > 0 ? Math.min((WIDEST_RADII * radiusM) / crossingPerHeight, heightM) : heightM;
+  return [-east / up, -north / up, 1 / up, shadesOverM];
 }
 
 const unevenWithin = (metres) => UNEVEN_METRES + UNEVEN_SHARE * metres;
@@ -343,8 +388,10 @@ export function createDustDevilView(gl, { emptyVao, gasView }) {
   const columnProgram = gasProgram(gl, COLUMN_FRAGMENT);
   const columnLaidOver = gasProgram(gl, COLUMN_LAID_OVER_FRAGMENT);
   const trackProgram = gasProgram(gl, TRACK_FRAGMENT, { vertex: MARK_VERTEX });
+  const shadowMapProgram = gasProgram(gl, SHADOW_MAP_FRAGMENT);
   const shadowProgram = gasProgram(gl, SHADOW_FRAGMENT, { vertex: MARK_VERTEX });
-  const programs = [columnProgram, columnLaidOver, trackProgram, shadowProgram];
+  const programs = [columnProgram, columnLaidOver, trackProgram, shadowMapProgram, shadowProgram];
+  let shadowMap = null;
   const clock = createWhirlClock();
   const spins = new Map();
 
@@ -428,22 +475,43 @@ export function createDustDevilView(gl, { emptyVao, gasView }) {
     };
   }
 
-  function shadowOf({ seen, column, bends, reachM, size, above }, sunLocal, sunShare) {
+  function shadowOf({ seen, column, bends, leansPerHeight, reachM, size, above }, row, sunLocal, sunShare) {
     const [eastSeen, northSeen, upSeen] = seen.axesSeen;
-    const thrown = shadowCastBy({ seen, column }, sunLocal);
-    const longM = thrown[2] * column[1] + reachM;
-    const uneven = unevenWithin(longM);
-    const alongSeen = add(scale(eastSeen, thrown[0]), scale(northSeen, thrown[1]));
-    const acrossSeen = subtract(scale(northSeen, thrown[0]), scale(eastSeen, thrown[1]));
+    const cast = shadowCastBy({ seen, column, leansPerHeight }, sunLocal);
+    const perHeight = Math.hypot(cast[0], cast[1]);
+    const [x, y] = perHeight > 0 ? [cast[0] / perHeight, cast[1] / perHeight] : [1, 0];
+    const longM = perHeight * column[1];
+    const besideM = 1.5 * bends[2] + WIDEST_RADII * column[0];
+    const spanned = (leansM, castM) => [Math.min(leansM, 0) - besideM, castM + Math.max(leansM, 0) + besideM];
+    const uneven = unevenWithin(longM + reachM);
+    const alongSeen = add(scale(eastSeen, x), scale(northSeen, y));
+    const acrossSeen = subtract(scale(northSeen, x), scale(eastSeen, y));
     return {
       uFoot: seen.spot,
       uToCamera: seen.toCamera,
       uColumn: column,
       uBends: bends,
-      uShadowCast: thrown,
+      uShadowCast: cast,
+      uShadowAlong: [x, y],
+      uShadowSpans: [...spanned(bends[0] * x + bends[1] * y, longM), ...spanned(bends[1] * x - bends[0] * y, 0)],
+      uShadowMapRow: row,
       uSunShare: sunShare * smoothstep(above, above * COMES_INTO_VIEW_TIMES, size),
-      ...boxSpanning(seen.spot, [alongSeen, acrossSeen, upSeen], [[-reachM, longM], [-reachM, reachM], [-uneven, uneven]]),
+      ...boxSpanning(seen.spot, [alongSeen, acrossSeen, upSeen], [[-reachM, longM + reachM], [-reachM, reachM], [-uneven, uneven]]),
     };
+  }
+
+  function mapShadows(shadows) {
+    if (!shadows.length) return;
+    const [width, height] = SHADOW_MAP;
+    shadowMap ??= createByteTarget(gl, width, height * MOST_SHADOWS);
+    const program = shadowMapProgram.finish();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, shadowMap.framebuffer);
+    gl.useProgram(program.program);
+    for (const shadow of shadows) {
+      gl.viewport(0, height * shadow.uShadowMapRow, width, height);
+      setUniforms(gl, program, shadow);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
   }
 
   function drawEach(made, shared, marks) {
@@ -476,17 +544,21 @@ export function createDustDevilView(gl, { emptyVao, gasView }) {
       uAirLight: airLight.map((value, k) => value * light[k]),
       uHazePerMetre: hazePerMetre,
     };
+    const shadows = shadowed.map((entry, row) => shadowOf(entry, row, sunLocal, sunShare));
+    gl.bindVertexArray(emptyVao);
+    gl.activeTexture(gl.TEXTURE0 + GAS_UNITS.field);
+    mapShadows(shadows);
+    gl.bindTexture(gl.TEXTURE_2D, shadowMap?.texture ?? null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, width, height);
     gl.activeTexture(gl.TEXTURE0 + GAS_UNITS.groundDepth);
     gl.bindTexture(gl.TEXTURE_2D, groundDepth);
-    gl.bindVertexArray(emptyVao);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.enable(gl.CULL_FACE);
     gl.cullFace(gl.FRONT);
     drawEach(trackProgram, shared, darkest.map(({ from, uniforms, size, above }) => ({ ...uniforms, uTrack: [...from, size * smoothstep(above, above * COMES_INTO_VIEW_TIMES, size)] })));
-    drawEach(shadowProgram, shared, shadowed.map((entry) => shadowOf(entry, sunLocal, sunShare)));
+    drawEach(shadowProgram, { ...shared, uShadowMap: { int: GAS_UNITS.field } }, shadows);
     gl.disable(gl.CULL_FACE);
     gl.disable(gl.BLEND);
     gl.activeTexture(gl.TEXTURE0);
