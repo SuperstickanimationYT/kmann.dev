@@ -287,10 +287,12 @@ function tornadoFacts({ tornado, distanceKm, nowMs }) {
   };
 }
 
+const nebulaKind = ({ remnant }) => (remnant ? 'Supernova remnant' : 'Star-forming nebula');
+
 function deepSkyFacts(pick) {
   return {
     title: pick.name,
-    kind: pick.kind === 'galaxy' ? 'Galaxy' : 'Star-forming nebula',
+    kind: pick.kind === 'galaxy' ? 'Galaxy' : nebulaKind(pick),
     facts: [
       ['Distance', formatDistance(pick.distance)],
       ['Light left it', formatLightTravel(pick.distance)],
