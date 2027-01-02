@@ -13,12 +13,8 @@ import { spokenHost } from './wormholes.js';
 
 const SUN_ABSOLUTE_MAGNITUDE = 4.83;
 const SUN_KELVIN = 5772;
-const SHOW_PARSECS_FROM = 0.02;
 const UNNAMED_STAR = 'Unnamed star';
-const KM_PER_AU = 149597870.7;
 const ESTIMATED_MASS = { measured: '', least: 'at least ', guessed: 'about ' };
-const SHOW_KM_BELOW_AU = 0.01;
-const SHOW_LIGHT_YEARS_FROM_AU = 6000;
 const MINUTES_PER_YEAR = 525960;
 const MINUTES_PER_DAY = 1440;
 const SPECTRAL_CLASSES = [
@@ -68,12 +64,7 @@ function formatLightTravel(parsecs) {
   return `${(minutes * 60).toFixed(1)} seconds ago`;
 }
 
-function formatKm(km) {
-  const au = km / KM_PER_AU;
-  if (au < SHOW_KM_BELOW_AU) return `${Math.round(km).toLocaleString('en')} km`;
-  if (au >= SHOW_LIGHT_YEARS_FROM_AU) return formatDistance(km / KM_PER_PC);
-  return au >= 10 ? `${Math.round(au).toLocaleString('en')} AU` : `${au.toFixed(2)} AU`;
-}
+const formatKm = (km) => formatDistance(km / KM_PER_PC);
 
 const GENERATED = 'procedurally generated';
 const ONLY_PLAUSIBLE = 'not real, only plausible and consistent with physics.';
@@ -108,7 +99,7 @@ function holeFacts(pick) {
     title: pick.name,
     kind: holeKind(pick.hostData),
     facts: [
-      ['Distance', pick.distance < SHOW_PARSECS_FROM ? formatKm(pick.distance * KM_PER_PC) : formatDistance(pick.distance)],
+      ['Distance', formatDistance(pick.distance)],
       ['Mass', formatSuns(hole.suns)],
       ['Radius of event horizon', formatKm(hole.suns * HORIZON_KM_PER_SUN)],
       ...(former ?? []),
@@ -213,10 +204,6 @@ function dwarfKind({ dwarf, map }) {
 
 const dateOf = (ms) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
-function formatMetres(km) {
-  return km < 10 ? `${Math.round(km * 1000).toLocaleString('en')} m` : formatKm(km);
-}
-
 function formatPlace({ lat, lon }) {
   return `${Math.abs(lat).toFixed(2)}° ${lat < 0 ? 'S' : 'N'}, ${Math.abs(lon).toFixed(2)}° ${lon < 0 ? 'W' : 'E'}`;
 }
@@ -237,7 +224,7 @@ function craftFacts({ body, distanceKm }) {
   return {
     title: body.name,
     kind: body.on ? `${body.rover ? 'Rover' : 'Lander'} on ${body.on === 'Moon' ? 'the Moon' : body.on}` : body.speculative ? 'Planned spacecraft; path and look made up from the plan' : 'Spacecraft',
-    facts: [...(body.fromSunKm ? [['Distance', formatMetres(distanceKm)]] : []), ['Sent by', body.agency], ...flightFacts(body), ['', body.did]],
+    facts: [...(body.fromSunKm ? [['Distance', formatKm(distanceKm)]] : []), ['Sent by', body.agency], ...flightFacts(body), ['', body.did]],
   };
 }
 
@@ -246,8 +233,8 @@ function wormholeFacts({ body, distanceKm }) {
     title: body.name,
     kind: 'Wormhole (made up)',
     facts: [
-      ['Distance', formatMetres(distanceKm)],
-      ['Radius of throat', formatMetres(body.radiusKm)],
+      ['Distance', formatKm(distanceKm)],
+      ['Radius of throat', formatKm(body.radiusKm)],
       ['At', `60° ahead of ${body.host === 'Sun' ? body.planet : `${body.host} ${body.planet}`}`],
       ['Leads to', spokenHost(body.leadsTo)],
       ['Built by', body.builders],
@@ -292,7 +279,7 @@ function tornadoFacts({ tornado, distanceKm, nowMs }) {
     title: 'Tornado',
     kind: 'Made-up tornado on Earth',
     facts: [
-      ['Distance', formatMetres(distanceKm)],
+      ['Distance', formatKm(distanceKm)],
       ['Width at the ground', `about ${Number((2 * tornado.radiusM).toPrecision(2))} m`],
       tornadoStage(tornado, nowMs),
     ],
@@ -332,11 +319,9 @@ function pulsarFacts({ name, iauName, pulsar, radiusKm, distance, planets = [], 
   };
 }
 
-const hostDistance = (pick) => (pick.distance < SHOW_PARSECS_FROM ? formatKm(pick.distance * KM_PER_PC) : formatDistance(pick.distance));
-
 export function describePick(pick) {
   if (pick.kind === 'body' && pick.body.pulsar) return pulsarFacts({ name: pick.body.name, iauName: pick.body.iauName, pulsar: pick.body.pulsar, radiusKm: pick.body.radiusKm, distance: formatKm(pick.distanceKm), beamHere: pick.beamHere });
-  if (pick.hostData?.pulsar) return pulsarFacts({ name: pick.name, iauName: pick.iauName, pulsar: pick.hostData.pulsar, radiusKm: pick.radiusKm, distance: hostDistance(pick), planets: pick.hostData.planets, beamHere: pick.beamHere });
+  if (pick.hostData?.pulsar) return pulsarFacts({ name: pick.name, iauName: pick.iauName, pulsar: pick.hostData.pulsar, radiusKm: pick.radiusKm, distance: formatDistance(pick.distance), planets: pick.hostData.planets, beamHere: pick.beamHere });
   if (pick.kind === 'body') return bodyFacts(pick);
   if (pick.kind === 'tornado') return tornadoFacts(pick);
   if (pick.kind === 'galaxy' || pick.kind === 'nebula') return deepSkyFacts(pick);
