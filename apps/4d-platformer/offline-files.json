@@ -1,5 +1,5 @@
 {
-  "bytes": 90757,
+  "bytes": 94429,
   "files": [
     "./",
     "index.html",
@@ -21,6 +21,8 @@
     "../../assets/img/mark.svg",
     "../../assets/css/site.css",
     "../../assets/css/app.css",
-    "../../assets/js/offline.js"
+    "../../assets/js/offline.js",
+    "../../assets/js/saved-apps.js",
+    "../../assets/js/saves-notice.js"
   ]
 }

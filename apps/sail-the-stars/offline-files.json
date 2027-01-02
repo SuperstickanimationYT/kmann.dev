@@ -1,5 +1,5 @@
 {
-  "bytes": 9970679,
+  "bytes": 9974351,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -266,6 +266,8 @@
     "../../assets/css/site.css",
     "../../assets/css/studio.css",
     "../../assets/js/studio.js",
-    "../../assets/js/offline.js"
+    "../../assets/js/offline.js",
+    "../../assets/js/saved-apps.js",
+    "../../assets/js/saves-notice.js"
   ]
 }

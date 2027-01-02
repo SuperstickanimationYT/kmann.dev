@@ -20,6 +20,7 @@ about.html                 about page
 contact.html               contact page
 credits.html               who made what, and what belongs to others
 LICENSE                    what people may do with the code
+saves.html                 downloads every app's saves as one file, and restores them
 vercel.json                trailing slashes, and the proxy for apps hosted elsewhere
 assets/css/site.css        shared shell (colour tokens, header, footer)
 assets/css/home.css        project card grid
@@ -27,6 +28,8 @@ assets/css/app.css         app page chrome
 assets/css/studio.css      full-screen canvas with an overlay settings panel
 assets/js/studio.js        collapsible side panel on desktop, draggable bottom sheet on phones
 assets/js/offline.js       the per-app "Save offline" / "Install app" button
+assets/js/saved-apps.js    which storage keys belong to which app
+assets/js/saves-notice.js  the one-time warning that saves live only in this browser
 sw.js                      serves a saved app from cache when the network is gone
 tools/offline-files.mjs    writes each app's manifest.webmanifest and offline-files.json
 assets/js/projects.js      the project list
@@ -78,6 +81,18 @@ edit many separate things, such as bodies, parts or nodes, open a menu for the t
 you click instead, holding only what edits it. Put adding behind a + button and
 other tools behind their own menus, so nobody scrolls one long panel to find a
 field. System Builder is the reference.
+
+## Saves
+
+Apps keep saves in the browser's `localStorage`, which is tied to the site's address. `saves.html` backs up
+and restores everything in it, so an app needs no backup of its own. An app that saves needs:
+
+- storage keys that start with its own name
+- an entry in `assets/js/saved-apps.js`, where `progress` matches the keys people would miss, not settings
+- `<script type="module" src="../../assets/js/saves-notice.js"></script>` in its page, and both files in its
+  `offline-files.json`
+
+Keep saves in `localStorage`. The backup doesn't read IndexedDB.
 
 ## Offline copies
 

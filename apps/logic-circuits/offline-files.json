@@ -1,5 +1,5 @@
 {
-  "bytes": 226155,
+  "bytes": 229827,
   "files": [
     "./",
     "examples/computer.json",
@@ -17,6 +17,8 @@
     "../../assets/css/site.css",
     "../../assets/css/studio.css",
     "../../assets/js/studio.js",
-    "../../assets/js/offline.js"
+    "../../assets/js/offline.js",
+    "../../assets/js/saved-apps.js",
+    "../../assets/js/saves-notice.js"
   ]
 }
