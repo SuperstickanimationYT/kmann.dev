@@ -183,7 +183,7 @@ const tornadoDestination = (tornado) =>
     speed: (TORNADO_CROSSING_KM_PER_SECOND / KM_PER_PC) * LY_PER_PC,
   };
 
-const nearestTornadoDestination = (nearest) => ({ name: 'Nearest tornado', group: 'Weather on Earth', now: () => tornadoDestination(nearest()) });
+const nearestTornadoDestination = (nearest) => ({ name: 'Nearest tornado', group: 'Weather on Earth', now: () => tornadoDestination(nearest()), notYet: "Earth's storms are still loading. Try again in a moment." });
 
 export const nebulaDestination = (nebula) =>
   approach(nebula.name, 'Nebulae', () => placeNow(nebula.present), NEBULA_STANDOFF_RADII * nebulaRadius(nebula), { kind: 'nebula', nebula });

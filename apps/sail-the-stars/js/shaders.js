@@ -1309,7 +1309,8 @@ float reflectedTowardViewer(int i, vec3 normal, vec3 sun, vec3 viewer) {
   float towardViewer = max(dot(normal, viewer), 0.0);
   return mix(towardSun, 2.0 * towardSun / max(towardSun + towardViewer, 1e-4), seeligerShare);
 }
-uniform vec3 uBodyMeridian[${MAX_BODIES}];
+uniform vec4 uBodyMeridian[${MAX_BODIES}];
+float mapShownOf(int i) { return uBodyMeridian[i].w; }
 uniform vec4 uBodyLook[${MAX_BODIES}];
 uniform vec4 uBodyMap[${MAX_BODIES}];
 uniform vec4 uBodyGlow[${MAX_BODIES}];
@@ -2133,7 +2134,8 @@ bool shapedByMap(int i) {
 }
 
 BodyFrame frameOf(int i) {
-  return BodyFrame(uBodyNorth[i], uBodyMeridian[i], cross(uBodyNorth[i], uBodyMeridian[i]));
+  vec3 meridian = uBodyMeridian[i].xyz;
+  return BodyFrame(uBodyNorth[i], meridian, cross(uBodyNorth[i], meridian));
 }
 
 vec3 shapeNormal(int i, vec3 fromCentre, float radius) {
@@ -2829,6 +2831,12 @@ vec3 shadeBody(int i, vec3 direction, float hit, float radius) {
       shaded = normalize(shaded - land * craterShare * (craterSlope - normal * dot(craterSlope, normal)));
       albedo *= 1.0 + land * craterShare * cratered.w;
     }
+    float mapShown = mapShownOf(i);
+    if (mapShown < 1.0) {
+      albedo = mix(placeholderAlbedo(look, local), albedo, mapShown);
+      land = mix(1.0, land, mapShown);
+      shaded = normalize(mix(normal, shaded, mapShown));
+    }
   }
 #endif
 
@@ -3123,7 +3131,7 @@ float mirrorCover(int i, vec3 direction, out vec3 colour) {
   float footprint = uPixelAngle * reach / radius;
   float cover = clamp((1.0 - length(spot) / radius) / footprint + 0.5, 0.0, 1.0);
   if (cover <= 0.0) return 0.0;
-  vec3 across = uBodyMeridian[i];
+  vec3 across = uBodyMeridian[i].xyz;
   vec2 plane = vec2(dot(spot, across), dot(spot, cross(uBodyNorth[i], across))) / radius;
   colour = mirrorLook(i, plane, footprint / max(abs(along), 0.05), -along);
   return cover;

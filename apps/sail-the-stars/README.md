@@ -4,7 +4,12 @@ The main menu offers Explore, Mission and Practice. Mission is Find Home, the ga
 
 ## Goal of Explore mode
 
-A digital replica of the universe, free in the browser: real data where it exists, procedural detail where it doesn't, and the made-up parts labelled. It includes the best-known celestial objects and looks as photorealistic as possible within 30 fps at 1080p on integrated graphics and a 10 MB download.
+A digital replica of the universe, free in the browser: real data where it exists, procedural detail where it doesn't, and the made-up parts labelled. It includes the best-known celestial objects and looks as photorealistic as possible within 30 fps at 1080p on integrated graphics and two download limits:
+
+- **First visit: 4 MB.** Everything the browser downloads before the main menu is usable.
+- **Save offline: 20 MB.** Everything listed in `offline-files.json`, added up in its `bytes`.
+
+Data that only matters near one body loads on approach: maps through `js/map-slots.js`, Earth's clouds, storms and city lights through `loadForApproached` in `js/main.js`. Until it arrives the body shows a plain look, and `js/fade-ins.js` fades the picture in.
 
 ## Before opening a PR that touches shaders
 

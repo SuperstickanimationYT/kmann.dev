@@ -1,6 +1,7 @@
 import { compileVariantForTarget, createByteTarget, createContext, createFloatTexture, createFullFloatTarget, createPrograms, createMaterialTarget, createSurfaceTarget, createTarget, setUniforms, startProgram, withStencil } from './gl.js';
 import { createInventedGround } from './invented-ground.js';
 import { SIMULATED_CLOUD_MAPS } from './clouds.js';
+import { createFadeIns } from './fade-ins.js';
 import { MAX_STORMS, stormsMovedKm } from './hurricanes.js';
 import {
   ARMED_NORMAL, BAR_ANGLE, BAR_ANGULAR_SPEED, DISK, DUST_AT_SUN, LY_PER_PC, MAP_HALF_WIDTH, MAP_SIZE, PC_PER_YEAR_PER_KM_S,
@@ -350,6 +351,7 @@ const SUNSPOTS_UNIT = 2;
 const INVENTED_COLOUR_UNIT = 23;
 const INVENTED_LAND_UNIT = 24;
 const CITY_LIGHTS_UNIT = 25;
+const CITY_LIGHTS = 'city lights';
 const SETTLEMENTS_UNIT = 26;
 const EARTH_LAMPS = { dim: [1, 0.58, 0.24], bright: [1, 0.84, 0.6] };
 const NO_GROUND = { uGround: { int: -1 } };
@@ -524,8 +526,9 @@ function brightestInDistanceOrder(seen) {
   return seen.filter((entry) => kept.has(entry));
 }
 
-const VALUES_PER_BODY = { uBodyNorth: 3, uBodyMeridian: 3, uBodyFlattening: 1 };
+const VALUES_PER_BODY = { uBodyNorth: 3, uBodyFlattening: 1 };
 const ROUND = [0, 0];
+const shapeGrownBy = ({ lowestShare, rangeShare }, share) => [1 + (lowestShare - 1) * share, rangeShare * share];
 const NO_STAR_SHIFT = [0, 0, 0];
 const NO_HOLE = [0, 0, 0, 0];
 const ONE_STAR_IMAGE = [0];
@@ -564,7 +567,7 @@ function bodySurroundings() {
   return { values, ...Object.fromEntries(parts) };
 }
 
-function bodyArrays(shown, { slotOf, reliefs, shapes }, giants, { starGlow }) {
+function bodyArrays(shown, { slotOf, reliefs, shapes, shareShown }, giants, { starGlow }) {
   const arrays = {
     uBodyPlace: new Float32Array(MAX_BODIES * 4),
     uBodyOccluder: new Float32Array(MAX_BODIES * 4),
@@ -573,7 +576,7 @@ function bodyArrays(shown, { slotOf, reliefs, shapes }, giants, { starGlow }) {
     uBodyFlattening: new Float32Array(MAX_BODIES),
     uBodyNarrowing: new Float32Array(MAX_BODIES * 4),
     uBodyFigure: new Float32Array(MAX_BODIES * 4),
-    uBodyMeridian: new Float32Array(MAX_BODIES * 3),
+    uBodyMeridian: new Float32Array(MAX_BODIES * 4),
     uBodyLook: new Float32Array(MAX_BODIES * 4),
     uBodyMap: new Float32Array(MAX_BODIES * 4),
     uBodyGlow: new Float32Array(MAX_BODIES * 4),
@@ -592,6 +595,7 @@ function bodyArrays(shown, { slotOf, reliefs, shapes }, giants, { starGlow }) {
     const star = body.kind === 'star';
     const slot = body.map && !body.invented ? slotOf(body.name) : -1;
     const mapped = slot >= 0;
+    const mapShown = mapped ? shareShown(body.name) : 0;
     const shape = mapped ? shapes[slot] : null;
     const relief = mapped && !shape ? reliefs[slot] : 0;
     const giantFaces = body.kind === 'giant' ? giants.facesOf(body.name) : null;
@@ -604,14 +608,16 @@ function bodyArrays(shown, { slotOf, reliefs, shapes }, giants, { starGlow }) {
     arrays.uBodyFlattening[i] = body.flattening ?? 0;
     arrays.uBodySurface.set([body.invented?.wet ? 1 : 0, body.invented?.openSea ?? (mapped ? body.ground?.craters ?? 0 : 0), body.thickAir?.dayKelvin ?? 0, body.radiusKm], i * 4);
     arrays.uBodyNarrowing.set([...narrowAxis(body).map((value) => value * Math.sqrt(1 / (1 - (body.narrowing ?? 0)) - 1)), longestRadiusKm(body) / body.radiusKm], i * 4);
-    arrays.uBodyFigure.set([body.flattening ?? 0, ...(shape ? [shape.lowestShare, shape.rangeShare] : ROUND), body.lunarLambert ? 1 : 0], i * 4);
-    arrays.uBodyMeridian.set(body.cloudMeridian || body.meridian, i * 3);
+    arrays.uBodyFigure.set([body.flattening ?? 0, ...(shape ? shapeGrownBy(shape, mapShown) : ROUND), body.lunarLambert ? 1 : 0], i * 4);
+    arrays.uBodyMeridian.set([...(body.cloudMeridian || body.meridian), mapShown], i * 4);
     arrays.uBodyLook.set([...body.tint.map((value) => (star ? value * starGlow : value)), body.invented ? INVENTED_ROCKY_CODE : BODY_KIND_CODES[body.kind]], i * 4);
     arrays.uBodyGlow.set([...(body.shines ? MIRROR_GLOW : body.glow ?? NO_GLOW), 1 - (body.lightShare ?? 1)], i * 4);
     arrays.uBodyLamp.set([...(body.lamp ?? UNLIT_LAMP), body.tideLocked ? 1 : 0], i * 4);
     (body.otherSuns ?? []).slice(0, OTHER_SUNS_PER_BODY).forEach(({ toward, visualShare, kelvin }, k) =>
       surroundings.otherSuns.set([...toward.map((value) => value * visualShare), kelvin], (i * OTHER_SUNS_PER_BODY + k) * 4));
-    arrays.uBodyClouds.set([body.invented?.cloudMap ?? EARTH_CLOUDS, body.cloudTurn ?? 0, body.invented?.cloudiness ?? body.invented?.terrain?.cloudiness ?? 1, body.tideLocked ? 1 : 0], i * 4);
+    const cloudMap = body.invented?.cloudMap ?? EARTH_CLOUDS;
+    const cloudiness = body.invented?.cloudiness ?? body.invented?.terrain?.cloudiness ?? 1;
+    arrays.uBodyClouds.set([cloudMap, body.cloudTurn ?? 0, cloudMap === EARTH_CLOUDS ? cloudiness : cloudiness * shareShown(cloudMap), body.tideLocked ? 1 : 0], i * 4);
     arrays.uBodyMap.set([
       slot,
       giantFaces ? giantFaces.now : body.invented?.seed ?? relief,
@@ -823,6 +829,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   const mapRanges = [];
   const mapShapes = [];
   const mapSlots = new Map();
+  const fadeIns = createFadeIns();
 
   let coastTexture = null;
 
@@ -852,12 +859,14 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     mapRanges[slot] = ground;
     mapShapes[slot] = shape;
     mapSlots.set(name, slot);
+    fadeIns.arrive(name);
   }
 
   function releaseBodyMap(name) {
     const slot = mapSlots.get(name);
     if (slot === undefined) return;
     mapSlots.delete(name);
+    fadeIns.leave(name);
     delete mapRelief[slot];
     delete mapRanges[slot];
     delete mapShapes[slot];
@@ -902,6 +911,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
     gl.activeTexture(gl.TEXTURE0);
     cloudMapOn = true;
+    fadeIns.arrive(EARTH_CLOUDS);
     cloudNearby = null;
   }
 
@@ -924,6 +934,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, ...SIMULATED_CLOUD_SIZE, 1, gl.RG, gl.UNSIGNED_BYTE, image);
     gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
     gl.activeTexture(gl.TEXTURE0);
+    fadeIns.arrive(layer);
     cloudNearby = null;
   }
 
@@ -942,6 +953,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.activeTexture(gl.TEXTURE0);
     image.close();
     cityLightsOn = true;
+    fadeIns.arrive(CITY_LIGHTS);
   }
 
   function litAtNight(body) {
@@ -964,7 +976,8 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
       gl.uniform1i(program.uniforms.uInventedLand, SETTLEMENTS_UNIT);
     }
     const { dim, bright } = (civilization ?? settlement)?.lamps ?? EARTH_LAMPS;
-    setUniforms(gl, program, { uLitBody: { int: lit }, uLitBodyKm: radiusKm, uCityLightsOn: cityLights ?? 1, uCitiesInvented: civilization || settlement ? 1 : 0, uCityChannel: settlement ? [1, 0] : [0, 1], uLampDim: dim, uLampBright: bright });
+    const madeUp = civilization || settlement;
+    setUniforms(gl, program, { uLitBody: { int: lit }, uLitBodyKm: radiusKm, uCityLightsOn: madeUp ? cityLights ?? 1 : cityLights * fadeIns.share(CITY_LIGHTS), uCitiesInvented: madeUp ? 1 : 0, uCityChannel: settlement ? [1, 0] : [0, 1], uLampDim: dim, uLampBright: bright });
   }
 
   let giantCellsProgram = null;
@@ -1073,7 +1086,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     const starGlow = solarFilter ? MADE_UP_FILTERED_DISK_GLOW : SUN_DISK_GLOW;
     if (packed?.seen === seen && packed.starGlow === starGlow) return packed;
     const shown = brightestInDistanceOrder(seen ?? []);
-    packed = { seen, starGlow, shown, haze: hazeUniforms(shown), ...bodyArrays(shown, { slotOf: mapSlotOf, reliefs: mapRelief, shapes: mapShapes }, giants, { starGlow }) };
+    packed = { seen, starGlow, shown, haze: hazeUniforms(shown), ...bodyArrays(shown, { slotOf: mapSlotOf, reliefs: mapRelief, shapes: mapShapes, shareShown: fadeIns.share }, giants, { starGlow }) };
     return packed;
   }
 
@@ -1083,7 +1096,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     if (program.uniforms.uLattice) gl.uniform1i(program.uniforms.uLattice, LATTICE_UNIT);
     if (program.uniforms.uCloudMap) gl.uniform1i(program.uniforms.uCloudMap, CLOUD_MAP_UNIT);
     if (program.uniforms.uSimulatedClouds) gl.uniform1i(program.uniforms.uSimulatedClouds, SIMULATED_CLOUDS_UNIT);
-    setUniforms(gl, program, { uSimulatedCloudsOn: simulatedClouds && cloudsShown ? 1 : 0, uCloudMapOn: cloudMapOn && cloudsShown ? 1 : 0, uGroundCloudsMapped: ground?.settings.clouds?.mapped ? 1 : 0 });
+    setUniforms(gl, program, { uSimulatedCloudsOn: simulatedClouds && cloudsShown ? 1 : 0, uCloudMapOn: cloudsShown ? fadeIns.share(EARTH_CLOUDS) : 0, uGroundCloudsMapped: ground?.settings.clouds?.mapped ? 1 : 0 });
     const { shown, arrays, count, rings, haze, surroundings, stormCount } = packedBodies(seen);
     sendSurroundings(surroundings);
     inventedGround.bind(program, shown);
@@ -1819,12 +1832,13 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     const { name, radiusKm, cloudTurn = 0, storms = [] } = ground.body;
     const up = inCloudFrame(ground.frame.up, cloudTurn);
     const { inClouds: under = null, clearingInClouds = [0, 0, 0] } = ground.tornado ?? {};
-    if (cloudNearby?.body === name && !stormCloudLeftBehind(under, radiusKm) && Math.hypot(...up.map((value, axis) => value - cloudNearby.up[axis])) * radiusKm < CLOUD_NEARBY_DRIFT_KM) {
+    const shareShown = fadeIns.share(EARTH_CLOUDS);
+    if (cloudNearby?.body === name && cloudNearby.shareShown === shareShown && !stormCloudLeftBehind(under, radiusKm) && Math.hypot(...up.map((value, axis) => value - cloudNearby.up[axis])) * radiusKm < CLOUD_NEARBY_DRIFT_KM) {
       cloudNearby.framesKept += 1;
       if (cloudNearby.framesKept < STORM_NEARBY_FRAMES_KEPT || stormsMovedKm(storms, cloudNearby.storms, ground.frame.up, CLOUD_NEARBY_REACH_KM) < STORM_NEARBY_DRIFT_KM) return;
     }
     const acrossPole = Math.hypot(up[0], up[1]);
-    cloudNearby = { body: name, storms, tornado: under, framesKept: 0, up: [...up], east: acrossPole > 0 ? [-up[1] / acrossPole, up[0] / acrossPole, 0] : [0, 1, 0] };
+    cloudNearby = { body: name, shareShown, storms, tornado: under, framesKept: 0, up: [...up], east: acrossPole > 0 ? [-up[1] / acrossPole, up[0] / acrossPole, 0] : [0, 1, 0] };
     gl.bindFramebuffer(gl.FRAMEBUFFER, cloudNearbyTarget.framebuffer);
     gl.viewport(0, 0, CLOUD_NEARBY_WIDTH, CLOUD_NEARBY_WIDTH);
     gl.useProgram(cloudNearbyProgram.program);
