@@ -1,7 +1,8 @@
 import { GAS_PLACING, gasProgram } from './gas-view.js';
-import { CLOUD_DARK_BASE_SHARE, CLOUD_LIT_ALBEDO, CLOUD_SKY_LIGHT, GROUND_DETAIL_PERIOD_CELLS } from './shaders.js';
+import { CLOUD_DARK_BASE_SHARE, CLOUD_LIT_ALBEDO, CLOUD_SKY_LIGHT } from './shaders.js';
 import { lightNearGround } from './craft-view.js';
-import { add, cross, dot, normalize, scale, subtract } from './vectors.js';
+import { dot, scale, subtract } from './vectors.js';
+import { createSpin, createWhirlClock, seenInCamera, WHIRL_MARCHING } from './whirl-view.js';
 
 const COST = { pixels: 100000, steps: 26 };
 const MOST_STEPS = 64;
@@ -17,14 +18,11 @@ const DEBRIS_RADII = 2.6;
 const DEBRIS_METRES = 60;
 const WIND_METRES_PER_SECOND = 55;
 const CLIMB_METRES_PER_SECOND = 22;
-const CLIMB_CYCLE_CELLS = 100 * GROUND_DETAIL_PERIOD_CELLS;
 const FINE_CLIMB_TIMES = 2.5;
 const DEBRIS_CLIMB_TIMES = 1.25;
 const FUNNEL_CELL_RADII = 2.2;
 const FUNNEL_TURNS_AT_RADII = 2.2;
 const DEBRIS_TURNS_AT_RADII = 2;
-const JUMPED_SECONDS = 120;
-const BLUR_EASE = 0.2;
 const TIP_SHARE = 0.16;
 const PREPARED_WITHIN_KM = 200;
 const SEEN_WITHIN_KM = 70;
@@ -43,6 +41,7 @@ const TORNADO_FRAGMENT = `#version 300 es
 precision highp float;
 layout(location = 0) out vec4 outColour;
 ${GAS_PLACING}
+${WHIRL_MARCHING}
 uniform vec4 uFunnel;
 uniform vec4 uBends;
 uniform vec3 uDebris;
@@ -71,35 +70,15 @@ vec2 middleAt(float share) {
   return uBends.xy * (share * share - 1.0) + uBends.z * free * vec2(sin(share * 6.3 + uBends.w), cos(share * 4.7 + 1.7 * uBends.w));
 }
 
-vec2 crossedColumn(Sight sight) {
-  vec2 heights = (vec2(-${SUNK_METRES}.0, uFunnel.y + ${INTO_CLOUDS_METRES}.0) - sight.from.z) / (abs(sight.toward.z) < 1e-5 ? 1e-5 : sight.toward.z);
-  vec2 span = vec2(max(min(heights.x, heights.y), 0.0), min(max(heights.x, heights.y), sight.farthest));
-  float a = dot(sight.toward.xy, sight.toward.xy);
-  float b = dot(sight.from.xy, sight.toward.xy);
-  float inside = b * b - a * (dot(sight.from.xy, sight.from.xy) - uReach * uReach);
-  if (inside <= 0.0 || a < 1e-9) return inside > 0.0 ? span : vec2(0.0);
-  return vec2(max(span.x, (-b - sqrt(inside)) / a), min(span.y, (-b + sqrt(inside)) / a));
-}
-
 float alongUntilWithin(float metresPast, float closingIn) {
   if (metresPast <= 0.0) return metresPast;
   return closingIn > 1e-4 ? metresPast / closingIn : 1e9;
 }
 
-vec4 blurredBillows(vec2 coarse, vec2 fine, float turnedPerFrame) {
-  return 0.5 + (vec4(coarse, fine) - 0.5) * vec4(vec2(1.0 - smoothstep(0.4, 2.0, turnedPerFrame)), vec2(1.0 - smoothstep(0.13, 0.7, turnedPerFrame)));
-}
-
-vec2 spun(vec2 across, float angle) {
-  float c = cos(angle);
-  float s = sin(angle);
-  return vec2(c * across.x + s * across.y, c * across.y - s * across.x);
-}
-
 void main() {
   outColour = vec4(0.0);
   Sight sight = sightHere();
-  vec2 span = crossedColumn(sight);
+  vec2 span = crossedColumn(sight, -${SUNK_METRES}.0, uFunnel.y + ${INTO_CLOUDS_METRES}.0, uReach);
   if (span.y <= span.x) return;
   vec2 foot = middleAt(0.0);
   vec3 greyerSky = mix(uSkylight, vec3(dot(uSkylight, vec3(${SKY_GREY_SHARES.join(', ')}))), 0.6);
@@ -209,43 +188,21 @@ function shapeOf({ radiusM, heightM, reachedGround, thinned, shape, overWater },
 export function createTornadoView(gl, gasView) {
   const program = gasProgram(gl, TORNADO_FRAGMENT);
   let seconds = 0;
-  let turned = [0, 0, 0];
-  let turnedPerFrame = [0, 0];
-  let shownAtMs = null;
-
-  function secondsSinceShown(atMs) {
-    const passed = (atMs - (shownAtMs ?? atMs)) / 1000;
-    shownAtMs = atMs;
-    return Math.abs(passed) < JUMPED_SECONDS ? passed : 0;
-  }
+  const clock = createWhirlClock();
+  const spin = createSpin();
 
   function turnOn(passedSeconds, { southern }, { uFunnel: [radius], uDebris: [debrisM] }) {
     seconds += passedSeconds;
     const wind = (southern ? -1 : 1) * WIND_METRES_PER_SECOND * passedSeconds;
-    const turns = [wind / (FUNNEL_TURNS_AT_RADII * radius), wind / (DEBRIS_TURNS_AT_RADII * debrisM)];
-    turnedPerFrame = turnedPerFrame.map((eased, k) => eased + (Math.abs(turns[k]) - eased) * BLUR_EASE);
-    turned = [
-      (turned[0] + turns[0]) % (2 * Math.PI),
-      (turned[1] + turns[1]) % (2 * Math.PI),
-      (turned[2] + (CLIMB_METRES_PER_SECOND * passedSeconds) / (FUNNEL_CELL_RADII * radius)) % CLIMB_CYCLE_CELLS,
-    ];
+    return spin.turnBy([wind / (FUNNEL_TURNS_AT_RADII * radius), wind / (DEBRIS_TURNS_AT_RADII * debrisM)], (CLIMB_METRES_PER_SECOND * passedSeconds) / (FUNNEL_CELL_RADII * radius));
   }
 
   function gasOf(tornado, { ground, localBasis, light, still }) {
-    const { footLocalKm, upLocal, sunLocal } = tornado;
-    const east = normalize(cross([0, 0, 1], upLocal));
-    const axes = [east, cross(upLocal, east), upLocal];
-    const offsetLocalKm = subtract(footLocalKm, ground.cameraLocalKm);
-    const distanceKm = Math.hypot(...offsetLocalKm);
-    const seenAxes = [localBasis.uLocalRight, localBasis.uLocalUp, localBasis.uLocalForward];
-    const toCamera = axes.flatMap((axis) => seenAxes.map((seen) => dot(axis, seen)));
-    const inCamera = (vector) => [0, 1, 2].map((axis) => vector.reduce((sum, value, k) => sum + value * toCamera[k * 3 + axis], 0));
-    const spot = seenAxes.map((seen) => 1000 * dot(offsetLocalKm, seen));
-    const passedSeconds = secondsSinceShown(tornado.atMs);
+    const { upLocal, sunLocal } = tornado;
+    const { axes, toCamera, distanceKm, spot, cornersAround } = seenInCamera(tornado, { ground, localBasis });
+    const passedSeconds = clock.secondsSinceShown(tornado.atMs);
     const { reachM, uniforms } = shapeOf(tornado, seconds);
-    turnOn(still ? 0 : passedSeconds, tornado, uniforms);
-    const sides = [-reachM, reachM];
-    const heights = [-SUNK_METRES, tornado.heightM + INTO_CLOUDS_METRES];
+    const turning = turnOn(still ? 0 : passedSeconds, tornado, uniforms);
     const { direct } = lightNearGround({ up: upLocal, sunward: sunLocal }, ground.body, ground);
     const underClouds = skylightUnderClouds(ground.settings.air.tint, dot(upLocal, sunLocal));
     const sunThrough = sunThroughClouds(tornado);
@@ -253,14 +210,13 @@ export function createTornadoView(gl, gasView) {
       program,
       cost: COST,
       offsetKm: tornado.offsetKm,
-      corners: sides.flatMap((x) => sides.flatMap((y) => heights.map((z) => add(spot, inCamera([x, y, z]))))),
+      corners: cornersAround(reachM, [-SUNK_METRES, tornado.heightM + INTO_CLOUDS_METRES]),
       uniforms: {
         ...uniforms,
         uOffset: spot,
         uToCamera: toCamera,
         uReach: reachM,
-        uTurned: turned,
-        uTurnedPerFrame: turnedPerFrame,
+        ...turning,
         uSunward: axes.map((axis) => dot(axis, sunLocal)),
         uSunlight: light.map((value) => value * sunThrough * direct),
         uSkylight: light.map((value, k) => value * (underClouds[k] * LIGHT_BETWEEN_CLOUDS + NIGHT_GLOW)),

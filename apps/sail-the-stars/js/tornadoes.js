@@ -1,7 +1,8 @@
 import { cloudTurn } from './clouds.js';
 import { directionAt } from './rivers.js';
 import { lattice } from './terrain.js';
-import { add, cross, dot, normalize, scale, subtract } from './vectors.js';
+import { add, dot, normalize, scale, subtract } from './vectors.js';
+import { eastAndNorthAt } from './whirls.js';
 
 const DEGREES = Math.PI / 180;
 const EARTH_RADIUS_KM = 6371;
@@ -32,6 +33,7 @@ const PRONE_REACH = 3;
 const GROUND_COLUMNS = 360;
 const GROUND_ROWS = 180;
 const TOO_HIGH_KM = [0.6, 1.1];
+const SIGHT = { lookedAtHeightKm: 0.4, seenFromKm: 3, seenFromAboveKm: 0.15, reachKm: 0.6 };
 const SEEDS = { place: 6410, starts: 6411, lives: 6412, width: 6413, east: 6414, north: 6415, shape: 6416 };
 
 const SUN_FOLLOWED = { degrees: 6, fromDay: 110 };
@@ -55,10 +57,6 @@ const eased = (share) => {
   return held * held * (3 - 2 * held);
 };
 const turned = ([x, y, z], angle) => [x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle), z];
-const eastAndNorthAt = (up) => {
-  const east = normalize(cross([0, 0, 1], up));
-  return [east, cross(up, east)];
-};
 
 function proneness(ms) {
   const day = (ms / MS_PER_DAY) % DAYS_PER_YEAR;
@@ -114,6 +112,8 @@ function createTornado(hour, turn, pickTower) {
   const phases = [roll(SEEDS.east), roll(SEEDS.north)].map((share) => 2 * Math.PI * share);
   return {
     id: `${hour} ${turn}`,
+    on: 'Earth',
+    sight: SIGHT,
     cell,
     shape: roll(SEEDS.shape),
     startsMs,
@@ -169,25 +169,4 @@ export function createTornadoes() {
       return nearestOf(lasting.length ? lasting : blowingAt(ms), up, ms) ?? startingIn(Math.floor(ms / MS_PER_HOUR) + 1)[0] ?? null;
     },
   };
-}
-
-const LOOKED_AT_HEIGHT_KM = 0.4;
-const SEEN_FROM_KM = 3;
-const SEEN_FROM_ASIDE = 0.8;
-const SEEN_FROM_ABOVE_KM = 0.15;
-const REACH_KM = 0.6;
-
-export function placeTornado(tornado, earth, ms, footRadiusKm = earth.radiusKm) {
-  const { meridian, north, fromSunKm, sunward } = earth;
-  const [x, y, z] = tornado.upAt(ms);
-  const up = add(add(scale(meridian, x), scale(cross(north, meridian), y)), scale(north, z));
-  return { parent: earth.name, landed: true, seenFromAboveKm: SEEN_FROM_ABOVE_KM, radiusKm: REACH_KM, up, fromSunKm: add(fromSunKm, scale(up, footRadiusKm)), sunward };
-}
-
-export const middleOfTornadoKm = ({ up }) => scale(up, LOOKED_AT_HEIGHT_KM);
-
-export function besideTornadoKm({ sunward, up }) {
-  const across = subtract(sunward, scale(up, dot(sunward, up)));
-  const lit = normalize(Math.hypot(...across) > 1e-3 ? across : cross(up, [1, 0, 0]));
-  return scale(normalize(add(lit, scale(cross(up, lit), SEEN_FROM_ASIDE))), SEEN_FROM_KM);
 }

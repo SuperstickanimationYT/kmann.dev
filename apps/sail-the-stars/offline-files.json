@@ -1,5 +1,5 @@
 {
-  "bytes": 10058867,
+  "bytes": 10104641,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -112,6 +112,8 @@
     "js/dock-buttons.js",
     "js/drainage.js",
     "js/dropped-stages.js",
+    "js/dust-devil-view.js",
+    "js/dust-devils.js",
     "js/dwarf-planets.js",
     "js/enceladus-plumes.js",
     "js/exoplanet-data.js",
@@ -263,6 +265,8 @@
     "js/vectors.js",
     "js/visibility.js",
     "js/warp.js",
+    "js/whirl-view.js",
+    "js/whirls.js",
     "js/without-air.js",
     "js/wormhole-bending.js",
     "js/wormholes.js",

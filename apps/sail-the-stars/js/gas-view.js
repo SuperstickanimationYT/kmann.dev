@@ -5,9 +5,16 @@ export const GAS_UNITS = { groundDepth: 0, noise: 9, field: 10, veil: 11, craftD
 const STEPS_WHEN_SMALL_SHARE = 2.2;
 const NEAREST_CORNER_METRES = 0.5;
 
-export const HIDING = `
-uniform vec2 uPlanes;
+export const GROUND_SEEN = `
 uniform sampler2D uGroundDepth;
+
+float groundMetresAt(vec2 pixel) {
+  return ${NEAREST_SEEN_METRES} * exp2(texelFetch(uGroundDepth, ivec2(pixel), 0).r * log2(${FARTHEST_SEEN_METRES.toFixed(1)} / ${NEAREST_SEEN_METRES}));
+}`;
+
+export const HIDING = `
+${GROUND_SEEN}
+uniform vec2 uPlanes;
 uniform float uGroundOn;
 uniform sampler2D uCraftDepth;
 uniform float uCraftOn;
@@ -19,7 +26,7 @@ uniform vec2 uVeilFilled;
 
 float hiddenBeyond(vec2 pixel) {
   float farthest = 1e9;
-  if (uGroundOn > 0.5) farthest = ${NEAREST_SEEN_METRES} * exp2(texelFetch(uGroundDepth, ivec2(pixel), 0).r * log2(${FARTHEST_SEEN_METRES.toFixed(1)} / ${NEAREST_SEEN_METRES}));
+  if (uGroundOn > 0.5) farthest = groundMetresAt(pixel);
   if (uCraftOn > 0.5) {
     float depth = texelFetch(uCraftDepth, ivec2(pixel), 0).r;
     if (depth < 1.0) farthest = min(farthest, uPlanes.x * uPlanes.y / (uPlanes.y - depth * (uPlanes.y - uPlanes.x)));
@@ -294,7 +301,7 @@ export function createGasView(gl, emptyVao, noise) {
     if (solids.length) drawSolidDepth(solids, fitted, boxHolding(shown.map(({ box }) => box)), planes);
     let veiled = null;
     for (const gas of shown) {
-      const { program: made, uniforms, field, box, cost } = gas;
+      const { program: made, uniforms, field, box, cost, laidOverWith } = gas;
       const { veils } = made;
       const clearToGas = cloudsBefore(gas);
       const { coarseness, steps } = affordable(box[2] * box[3], cost);
@@ -319,7 +326,7 @@ export function createGasView(gl, emptyVao, noise) {
       });
       gl.bindVertexArray(emptyVao);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-      layOver(fitted, { laidOver: made.laidOver ?? laidOver, uniforms, craftOn: solids.length && coarseness > 1, groundDepth: coarseness > 1 ? scene.groundDepth : null, depths: depthsSpanned(gas.corners), drawInto, box, coarseness, filled, clearToGas });
+      layOver(fitted, { overlay: made.laidOver ?? laidOver, overlayUniforms: uniforms, craftOn: solids.length && coarseness > 1, groundDepth: coarseness > 1 ? scene.groundDepth : null, depths: depthsSpanned(gas.corners), drawInto, box, coarseness, filled, clearToGas, ...laidOverWith });
       if (veils) {
         veiled = { box, coarseness, filled };
         gl.scissor(0, 0, width, height);
@@ -330,8 +337,8 @@ export function createGasView(gl, emptyVao, noise) {
     gl.activeTexture(gl.TEXTURE0);
   }
 
-  function layOver({ texture, craftDepth }, { laidOver: chosen, uniforms, craftOn, groundDepth, depths, drawInto, box, coarseness, filled, clearToGas }) {
-    const program = chosen.finish();
+  function layOver({ texture, craftDepth }, { craftOn, groundDepth, depths, drawInto, box, coarseness, filled, clearToGas, overlay, overlayUniforms }) {
+    const program = overlay.finish();
     gl.bindFramebuffer(gl.FRAMEBUFFER, drawInto);
     gl.scissor(...box);
     gl.useProgram(program.program);
@@ -339,7 +346,7 @@ export function createGasView(gl, emptyVao, noise) {
     bindTo(GAS_UNITS.veil, clearToGas);
     bindTo(GAS_UNITS.craftDepth, craftDepth);
     bindTo(GAS_UNITS.field, groundDepth);
-    setUniforms(gl, program, { ...uniforms, uGas: { int: GAS_UNITS.groundDepth }, uGroundDepth: { int: GAS_UNITS.field }, uGroundOn: groundDepth ? 1 : 0, uGasDepths: depths, uClearToGas: { int: GAS_UNITS.veil }, uCraftDepth: { int: GAS_UNITS.craftDepth }, uCraftOn: craftOn ? 1 : 0, uCloudsBefore: clearToGas ? 1 : 0, uBoxCorner: box.slice(0, 2), uCoarseness: coarseness, uFilled: filled });
+    setUniforms(gl, program, { uGas: { int: GAS_UNITS.groundDepth }, uGroundDepth: { int: GAS_UNITS.field }, uGroundOn: groundDepth ? 1 : 0, uGasDepths: depths, uClearToGas: { int: GAS_UNITS.veil }, uCraftDepth: { int: GAS_UNITS.craftDepth }, uCraftOn: craftOn ? 1 : 0, uCloudsBefore: clearToGas ? 1 : 0, uBoxCorner: box.slice(0, 2), uCoarseness: coarseness, uFilled: filled, ...overlayUniforms });
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
