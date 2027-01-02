@@ -1,4 +1,5 @@
 import { AU_PER_LY, LY_PER_PC, positionSeenAt, SUN_POSITION, SUN_VELOCITY } from './milky-way.js';
+import { KM_PER_AU, KM_PER_PC } from './solar-system.js';
 import { KIND, nebulaLight } from './stars.js';
 
 const NEBULA_COLOUR = '#ff8fa8';
@@ -7,6 +8,8 @@ const SUN_COLOUR = '#ffe08a';
 const SHADOW = 'rgba(0, 0, 0, 0.85)';
 const EDGE_MARGIN = 28;
 const SUN_RING = 14;
+const SHOW_METRES_BELOW_KM = 10;
+const SHOW_KM_BELOW_AU = 0.01;
 
 const isCatalogueDesignation = (name) => /^G\d/.test(name);
 const subtract = (a, b) => a.map((value, i) => value - b[i]);
@@ -19,6 +22,9 @@ export function formatVastLightYears(lightYears) {
 }
 
 export function formatDistance(parsecs) {
+  const km = parsecs * KM_PER_PC;
+  if (km < SHOW_METRES_BELOW_KM) return `${Math.round(km * 1000).toLocaleString('en')} m`;
+  if (km < SHOW_KM_BELOW_AU * KM_PER_AU) return `${Math.round(km).toLocaleString('en')} km`;
   const lightYears = parsecs * LY_PER_PC;
   if (lightYears >= 1e6) return formatVastLightYears(lightYears);
   if (lightYears >= 100) return `${Math.round(lightYears).toLocaleString('en')} ly`;

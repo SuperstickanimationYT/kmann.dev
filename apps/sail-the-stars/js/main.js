@@ -2568,6 +2568,7 @@ const SUN_COLOUR_INDEX = 0.65;
 const pickPanel = $('[data-pick]');
 let selection = null;
 let selectionShownAt = -Infinity;
+let selectionLabel = '';
 
 function discPixels(pick, offset) {
   if (pick.kind !== 'body') return 0;
@@ -2853,6 +2854,7 @@ function followSelection(context, now) {
   }
   if (now - selectionShownAt >= SELECTION_REFRESH_MS) {
     showSelectionFacts();
+    selectionLabel = offset ? `${describePick(selection).title} · ${formatDistance(selection.distance)}` : '';
     selectionShownAt = now;
   }
   if (!offset) return;
@@ -2864,7 +2866,7 @@ function followSelection(context, now) {
   context.fillStyle = SELECTION_COLOUR;
   if (!spot || spot.x < 0 || spot.x > width || spot.y < 0 || spot.y > bottom) {
     context.font = SELECTION_FONT;
-    drawEdgeArrow(context, { direction: edgeDirection(offset) }, width, height, `${describePick(selection).title} · ${formatDistance(selection.distance)}`, bottom);
+    drawEdgeArrow(context, { direction: edgeDirection(offset) }, width, height, selectionLabel, bottom);
     return;
   }
   if (discPixels(selection, offset) > SELECTION_RING_PX) return;
