@@ -1,6 +1,13 @@
 # kmann.dev
 
 Games, simulations and other small programs, all reachable from one domain.
+Made by kmann314 ([kmann-314](https://github.com/kmann-314) on GitHub, SuperstickanimationYT until January 2027).
+Play them at [kmann-dev.vercel.app](https://kmann-dev.vercel.app).
+
+The code is public to read, but it has no open source license. See [LICENSE](LICENSE), and
+[credits.html](credits.html) for the parts that belong to others. Add a credit there whenever an app
+starts using something made by someone else.
+
 The site itself is static files with no build step and no dependencies, with one exception:
 the Astrophoto Editor vendors [jxl-oxide-wasm](https://www.npmjs.com/package/jxl-oxide-wasm) 0.12.6 in
 `apps/astro-edit/vendor/` to read the JPEG XL inside Samsung Expert RAW DNGs at 16 bits.
@@ -11,6 +18,8 @@ the Astrophoto Editor vendors [jxl-oxide-wasm](https://www.npmjs.com/package/jxl
 index.html                 project index
 about.html                 about page
 contact.html               contact page
+credits.html               who made what, and what belongs to others
+LICENSE                    what people may do with the code
 vercel.json                trailing slashes, and the proxy for apps hosted elsewhere
 assets/css/site.css        shared shell (colour tokens, header, footer)
 assets/css/home.css        project card grid
@@ -91,10 +100,10 @@ A stale list only matters for files a visitor never loaded while online.
 
 An app with its own repo and its own deploy stays there and gets proxied, so
 kmann.dev never holds a copy and never falls behind. FractalExplorer works this
-way: it is developed in [notFrost/fractal-explorer](https://github.com/notFrost/fractal-explorer)
+way: it is developed in [kmann-314/fractal-explorer](https://github.com/kmann-314/fractal-explorer)
 and deployed on its own Vercel project, and `vercel.json` here rewrites
 `/apps/fractal-explorer/*` onto that deployment. Merging there is live here.
-Block Text works the same way, from [SuperstickanimationYT/blocktext](https://github.com/SuperstickanimationYT/blocktext).
+Block Text works the same way, from [kmann-314/blocktext](https://github.com/kmann-314/blocktext).
 
 To add another, copy the blocks in `vercel.json`:
 
