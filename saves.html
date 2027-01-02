@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your saves &mdash; kmann314</title>
+<meta name="description" content="Back up what you made and did in the apps on this site, or bring it back from a backup.">
+<link rel="icon" href="assets/img/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/css/site.css">
+<link rel="stylesheet" href="assets/css/about.css">
+</head>
+<body>
+
+<header class="site-header">
+  <div class="shell">
+    <a class="mark" href="./" aria-label="Home">
+      <img src="assets/img/mark.svg" alt="">
+    </a>
+    <div class="banner">
+      <h1 class="banner-title">Your saves</h1>
+    </div>
+  </div>
+  <div class="header-rule"></div>
+</header>
+
+<main>
+  <div class="shell prose">
+    <p><a class="back-link" href="./">&larr; All projects</a></p>
+
+    <p>Your progress, designs and settings are kept in this browser, and only here. They are lost if you clear your browser's data. If this site ever moves to a new address, they won't move with it, and saved offline copies will stop updating.</p>
+    <p>To be safe, download a backup now and then. It's one file with everything from every app here. You can restore it on any device, or on the new address if the site moves.</p>
+
+    <h2>Back up</h2>
+    <p data-no-saves hidden>This browser has nothing saved from this site yet.</p>
+    <ul data-saved-apps></ul>
+    <p><button type="button" class="site-button" data-back-up>Download backup</button></p>
+
+    <h2>Restore</h2>
+    <p>Close any other tabs from this site first, or they may save over what you restore.</p>
+    <p><input type="file" accept=".json,application/json" aria-label="Backup file" data-restore-file></p>
+    <div data-confirm-restore hidden>
+      <p>This backup is from <strong data-backup-date></strong> and holds:</p>
+      <ul data-backup-apps></ul>
+      <p>Restoring replaces what this browser has for these apps. You can't undo it.</p>
+      <p><button type="button" class="site-button" data-restore>Replace my saves</button> <button type="button" class="site-button site-button-quiet" data-cancel-restore>Cancel</button></p>
+    </div>
+
+    <p role="status" data-saves-status></p>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="shell">
+    <nav class="footer-links">
+      <a href="about.html">About me</a>
+      <a href="contact.html">Contact me</a>
+      <a href="credits.html">Credits</a>
+      <a href="saves.html">Your saves</a>
+      <a href="https://github.com/kmann-314" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://ko-fi.com/kmvvann" target="_blank" rel="noopener">Support me</a>
+    </nav>
+    <p class="footer-copy">&copy; 2026 kmann314. All rights reserved.</p>
+  </div>
+</footer>
+
+<script type="module" src="assets/js/saves-page.js"></script>
+</body>
+</html>

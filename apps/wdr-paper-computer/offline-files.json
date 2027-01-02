@@ -1,5 +1,5 @@
 {
-  "bytes": 154117,
+  "bytes": 157789,
   "files": [
     "./",
     "fonts/OFL-barlow.txt",
@@ -21,6 +21,8 @@
     "style.css",
     "../../assets/img/mark.svg",
     "../../assets/css/site.css",
-    "../../assets/js/offline.js"
+    "../../assets/js/offline.js",
+    "../../assets/js/saved-apps.js",
+    "../../assets/js/saves-notice.js"
   ]
 }
