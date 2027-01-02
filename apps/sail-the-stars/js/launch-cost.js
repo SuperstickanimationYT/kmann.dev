@@ -3,9 +3,11 @@ import { lowestOf, partContents, PARTS, rounded, specOf } from './rocket-stages.
 export const MADE_UP_PRICES_M = {
   capsule: 12,
   tank: 1.2,
+  storableTank: 1.5,
   engine: 1,
   vacuumEngine: 1.5,
   heavyEngine: 9,
+  storableEngine: 1,
   separator: 0.5,
   sideSeparator: 0.2,
   heatShield: 1,

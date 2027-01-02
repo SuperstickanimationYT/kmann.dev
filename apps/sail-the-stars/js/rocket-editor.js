@@ -1,14 +1,14 @@
 import { createDeltaVMapView } from './delta-v-map-view.js';
 import { paintPart, paintShroud, partBox } from './part-art.js';
 import { formatMoney, MADE_UP_PRICES_M } from './launch-cost.js';
-import { PART_NAMES } from './part-names.js';
-import { activatedByStaging, assemble, centresRightOfAxis, copiesInRing, DEFAULT_DESIGN, engineAt, isEngine, partContents, PARTS, rectAt, rectOf, rectsOf, resizable, restingYOn, rounded, settled, shroudRectsOf, specOf, SQUARE_M, STANDARD_GRAVITY, stageSummaries, SYMMETRIES, tankLengthNear, touching, withShrouds } from './rocket-stages.js';
+import { noTankNews, PART_NAMES } from './part-names.js';
+import { activatedByStaging, assemble, centresRightOfAxis, copiesInRing, DEFAULT_DESIGN, engineAt, enginesWithoutTank, isEngine, partContents, PARTS, rectAt, rectOf, rectsOf, resizable, restingYOn, rounded, settled, shroudRectsOf, specOf, SQUARE_M, STANDARD_GRAVITY, stageSummaries, SYMMETRIES, tankLengthNear, touching, withShrouds } from './rocket-stages.js';
 
 const PART_GROUPS = [
   { name: 'Command', types: ['capsule', 'reactionWheel'] },
   { name: 'Recovery', types: ['parachute', 'heatShield', 'legs'] },
-  { name: 'Fuel tanks', types: ['tank'] },
-  { name: 'Engines', types: ['engine', 'vacuumEngine', 'heavyEngine'] },
+  { name: 'Fuel tanks', types: ['tank', 'storableTank'] },
+  { name: 'Engines', types: ['engine', 'vacuumEngine', 'heavyEngine', 'storableEngine'] },
   { name: 'Separators', types: ['separator', 'sideSeparator'] },
   { name: 'Aerodynamics', types: ['nosecone', 'fins'] },
   { name: 'Power', types: ['solarPanel', 'battery', 'rtg'] },
@@ -154,15 +154,18 @@ function axisIcon(aroundBooster) {
 
 const formatSquares = (metres) => `${Math.round(metres / SQUARE_M)} ${Math.round(metres / SQUARE_M) === 1 ? 'square' : 'squares'} (${metres.toFixed(1)} m)`;
 const formatKmS = (metresPerSecond) => `${(metresPerSecond / 1000).toFixed(2)} km/s`;
+const formatThrust = (newtons) => (newtons < 1e5 ? `${Math.round(newtons / 1000)}\u00a0kN` : `${(newtons / 1e6).toFixed(2)}\u00a0MN`);
+
 function engineNote(type, efficiency) {
   const strengthIn = (pressureShare) => {
     const { thrustN, ispS } = engineAt(type, pressureShare, efficiency);
-    return `${(thrustN / 1e6).toFixed(2)}\u00a0MN, ${Math.round(ispS)}\u00a0s`;
+    return thrustN ? `${formatThrust(thrustN)}, ${Math.round(ispS)}\u00a0s` : 'no push';
   };
   return `sea level ${strengthIn(1)}; vacuum ${strengthIn(0)}`;
 }
 
 const AIR_NOTES = { nosecone: 'cuts drag on top of a booster or rocket', fins: 'keeps the rocket pointing forward in air' };
+const PROPELLANT_NOTES = { tank: 'kerosene and oxygen', storableTank: 'storable fuel, never boils off', storableEngine: 'burns storable fuel only' };
 
 function powerNote({ widthM, heightM, wattsPerM2AtEarth, wattHours, wattsAtFueling, drawW, rcsKg, wheel }) {
   if (rcsKg) return `${formatTonnes(rcsKg)} RCS propellant`;
@@ -182,7 +185,7 @@ function sameBuild(a, b) {
   return listed(a) === listed(b);
 }
 
-export function createRocketEditor(panel, { costOf, lockOn, unlock, engineEfficiency }) {
+export function createRocketEditor(panel, { costOf, lockOn, unlock, engineEfficiency, boilsOff }) {
   const grid = panel.querySelector('[data-editor-grid]');
   const partsList = panel.querySelector('[data-editor-parts]');
   const groupButton = panel.querySelector('[data-editor-group]');
@@ -638,7 +641,8 @@ export function createRocketEditor(panel, { costOf, lockOn, unlock, engineEffici
     if (launch?.locked) warn(`Locked: ${launch.locked}. Unlock or remove before launch.`);
     if (launch && !launch.affordable) warn('Too expensive to launch.');
     if (loose.size) warn(`${loose.size} ${loose.size === 1 ? 'part touches' : 'parts touch'} nothing that reaches the ${vehicle.entries[vehicle.root].type === 'capsule' ? 'capsule' : 'top part'}, so ${loose.size === 1 ? 'it stays' : 'they stay'} behind.`);
-    if (!stages[0].seaLevelThrustN) warn('Nothing fires at launch: an engine needs fuel in its stage and nothing under its nozzle.');
+    for (const news of noTankNews(enginesWithoutTank(vehicle))) warn(news);
+    if (!stages[0].seaLevelThrustN) warn(stages[0].vacuumThrustN ? 'Nothing pushes at sea level: these engines only work in thin air.' : 'Nothing fires at launch: an engine needs fuel in its stage and nothing under its nozzle.');
     else if (stages[0].seaLevelThrustN < stages[0].startKg * STANDARD_GRAVITY) warn('Too heavy to lift off Earth.');
   }
 
@@ -772,6 +776,7 @@ export function createRocketEditor(panel, { costOf, lockOn, unlock, engineEffici
     drag = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, moved: false, place: null, grabX: 0, grabY: 0, ...fields };
   }
 
+  const offered = (type) => PARTS[type].propellant !== 'storable' || boilsOff();
   const pricesShown = () => Boolean(costOf(DEFAULT_DESIGN.parts));
 
   function pressLocked(type) {
@@ -783,7 +788,7 @@ export function createRocketEditor(panel, { costOf, lockOn, unlock, engineEffici
     unlock(type);
     note.textContent = `${PART_NAMES[type]} unlocked for ${price}.`;
     showGroup(groupShown);
-    partsList.children[groupShown.types.indexOf(type)].focus();
+    partsList.children[groupShown.types.filter(offered).indexOf(type)].focus();
     update();
   }
 
@@ -805,7 +810,7 @@ export function createRocketEditor(panel, { costOf, lockOn, unlock, engineEffici
     const { kg, fuelKg = 0 } = PARTS[type];
     const label = document.createElement('span');
     const price = pricesShown() ? formatMoney(MADE_UP_PRICES_M[type]) : '';
-    label.append(PART_NAMES[type], Object.assign(document.createElement('small'), { textContent: [price, fuelKg ? `${formatTonnes(kg)} + ${formatTonnes(fuelKg)} fuel` : formatTonnes(kg), isEngine(type) ? engineNote(type, engineEfficiency()) : (AIR_NOTES[type] ?? powerNote(PARTS[type]))].filter(Boolean).join(', ') }));
+    label.append(PART_NAMES[type], Object.assign(document.createElement('small'), { textContent: [price, fuelKg ? `${formatTonnes(kg)} + ${formatTonnes(fuelKg)} fuel` : formatTonnes(kg), isEngine(type) ? engineNote(type, engineEfficiency()) : (AIR_NOTES[type] ?? powerNote(PARTS[type])), PROPELLANT_NOTES[type]].filter(Boolean).join(', ') }));
     button.append(paletteIcon(type), label);
     button.addEventListener('pointerdown', (event) => startDrag(event, { type, ring: ringWanted(), from: null, grabY: PARTS[type].heightM / 2 }));
     button.addEventListener('keydown', (event) => (event.key === 'Enter' || event.key === ' ') && (event.preventDefault(), stackOnTop(type)));
@@ -828,7 +833,7 @@ export function createRocketEditor(panel, { costOf, lockOn, unlock, engineEffici
 
   function showGroup(group) {
     groupShown = group;
-    partsList.replaceChildren(...group.types.map(partButton));
+    partsList.replaceChildren(...group.types.filter(offered).map(partButton));
     partsList.setAttribute('aria-label', `${group.name}: drag onto the grid, or click to stack on top`);
     groupButton.replaceChildren(paletteIcon(group.types[0]), Object.assign(document.createElement('span'), { textContent: group.name }));
     groupButton.setAttribute('aria-label', `Part group: ${group.name}. Press to switch group.`);

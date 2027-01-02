@@ -15,6 +15,7 @@ const ENGINES = {
   engine: { mount: { fromShare: 0.7, radiusShare: 0.22 }, bell: [[0, ENGINE_EXIT_SHARE], [0.7, 0.2]] },
   vacuumEngine: { mount: { fromShare: 0.7, radiusShare: 0.13 }, bell: [[0, ENGINE_EXIT_SHARE], [0.22, 0.42], [0.42, 0.3], [0.56, 0.17], [0.64, 0.07], [0.7, 0.09]], extension: steel },
   heavyEngine: { mount: { fromShare: 0.68, radiusShare: 0.24 }, bell: [[0, ENGINE_EXIT_SHARE], [0.25, 0.42], [0.45, 0.3], [0.56, 0.19], [0.62, 0.13], [0.68, 0.17]], extension: grey },
+  storableEngine: { mount: { fromShare: 0.74, radiusShare: 0.18 }, bell: [[0, ENGINE_EXIT_SHARE], [0.24, 0.43], [0.44, 0.33], [0.6, 0.21], [0.7, 0.11], [0.74, 0.14]], extension: gold },
 };
 const PARACHUTE = { radiusShare: 0.34, tipShare: 0.12, wallShare: 0.55 };
 const SHROUD = { outsideBeyondSeparatorM: 0.02, wallM: 0.03 };
@@ -31,6 +32,13 @@ const engineShape = ({ mount, bell, extension = dark }) => (b, at, { widthM, hei
     const [fromShare, wideShare] = bell[k];
     b.tube(at(heightM * toShare), at(heightM * fromShare), widthM * narrowShare, k ? dark : extension, { end: widthM * wideShare, open: true });
   });
+};
+
+const tankShape = (skin, endBands) => (b, at, { widthM, heightM }) => {
+  const radius = widthM / 2;
+  b.tube(at(WITHIN_BAND_M), at(heightM - WITHIN_BAND_M), radius, skin);
+  b.tube(at(0), at(BAND_M), radius + BAND_LIFT_M, endBands);
+  b.tube(at(heightM - BAND_M), at(heightM), radius + BAND_LIFT_M, endBands);
 };
 
 const SHAPES = {
@@ -52,12 +60,8 @@ const SHAPES = {
   heatShield(b, at, { widthM, heightM }) {
     b.tube(at(0), at(heightM), widthM * 0.47, dark, { end: widthM / 2 });
   },
-  tank(b, at, { widthM, heightM }) {
-    const radius = widthM / 2;
-    b.tube(at(WITHIN_BAND_M), at(heightM - WITHIN_BAND_M), radius, white);
-    b.tube(at(0), at(BAND_M), radius + BAND_LIFT_M, grey);
-    b.tube(at(heightM - BAND_M), at(heightM), radius + BAND_LIFT_M, grey);
-  },
+  tank: tankShape(white, grey),
+  storableTank: tankShape(steel, gold),
   nosecone(b, at, { widthM, heightM }) {
     b.ogive(at(0), [0, 0, 1], widthM / 2, heightM, noseconeRadiusShare, white);
     b.tube(at(0), at(BAND_M), widthM / 2 + BAND_LIFT_M, grey);
@@ -157,8 +161,8 @@ export function modelOfParts(parts, bottomM) {
 
 export function nozzlesOf(engines, bottomM) {
   return engines.flatMap((engine) => {
-    const { widthM, vacuumThrustN } = specOf(engine);
-    return placesOf(engine).map(({ place: [x, y] }) => ({ place: [x, y, zOf(engine.y, bottomM)], radiusM: widthM * ENGINE_EXIT_SHARE * GAS_WITHIN_NOZZLE_SHARE, thrustN: vacuumThrustN }));
+    const { widthM, vacuumThrustN, propellant } = specOf(engine);
+    return placesOf(engine).map(({ place: [x, y] }) => ({ place: [x, y, zOf(engine.y, bottomM)], radiusM: widthM * ENGINE_EXIT_SHARE * GAS_WITHIN_NOZZLE_SHARE, thrustN: vacuumThrustN, clearFlame: propellant === 'storable' }));
   });
 }
 
