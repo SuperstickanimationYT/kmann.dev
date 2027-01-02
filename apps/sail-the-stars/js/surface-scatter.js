@@ -1,5 +1,6 @@
 import { createRandom } from './random.js';
 import { riversNear } from './rivers.js';
+import { siteCovers } from './launch-site.js';
 import { ANCHOR_METRES, faceDirection, groundHeightMetres, groundNoise, lattice, mapCoordinates, patchCorners, patchEdgeMetres, sampleMap } from './terrain.js';
 
 export const SCATTER_FLOATS = 5;
@@ -139,7 +140,7 @@ export function buildScatter(bareGround, radiusKm, tile, isPaved = nowherePaved,
   const placed = [];
   let farthest = 0;
   const add = (up, height, size, seed) => {
-    if (isPaved(up)) return;
+    if (isPaved(up) || siteCovers(ground, up)) return;
     const point = up.map((value, axis) => value * (radiusMetres + height) - centre[axis]);
     if (onRoad(point, size)) return;
     farthest = Math.max(farthest, Math.hypot(...point) + size);

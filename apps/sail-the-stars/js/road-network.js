@@ -1,4 +1,5 @@
 import { CITY_CELLS, cityDirection, cityPlaceOf, levelsAt } from './city-plan.js';
+import { passesSite, siteRoadLinks } from './launch-site.js';
 import { riversNear } from './rivers.js';
 import { ANCHOR_METRES, groundHeightMetres, lattice } from './terrain.js';
 import { add, cross, dot, normalize, scale, subtract } from './vectors.js';
@@ -82,7 +83,12 @@ function townsNear(lights, radiusMetres, up, reachMetres) {
   return [...towns.values()];
 }
 
-export function linksNear(lights, radiusMetres, up, reachMetres) {
+export function linksNear(ground, lights, radiusMetres, up, reachMetres) {
+  const links = townLinksNear(lights, radiusMetres, up, reachMetres);
+  return ground.launchSite ? [...siteRoadLinks().filter(({ from }) => Math.hypot(...subtract(from, up)) * radiusMetres < reachMetres + LONGEST_LINK_METRES), ...links.filter(({ from, to }) => !passesSite(from, to))] : links;
+}
+
+function townLinksNear(lights, radiusMetres, up, reachMetres) {
   const towns = townsNear(lights, radiusMetres, up, reachMetres + 1.5 * LONGEST_LINK_METRES);
   const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) * radiusMetres;
   const links = [];
@@ -282,7 +288,7 @@ function spansOf(places) {
 export function buildRoad(ground, radiusKm, link) {
   const radiusMetres = radiusKm * 1000;
   const { halfWidth, steepest, easings } = ROAD_KINDS[link.kind];
-  const route = routeBetween(ground, radiusMetres, link);
+  const route = link.route ?? routeBetween(ground, radiusMetres, link);
   if (!route) return null;
   const { ups, length } = smoothed(eased(route, easings), radiusMetres);
   const under = groundUnder(ground, radiusMetres, ups, halfWidth);

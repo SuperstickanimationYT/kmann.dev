@@ -1,5 +1,5 @@
 {
-  "bytes": 10007212,
+  "bytes": 10058867,
   "files": [
     "./",
     "data/clouds/cover-0.webp",
@@ -147,6 +147,10 @@
     "js/lanes.js",
     "js/lattice-noise.js",
     "js/launch-cost.js",
+    "js/launch-site-model.js",
+    "js/launch-site-parts.js",
+    "js/launch-site-view.js",
+    "js/launch-site.js",
     "js/light-bending.js",
     "js/lightning-bolt.js",
     "js/lightning-view.js",

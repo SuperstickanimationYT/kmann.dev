@@ -1,4 +1,5 @@
 import { CUBE_FACES, detailReachKm, PATCH_CELLS, patchEdgeMetres } from './terrain.js';
+import { createLaunchSiteParts } from './launch-site-parts.js';
 import { createRiverRibbons } from './river-ribbons.js';
 import { createCityTiles } from './city-tiles.js';
 import { createSurfaceDetails } from './surface-details.js';
@@ -32,6 +33,7 @@ export function createGroundPatches(release, releaseDetails, releaseRibbon, { re
   const details = createSurfaceDetails(releaseDetails);
   const cities = createCityTiles(releaseCityTile, { lightsPicture, onLights: details.keepOffStreets, releaseRoad, onRoad: details.keepOffRoad, onRoadsForgotten: details.forgetRoads });
   const ribbons = createRiverRibbons(releaseRibbon);
+  const launchSite = createLaunchSiteParts();
   const builders = Array.from({ length: BUILDERS }, () => new Worker(new URL('./terrain-worker.js', import.meta.url), { type: 'module' }));
   const patches = new Map();
   const building = new Set();
@@ -192,7 +194,7 @@ export function createGroundPatches(release, releaseDetails, releaseRibbon, { re
       nextBuilder = (nextBuilder + 1) % BUILDERS;
     }
     evictUnseen();
-    return { finished: wanted.every(({ early }) => early), drawn: seen.filter(withinView), beforeSun: seen.filter(beforeSun), casters, light, details: details.visible(ground, { withinView, beforeSun, light }), rivers: ribbons.visible(ground, { withinView, pixelAngle }), cities: cities.visible(ground, { withinView, beforeSun, light, pixelAngle, sun, ms }) };
+    return { finished: wanted.every(({ early }) => early), drawn: seen.filter(withinView), beforeSun: seen.filter(beforeSun), casters, light, details: details.visible(ground, { withinView, beforeSun, light }), rivers: ribbons.visible(ground, { withinView, pixelAngle }), launchSite: launchSite.visible(ground, { withinView, beforeSun, light }), cities: cities.visible(ground, { withinView, beforeSun, light, pixelAngle, sun, ms }) };
   }
 
   function rebuild() {
