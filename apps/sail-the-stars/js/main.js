@@ -2605,7 +2605,7 @@ function bodyPick(body) {
 
 const beamHereFor = (pulsar, { star, position }, offsetPc) => () => beamReaches(pulsar, star.north, normalize(subtract(SUN_POSITION, position)), scale(offsetPc(), -1), simNow());
 
-const nebulaPick = (nebula) => ({ kind: 'nebula', name: nebula.name, locate: () => nebulaOffsetPc(nebula), destination: nebulaDestination(nebula) });
+const nebulaPick = (nebula) => ({ kind: 'nebula', name: nebula.name, remnant: nebula.remnant, locate: () => nebulaOffsetPc(nebula), destination: nebulaDestination(nebula) });
 const galaxyPick = (galaxy) => ({ kind: 'galaxy', name: galaxy.name, locate: placedAt(galaxy.centre), destination: galaxyDestination(galaxy) });
 const sunPick = () => ({ kind: KIND.sun, name: 'Sun', absolute: SUN_ABSOLUTE, colour: SUN_COLOUR_INDEX, locate: placedAt(SUN_POSITION), destination: SUN_DESTINATION });
 
