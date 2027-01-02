@@ -1,5 +1,5 @@
 {
-  "bytes": 338113,
+  "bytes": 121541,
   "files": [
     "./",
     "art/air-generator.svg",
@@ -37,11 +37,6 @@
     "js/rocket.js",
     "js/sounds.js",
     "js/sprites.js",
-    "sounds/beep.mp3",
-    "sounds/destroy.wav",
-    "sounds/hit.wav",
-    "sounds/place.wav",
-    "sounds/walk.wav",
     "style.css",
     "manifest.webmanifest",
     "../../assets/img/mark.svg",

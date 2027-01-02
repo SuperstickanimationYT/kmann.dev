@@ -1,5 +1,5 @@
 {
-  "bytes": 618135,
+  "bytes": 570826,
   "files": [
     "./",
     "img/battery.svg",
@@ -71,9 +71,6 @@
     "js/warp.js",
     "js/world.js",
     "js/wormholes.js",
-    "sfx/blender.mp3",
-    "sfx/buzz-whir.wav",
-    "sfx/machine.wav",
     "style.css",
     "manifest.webmanifest",
     "../../assets/img/mark.svg",

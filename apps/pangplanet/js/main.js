@@ -202,14 +202,15 @@ const CHEAT_SHIP_GAP = 800;
 const CHART_EVERY_TICKS = 30;
 const BIG_BUY_SHARE = 1 / 3;
 
-const SOUNDS = { machine: 'sfx/machine.wav', blender: 'sfx/blender.mp3', buzzWhir: 'sfx/buzz-whir.wav' };
+const SOUNDS = {};
 const audio = Object.fromEntries(Object.entries(SOUNDS).map(([name, src]) => [name, new Audio(src)]));
 
 const settings = readSettings();
 const soundtrack = createSoundtrack({ ambientVolume: settings.ambientMusic, milestoneVolume: settings.milestoneMusic });
 
 function play(name) {
-  const voice = audio[name].cloneNode();
+  const voice = audio[name]?.cloneNode();
+  if (!voice) return;
   voice.volume = settings.volume;
   voice.play().catch(() => {});
 }
