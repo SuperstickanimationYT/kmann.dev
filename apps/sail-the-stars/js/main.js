@@ -50,6 +50,7 @@ import { createPathTracer } from './craft-path-line.js';
 import { offsetInStretch } from './spacecraft-paths.js';
 import { backToNow, borrowClock, canUndoNow, describeRate, EARLIEST_MS, faster, fasterForward, hitTimeLimit, holdTime, jumpTo, keepForward, LATEST_MS, newsOfReachedStop, ownSimNow, passesSlowerThan, paused, playFrom, realTime, releaseTime, returnClock, simNow, simYearsSinceJ2000, slower, slowerForward, stopOwnClock, togglePause, undoNow } from './sim-clock.js';
 import { nearestStar, sunDiscSeen } from './sun-sight.js';
+import { builtHeightMetres } from './launch-site.js';
 import { EYE_HEIGHT_METRES, groundFrame, groundHeightMetres, mappedHeightKm } from './terrain.js';
 import { createGroundPatches } from './ground-patches.js';
 import { createSpeedDial, createThumbStick, createTwoFingerGesture, touchScreen } from './touch-controls.js';
@@ -1718,7 +1719,7 @@ function lowestDistanceKm(holder, offsetKm) {
   const frame = groundFrame(toBodyLocal(holder, offsetKm), holder.radiusKm);
   if (frame.altitudeKm > GROUND_CHECK_KM) return holder.radiusKm;
   const { height, waterLevel } = groundHeightMetres(ground, frame.up, frame.anchor, frame.surfaceOffset, COLLISION_FOOTPRINT_METRES, riversUnder(holder, ground, frame.up));
-  return holder.radiusKm + (Math.max(height, waterLevel) + EYE_HEIGHT_METRES) / 1000;
+  return holder.radiusKm + (Math.max(height, waterLevel, builtHeightMetres(ground, frame.up)) + EYE_HEIGHT_METRES) / 1000;
 }
 
 function overWater(body, offsetKm) {
@@ -1726,7 +1727,7 @@ function overWater(body, offsetKm) {
   if (!ground || ground.rivers?.molten) return false;
   const frame = groundFrame(toBodyLocal(body, offsetKm), body.radiusKm);
   const { height, waterLevel } = groundHeightMetres(ground, frame.up, frame.anchor, frame.surfaceOffset, COLLISION_FOOTPRINT_METRES, riversUnder(body, ground, frame.up));
-  return waterLevel > height;
+  return waterLevel > Math.max(height, builtHeightMetres(ground, frame.up));
 }
 
 const groundUnderKm = (body, offsetKm) => (groundFor(body) ? lowestDistanceKm(body, offsetKm) : body.radiusKm);

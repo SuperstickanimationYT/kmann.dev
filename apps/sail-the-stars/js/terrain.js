@@ -1,3 +1,4 @@
+import { siteGround } from './launch-site.js';
 import { carvedHeight, riverAt, riversNear } from './rivers.js';
 
 export const ANCHOR_METRES = 32768;
@@ -210,6 +211,13 @@ function riversideTexture(anchor, offset, footprint) {
 export const mappedHeightKm = (ground, up) => ground.lowKm + sampleMapSmoothly(ground.heights, mapCoordinates(up)) * ground.rangeKm;
 
 export function groundHeightMetres(ground, up, anchor, offset, footprint, near = null) {
+  const site = ground.launchSite ? siteGround(up) : null;
+  if (site?.share === 1) return { height: site.height, seaLevel: 0, waterLevel: 0 };
+  const natural = naturalGround(ground, up, anchor, offset, footprint, near);
+  return site ? { ...natural, height: mix(natural.height, site.height, site.share) } : natural;
+}
+
+function naturalGround(ground, up, anchor, offset, footprint, near) {
   const uv = mapCoordinates(up);
   const mapped = mappedHeightKm(ground, up) * 1000;
   const shore = ground.land ? shorePlace(ground.land, uv, anchor, offset, footprint) : 1;

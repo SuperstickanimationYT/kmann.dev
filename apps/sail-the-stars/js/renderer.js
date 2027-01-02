@@ -24,6 +24,7 @@ import {
 import { createFillStarTrail } from './fill-star-trail.js';
 import { BUILDING_FRAGMENT, BUILDING_SHADOW_VERTEX, BUILDING_VERTEX, createBuildingView } from './building-view.js';
 import { CAR_FRAGMENT, CAR_LIGHT_FRAGMENT, DISTANT_CAR_FRAGMENT, HEADLIGHT_POOL_FRAGMENT } from './car-shaders.js';
+import { createLaunchSiteView } from './launch-site-view.js';
 import { createStreetView, DISTANT_STREET_CAR_VERTEX, STREET_CAR_VERTEX, STREET_LIGHT_VERTEX, STREET_POOL_VERTEX } from './street-view.js';
 import { CAR_LIGHT_VERTEX, CAR_VERTEX, createRoadView, HEADLIGHT_POOL_VERTEX, PAINTED_ROAD_FRAGMENT, PAINTED_ROAD_VERTEX, PILLAR_VERTEX, ROAD_FRAGMENT, ROAD_VERTEX } from './road-view.js';
 import { cityPlaceOf } from './city-plan.js';
@@ -1062,6 +1063,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   const showerView = createShowerView(gl, gasView);
   const plumeView = createPlumeView(gl, emptyVao);
   const buildingView = createBuildingView(gl, { surfaceProgram: buildingProgram, shadowProgram: buildingShadowProgram });
+  const launchSiteView = createLaunchSiteView(gl);
   const roadView = createRoadView(gl, { roadProgram, pillarProgram, paintedRoadProgram, carProgram, headlightPoolProgram, carLightProgram });
   const streetView = createStreetView(gl, { streetCarProgram, distantStreetCarProgram, streetPoolProgram, streetLightProgram });
 
@@ -1769,7 +1771,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
       return [...shift, half, light.depthKm * 1000];
     });
     const lightUniforms = { uShadowRight: light.right, uShadowUp: light.up, uShadowSun: light.sun };
-    const drawnFor = JSON.stringify([centres, halvesKm, light.sun, standing.map(({ localKm }) => localKm), ...[casters, details.casters, details.largeCasters, ground.cities.casters.map(({ tile }) => tile)].map((drawn) => drawn.map(({ key }) => key))]);
+    const drawnFor = JSON.stringify([centres, halvesKm, light.sun, standing.map(({ localKm }) => localKm), ...[casters, details.casters, details.largeCasters, ground.cities.casters.map(({ tile }) => tile), launchSiteView.isReady() ? ground.launchSite.casters : []].map((drawn) => drawn.map(({ key }) => key))]);
     if (drawnFor !== shadowMaps.drawnFor) {
       shadowMaps.drawnFor = drawnFor;
       renderShadowMaps(framebuffers, cascades, lightUniforms, ground, pixelAngle);
@@ -1803,6 +1805,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
       drawPatches(shadowProgram, casters, cameraLocalKm);
       if (layer === 0) drawDetails(shadowProgram, details.largeCasters, ground, pixelAngle, SHADOWS_COARSENED_BY);
       buildingView.drawShadows(ground.cities.casters, cameraLocalKm, lightUniforms, cascade, layer);
+      launchSiteView.drawShadows(ground.launchSite.casters, cameraLocalKm, lightUniforms, cascade, layer);
       gl.useProgram(shadowProgram.program);
     });
     gl.disable(gl.POLYGON_OFFSET_FILL);
@@ -1952,6 +1955,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     gl.depthFunc(gl.LESS);
     gl.useProgram(patchProgram.program);
     setUniforms(gl, patchProgram, { ...viewUniforms(view), ...bodyLocalBasis(ground.body, view.basis), uGroundDetail: { int: GROUND_DETAIL_UNIT } });
+    launchSiteView.drawSurfaces(ground.launchSite.drawn, ground.cameraLocalKm, { pixelAngle: view.pixelAngle, uTanHalf: view.tanHalf, ...bodyLocalBasis(ground.body, view.basis) });
     buildingView.drawSurfaces(ground.cities.drawn, ground.cameraLocalKm, { uTanHalf: view.tanHalf, ...bodyLocalBasis(ground.body, view.basis) });
     streetView.drawSurfaces(ground.cities.streets, ground.cameraLocalKm, { pixelAngle: view.pixelAngle, uTanHalf: view.tanHalf, ...bodyLocalBasis(ground.body, view.basis) });
     roadView.drawSurfaces(ground.cities.roads, ground.cameraLocalKm, { pixelAngle: view.pixelAngle, uTanHalf: view.tanHalf, ...bodyLocalBasis(ground.body, view.basis) });
@@ -2083,6 +2087,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     setUniforms(gl, patchProgram, { ...viewUniforms(aim), ...bodyLocalBasis(ground.body, aim.basis) });
     drawDetails(patchProgram, ground.details.beforeSun, ground, aim.pixelAngle);
     drawPatches(patchProgram, ground.beforeSun, ground.cameraLocalKm);
+    launchSiteView.drawSurfaces(ground.launchSite.beforeSun, ground.cameraLocalKm, { pixelAngle: aim.pixelAngle, uTanHalf: aim.tanHalf, ...bodyLocalBasis(ground.body, aim.basis) });
     buildingView.drawSurfaces(ground.cities.beforeSun, ground.cameraLocalKm, { uTanHalf: aim.tanHalf, ...bodyLocalBasis(ground.body, aim.basis) });
   }
 

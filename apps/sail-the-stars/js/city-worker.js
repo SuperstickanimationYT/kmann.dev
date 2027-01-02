@@ -23,7 +23,7 @@ self.onmessage = async ({ data }) => {
   const { groundNumber, radiusKm } = data;
   if (data.linksNear) {
     const { up, reachMetres } = data.linksNear;
-    self.postMessage({ groundNumber, links: linksNear(shown, radiusKm * 1000, up, reachMetres) });
+    self.postMessage({ groundNumber, links: linksNear(ground, shown, radiusKm * 1000, up, reachMetres) });
     return;
   }
   if (data.road) {
