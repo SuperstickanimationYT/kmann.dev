@@ -10,7 +10,7 @@ import { breakAway, brokenUp, dropAway, originKm, SOLID_WITHIN_KM, stageFromKept
 import { createExhaust } from './rocket-exhaust.js';
 import { glowOf } from './reentry-glow.js';
 import { airAround, airTorque, airVelocityKmS, densityAt, dynamicPressurePa, fallThroughAir, insideAir, seaLevelsOfPressure } from './air-drag.js';
-import { assemble, attachedEntries, boilOff, burn, carriesRcs, copyOf, DEFAULT_DESIGN, deltaVLeftMS, designFrom, DRACO, DRACOS_THRUST_N, engineAt, fireStage, firingEngines, isEngine, isParachute, lowestOf, massKg, nextStageDropsSpentEngines, PARTS, rcsLeftKg, refuel, shapeOf, STANDARD_GRAVITY, stagesAhead, stagesLeft, stageSummaries, thrustOf, useRcs } from './rocket-stages.js';
+import { assemble, attachedEntries, boilOff, burn, carriesRcs, copyOf, DEFAULT_DESIGN, deltaVLeftMS, designFrom, DRACO, DRACOS_THRUST_N, engineAt, fireStage, firingEngines, isEngine, isParachute, lowestOf, massKg, nextStageDropsSpentEngines, openEnginesWithoutTank, PARTS, rcsLeftKg, refuel, shapeOf, STANDARD_GRAVITY, stagesAhead, stagesLeft, stageSummaries, thrustOf, useRcs } from './rocket-stages.js';
 import { aimingTorque, authorityOf, brakingTorque, canTurn, countering, inertiaOf, share, steeredTorque, turnsWithWheels, wheelPeakW } from './rocket-attitude.js';
 import { createFlightHud } from './flight-hud.js';
 import { batteryWattHours, carriesPower, freshPower, powered, spareShare, stepPower } from './rocket-power.js';
@@ -22,7 +22,7 @@ import { meltsK, toleratesMS } from './part-strength.js';
 import { breakOff, middleOf, partNearest, partsOf, propellantOf, spotOf, widestOf } from './wreckage.js';
 import { footingOf, settledFor, startingMotion, struckBy } from './ground-settling.js';
 import { blastOf, blastPlaceKm, blastSeen, stillBlasting, withBlast } from './blasts.js';
-import { PART_NAMES } from './part-names.js';
+import { noTankNews, PART_NAMES } from './part-names.js';
 import { circularOrbit, FASTEST_BURN_RATE, flown, gravityWells, orbitalPlanePole, placesOf, pullKmS2, wellAround } from './rocket.js';
 import { KM_PER_AU, KM_PER_PC, longestRadiusKm, sunShareVisible } from './solar-system.js';
 import { SYSTEM_REACH_PC } from './planetary-systems.js';
@@ -151,7 +151,7 @@ export function createSpaceAgency(host) {
   const transferNewsLine = $('[data-pick-transfer-news]');
   let rocketDesign = recallDesign();
   const exhaust = createExhaust();
-  const editor = createRocketEditor(editorPanel, { costOf: career.costOf, lockOn: career.lockOn, unlock: career.unlock, engineEfficiency: () => agencyRules().engineEfficiency });
+  const editor = createRocketEditor(editorPanel, { costOf: career.costOf, lockOn: career.lockOn, unlock: career.unlock, engineEfficiency: () => agencyRules().engineEfficiency, boilsOff: () => agencyRules().boilOff });
   const flightHud = createFlightHud($('[data-flight]'), { fireNextStage, toggleEngines, toggleSas, setThrottle: setThrottleNear, stepThrottle: (steps) => rocket && stepThrottle(steps), openTimePanel: () => timeButton.click(), runToDay, formatDate: host.formatSimDate });
 
   function recallDesign() {
@@ -229,12 +229,14 @@ export function createSpaceAgency(host) {
     rocket.jets = jets && rcsLeftKg(rocket.vehicle) > 0 ? jets : null;
     if (jets && !rocket.jets) showStatus(carriesRcs(rocket.vehicle) ? "The capsule's RCS propellant is used up." : 'Only the capsule has RCS thrusters to push sideways.', 4);
     rocket.push = add(scale(host.game.ship.forward, kmS2From(engines.thrustN * rocket.firing)), rocket.jets ? scale(rocket.jets, kmS2From(DRACOS_THRUST_N)) : [0, 0, 0]);
-    if (throttle && !rocket.firing && !rocket.warnedDry) showStatus(whyEnginesCannotFire(engines), 6);
+    if (throttle && !rocket.firing && !rocket.warnedDry) showStatus(whyEnginesCannotFire(), 6);
     rocket.warnedDry = throttle > 0 && !rocket.firing;
   }
 
-  function whyEnginesCannotFire({ engines }) {
-    if (engines) return 'The air is too thick here for the engines to fire.';
+  function whyEnginesCannotFire() {
+    if (firingEngines(rocket.vehicle).length) return 'The air is too thick here for the engines to fire.';
+    const tankless = noTankNews(openEnginesWithoutTank(rocket.vehicle));
+    if (tankless.length) return tankless.join(' ');
     return stagesLeft(rocket.vehicle) ? 'No engine can fire: tanks empty or a part under the nozzle. Enter fires the next stage.' : 'Out of fuel.';
   }
 
@@ -261,7 +263,8 @@ export function createSpaceAgency(host) {
       return;
     }
     rocket.enginesOn = !rocket.enginesOn;
-    showStatus(rocket.enginesOn ? `Engines on at ${Math.round(rocket.throttle * 100)}% throttle. ${touchScreen.matches ? 'Tap Engines to shut them off' : 'Space shuts them off'}.` : 'Engines off.');
+    const tankless = noTankNews(openEnginesWithoutTank(rocket.vehicle));
+    showStatus(rocket.enginesOn ? [`Engines on at ${Math.round(rocket.throttle * 100)}% throttle. ${touchScreen.matches ? 'Tap Engines to shut them off' : 'Space shuts them off'}.`, ...tankless].join(' ') : 'Engines off.');
   }
 
   function setThrottle(throttle) {
@@ -786,7 +789,7 @@ export function createSpaceAgency(host) {
     rocket.brokenOff = [];
     if (!fresh) watchParachute(wells.get(rocket.state.holder).body);
     rocket.stepSeconds = fresh ? 0 : (ms - rocket.ms) / 1000;
-    if (rocket.firing && rocket.stepSeconds > 0 && !cheats.unlimitedFuel) burn(rocket.vehicle, rocket.stepSeconds, rocket.firing);
+    if (rocket.firing && rocket.stepSeconds > 0 && !cheats.unlimitedFuel) burn(rocket.vehicle, rocket.stepSeconds, rocket.firing, rocket.seaLevels);
     if (rocket.jets && rocket.stepSeconds > 0 && !cheats.unlimitedFuel) useRcs(rocket.vehicle, (DRACOS_THRUST_N / (DRACO.ispS * STANDARD_GRAVITY)) * rocket.stepSeconds);
     if (agencyRules().boilOff && rocket.stepSeconds > 0 && leftGround()) boilOff(rocket.vehicle, rocket.stepSeconds);
     rocket.ms = ms;
@@ -1172,7 +1175,7 @@ export function createSpaceAgency(host) {
       pushInModel: inModel(add(scale(host.game.ship.forward, rocket.firing), rocket.jets ?? [0, 0, 0])),
       groundUpInModel: touching ? inModel(normalize(offsetKm)) : null,
       groundMetres,
-      firing: rocket.firing ? firingEngines(rocket.vehicle) : [],
+      firing: rocket.firing ? firingEngines(rocket.vehicle, rocket.seaLevels) : [],
       attached: attachedEntries(rocket.vehicle),
       nozzlesOf: (engines) => nozzlesOf(engines, rocket.bottomM),
       pods: rocket.pods,
@@ -2057,7 +2060,7 @@ export function createSpaceAgency(host) {
 
   function turningAuthority() {
     const { vehicle } = rocket;
-    const engines = rocket.firing ? firingEngines(vehicle).map((engine) => ({ ...engine, thrustN: engineAt(engine.type, rocket.seaLevels).thrustN * rocket.firing })) : [];
+    const engines = rocket.firing ? firingEngines(vehicle, rocket.seaLevels).map((engine) => ({ ...engine, thrustN: engineAt(engine.type, rocket.seaLevels).thrustN * rocket.firing })) : [];
     const wheelShare = turnsWithWheels(vehicle) ? spareShare(rocket.power, vehicle, wheelPeakW(vehicle)) : 0;
     return authorityOf(vehicle, { engines, wheelShare, wheelStrength: agencyRules().wheelStrength, rcsLeft: rcsLeftKg(vehicle) > 0 });
   }

@@ -14,6 +14,8 @@ export const rounded = (metres) => Math.round(metres * POSITION_DECIMALS) / POSI
 const squares = (wide, tall) => ({ widthM: rounded(wide * SQUARE_M), heightM: rounded(tall * SQUARE_M) });
 const SOLAR_PANEL_SIZE_M = squares(3, 2);
 const KG_PER_TANK_METRE = { empty: 500, fuel: 11000 };
+const STORABLE_KG_PER_TANK_METRE = { ...KG_PER_TANK_METRE, fuel: 12600 };
+export const PROPELLANTS = ['kerolox', 'storable'];
 const GS_YUASA_LSE134_CELL = { kg: 3.53, ampHours: 134, volts: 3.7 };
 const BATTERY_CELLS = 8;
 export const DRACO = { thrustN: 400, ispS: 300 };
@@ -25,7 +27,8 @@ const WHEELS_PER_ASSEMBLY = 3;
 const MRO_X_BAND = { reflectorKg: 19.1, feedKg: 1.6, transpondersKg: 5.8, amplifiersKg: 1.9, amplifierConvertersKg: 3, transponderW: 16, amplifierW: 172 };
 const SEA_LEVEL_PASCALS = 101325;
 const MERLIN_VACUUM = { thrustN: 981e3, ispS: 348, nozzleExitM2: 4.9 };
-const MERLIN_VACUUM_SEA_ISP_S = MERLIN_VACUUM.ispS * (1 - (SEA_LEVEL_PASCALS * MERLIN_VACUUM.nozzleExitM2) / MERLIN_VACUUM.thrustN);
+const APOLLO_AJ10_137 = { kg: 295, thrustN: 91.2e3, ispS: 314.5, nozzleExitM2: 4.9 };
+const seaLevelIspS = ({ thrustN, ispS, nozzleExitM2 }) => ispS * (1 - (SEA_LEVEL_PASCALS * nozzleExitM2) / thrustN);
 const TOUCHING_M = 0.01;
 export const FIN_SWEEP_SHARE = 0.55;
 const MADE_UP_FIN_THICKNESS_M = 0.1;
@@ -40,13 +43,16 @@ const HEAT_SHIELD = { ...squares(4, 0.5), kg: 1000 };
 const PARACHUTE_KG = 600;
 const CAPSULE_STACK_KG = CAPSULE.kg + CAPSULE.rcsKg + HEAT_SHIELD.kg + PARACHUTE_KG;
 const dragAreaToFallAt = (kg, mPerS) => (2 * kg * STANDARD_GRAVITY) / (MEASURED_AIR.Earth.kgPerM3 * mPerS ** 2);
+const tankOfKind = (propellant, perMetre) => ({ ...squares(TANK_SQUARES, 4), kg: perMetre.empty * 4 * SQUARE_M, fuelKg: perMetre.fuel * 4 * SQUARE_M, propellant });
 
 export const PARTS = {
   capsule: CAPSULE,
-  tank: { ...squares(TANK_SQUARES, 4), kg: KG_PER_TANK_METRE.empty * 4 * SQUARE_M, fuelKg: KG_PER_TANK_METRE.fuel * 4 * SQUARE_M },
-  engine: { ...squares(1, 3), kg: 470, vacuumThrustN: 914e3, ispS: { sea: 282, vacuum: 311 } },
-  vacuumEngine: { ...squares(3, 4), kg: 470, vacuumThrustN: MERLIN_VACUUM.thrustN, ispS: { sea: MERLIN_VACUUM_SEA_ISP_S, vacuum: MERLIN_VACUUM.ispS } },
-  heavyEngine: { ...squares(4, 6), kg: 8400, vacuumThrustN: 7770e3, ispS: { sea: 263, vacuum: 304 } },
+  tank: tankOfKind('kerolox', KG_PER_TANK_METRE),
+  storableTank: tankOfKind('storable', STORABLE_KG_PER_TANK_METRE),
+  engine: { ...squares(1, 3), kg: 470, vacuumThrustN: 914e3, ispS: { sea: 282, vacuum: 311 }, propellant: 'kerolox' },
+  vacuumEngine: { ...squares(3, 4), kg: 470, vacuumThrustN: MERLIN_VACUUM.thrustN, ispS: { sea: seaLevelIspS(MERLIN_VACUUM), vacuum: MERLIN_VACUUM.ispS }, propellant: 'kerolox' },
+  heavyEngine: { ...squares(4, 6), kg: 8400, vacuumThrustN: 7770e3, ispS: { sea: 263, vacuum: 304 }, propellant: 'kerolox' },
+  storableEngine: { ...squares(3, 4), kg: APOLLO_AJ10_137.kg, vacuumThrustN: APOLLO_AJ10_137.thrustN, ispS: { sea: seaLevelIspS(APOLLO_AJ10_137), vacuum: APOLLO_AJ10_137.ispS }, propellant: 'storable' },
   separator: { ...squares(4, 1), kg: 300, separates: true },
   sideSeparator: { ...squares(1, 2), kg: 100, separates: true },
   heatShield: HEAT_SHIELD,
@@ -72,7 +78,7 @@ export const MADE_UP_TANK_LENGTHS = { shortest: 1, longest: 17 };
 
 export const isEngine = (type) => Boolean(PARTS[type].vacuumThrustN);
 
-export const resizable = (type) => type === 'tank';
+export const resizable = (type) => Boolean(PARTS[type].fuelKg);
 
 export const isPlate = (type) => Boolean(PARTS[type].plate);
 
@@ -307,7 +313,7 @@ export function refuel(vehicle) {
 }
 
 export function boilOff(vehicle, seconds) {
-  for (const tank of attachedEntries(vehicle)) {
+  for (const tank of attachedEntries(vehicle).filter(({ type }) => PARTS[type].propellant === 'kerolox')) {
     const boiledOxygenKg = Math.min(tank.fuelKg * OXYGEN_SHARE, (fullFuelKg(tank) * OXYGEN_SHARE * CENTAUR_OXYGEN_BOIL_OFF_PER_DAY * seconds) / SECONDS_PER_DAY);
     if (!(boiledOxygenKg > 0)) continue;
     tank.fuelKg -= boiledOxygenKg / OXYGEN_SHARE;
@@ -322,26 +328,41 @@ export function engineAt(type, pressureShare, efficiency = 1) {
   return { ispS: isp, flowKgS, thrustN: flowKgS * isp * STANDARD_GRAVITY };
 }
 
-function firingSections(vehicle) {
-  return sections(vehicle)
-    .map((members) => ({ members, engines: members.filter((entry) => isEngine(entry.type) && nozzleFree(vehicle, entry)), tanks: members.filter((entry) => entry.fuelKg > 0) }))
+function feedsOfSections(vehicle) {
+  return sections(vehicle).flatMap((members) =>
+    PROPELLANTS.map((propellant) => {
+      const using = members.filter(({ type }) => PARTS[type].propellant === propellant);
+      return { members, engines: using.filter(({ type }) => isEngine(type)), tanks: using.filter((entry) => fullFuelKg(entry) > 0) };
+    }),
+  );
+}
+
+const pushes = (type, pressureShare) => engineAt(type, pressureShare).thrustN > 0;
+
+function firingFeeds(vehicle, pressureShare = 0) {
+  return feedsOfSections(vehicle)
+    .map(({ members, engines, tanks }) => ({ members, engines: engines.filter((engine) => nozzleFree(vehicle, engine) && pushes(engine.type, pressureShare)), tanks: tanks.filter((tank) => tank.fuelKg > 0) }))
     .filter(({ engines, tanks }) => engines.length && tanks.length);
 }
 
-export const firingEngines = (vehicle) => firingSections(vehicle).flatMap(({ engines }) => engines);
+export const firingEngines = (vehicle, pressureShare) => firingFeeds(vehicle, pressureShare).flatMap(({ engines }) => engines);
+
+export const enginesWithoutTank = (vehicle) => feedsOfSections(vehicle).filter(({ tanks }) => !tanks.length).flatMap(({ engines }) => engines);
+
+export const openEnginesWithoutTank = (vehicle) => enginesWithoutTank(vehicle).filter((engine) => nozzleFree(vehicle, engine));
 
 const summedOver = (engines, read) => engines.reduce((sum, engine) => sum + engine.copies * read(engine), 0);
 const flowOf = ({ engineEfficiency }, engines) => summedOver(engines, ({ type }) => engineAt(type, 0, engineEfficiency).flowKgS);
 
 export function thrustOf(vehicle, pressureShare) {
-  const engines = firingEngines(vehicle);
-  return { thrustN: summedOver(engines, ({ type }) => engineAt(type, pressureShare).thrustN), flowKgS: flowOf(vehicle, engines), engines: summedOver(engines, () => 1) };
+  const engines = firingEngines(vehicle, pressureShare);
+  return { thrustN: summedOver(engines, ({ type }) => engineAt(type, pressureShare).thrustN), flowKgS: flowOf(vehicle, engines) };
 }
 
-export function burn(vehicle, seconds, throttle) {
-  for (const section of firingSections(vehicle)) {
-    let wanted = flowOf(vehicle, section.engines) * throttle * seconds;
-    const tanks = [...section.tanks].sort((a, b) => a.fuelKg - b.fuelKg);
+export function burn(vehicle, seconds, throttle, pressureShare) {
+  for (const feed of firingFeeds(vehicle, pressureShare)) {
+    let wanted = flowOf(vehicle, feed.engines) * throttle * seconds;
+    const tanks = [...feed.tanks].sort((a, b) => a.fuelKg - b.fuelKg);
     tanks.forEach((tank, k) => {
       const share = Math.min(tank.fuelKg, wanted / (tanks.length - k));
       tank.fuelKg -= share;
@@ -421,12 +442,12 @@ export function fireStage(vehicle, { keepsParachutes = false } = {}) {
   return { fired: false, opensParachute: false, dropped: [] };
 }
 
-const ranDry = (members) => members.some(({ type }) => isEngine(type)) && members.some((entry) => fullFuelKg(entry) > 0) && members.every(({ fuelKg }) => !fuelKg);
+const ranDry = ({ engines, tanks }) => engines.length > 0 && tanks.length > 0 && tanks.every(({ fuelKg }) => !fuelKg);
 
 export function nextStageDropsSpentEngines(vehicle) {
   const dropped = new Set(fireStage({ ...vehicle, attached: new Set(vehicle.attached) }).dropped);
-  const droppedAmong = (found) => found.some((members) => members.some((entry) => dropped.has(entry)));
-  return droppedAmong(sections(vehicle).filter(ranDry)) && !droppedAmong(firingSections(vehicle).map(({ members }) => members));
+  const droppedAmong = (feeds) => feeds.some(({ members }) => members.some((entry) => dropped.has(entry)));
+  return droppedAmong(feedsOfSections(vehicle).filter(ranDry)) && !droppedAmong(firingFeeds(vehicle));
 }
 
 export const copyOf = (vehicle) => ({ ...vehicle, entries: vehicle.entries.map((entry) => ({ ...entry })), attached: new Set(vehicle.attached) });
@@ -437,7 +458,7 @@ export function stageSummaries(vehicle) {
   const begin = (afterGroup) => stages.push({ afterGroup, startKg: massKg(copy), seaLevelThrustN: thrustOf(copy, 1).thrustN, vacuumThrustN: thrustOf(copy, 0).thrustN, deltaVMS: 0, burnSeconds: 0 });
   begin(null);
   for (let guard = 0; guard < 100; guard++) {
-    const firing = firingSections(copy);
+    const firing = firingFeeds(copy);
     if (!firing.length || nextStageDropsSpentEngines(copy)) {
       const group = copy.nextStage;
       const { fired, dropped } = fireStage(copy);

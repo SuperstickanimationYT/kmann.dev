@@ -3,9 +3,11 @@ const MADE_UP_TOLERATES_M_S = {
   parachute: 5,
   heatShield: 10,
   tank: 3,
+  storableTank: 3,
   engine: 3,
   vacuumEngine: 3,
   heavyEngine: 3,
+  storableEngine: 3,
   separator: 3,
   sideSeparator: 3,
   legs: 8,
@@ -22,7 +24,7 @@ const ALUMINIUM_MELTS_K = 933;
 const INCONEL_718_MELTS_K = 1533;
 const TITANIUM_MELTS_K = 1941;
 const CARBON_SUBLIMES_K = 3900;
-const MELTS_K = { engine: INCONEL_718_MELTS_K, vacuumEngine: INCONEL_718_MELTS_K, heavyEngine: INCONEL_718_MELTS_K, fins: TITANIUM_MELTS_K, rtg: CARBON_SUBLIMES_K };
+const MELTS_K = { engine: INCONEL_718_MELTS_K, vacuumEngine: INCONEL_718_MELTS_K, heavyEngine: INCONEL_718_MELTS_K, storableEngine: INCONEL_718_MELTS_K, fins: TITANIUM_MELTS_K, rtg: CARBON_SUBLIMES_K };
 const MADE_UP_CRUSHING_TAKES_J_PER_KG = 10000;
 
 export const toleratesMS = (type) => MADE_UP_TOLERATES_M_S[type];

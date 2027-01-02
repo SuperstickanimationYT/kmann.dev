@@ -309,6 +309,7 @@ export function createExhaustView(gl) {
       const frameInCamera = frame.map(inCamera);
       const placeInCamera = (place) => add(spot, place.map((value, axis) => scale(frameInCamera[axis], value)).reduce(add));
       const air = airShareOf(confiningPa);
+      const clear = flow.nozzles.every(({ clearFlame }) => clearFlame);
       return {
         program,
         field: texture,
@@ -326,7 +327,7 @@ export function createExhaustView(gl) {
           uPast: { floats: past },
           uShown: Math.min(1, shape.lengthM / Math.hypot(...spot) / pixelAngle / FEWEST_PIXELS_LONG),
           uDensity: kind === 'jets' ? MADE_UP_JET.density : 0.45 * air ** 1.2,
-          uSoot: kind === 'jets' ? 0 : Math.min(1, 0.12 + air ** 0.35),
+          uSoot: kind === 'jets' || clear ? 0 : Math.min(1, 0.12 + air ** 0.35),
           uSeconds: seconds,
           uGround: nearby ? [...nearby.up, nearby.metres] : [0, 0, 1, 1e6],
           uHit: wall?.hit ?? [0, 0, 0],
