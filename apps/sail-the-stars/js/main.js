@@ -40,7 +40,9 @@ import { createPulsarSound } from './pulsar-sound.js';
 import { createThunder } from './thunder.js';
 import { createThunderstorms } from './thunderstorms.js';
 import { createGiantLightning, GIANT_LIGHTNING_SEEN_WITHIN_KM, hasLightning } from './giant-lightning.js';
-import { createTornadoes, middleOfTornadoKm, placeTornado } from './tornadoes.js';
+import { createTornadoes } from './tornadoes.js';
+import { createDustDevils } from './dust-devils.js';
+import { eastAndNorthAt, middleOfWhirlKm, placeWhirl } from './whirls.js';
 import { createTitanShowers, middleOfShowerKm, placeShower, rainOnPlace, SHOWER_BASE_KM } from './titan-showers.js';
 import { bodyWithoutAir, groundWithoutAir } from './without-air.js';
 import { knowStarsNearSun, nearestCivilization, otherSystems, SOLAR_SYSTEM, SYSTEM_REACH_PC, systemAround, systemNamed, systemNear, systemOf, systemPullingHarder, withinSystem } from './planetary-systems.js';
@@ -115,7 +117,10 @@ const THUNDER_SOUND_STORAGE_KEY = 'sail-the-stars-thunder-sound';
 const LIGHTNING_SEEN_WITHIN_KM = 60000;
 const TORNADO_MATTERS_WITHIN_KM = 200;
 const LOWEST_FUNNEL_KM = 0.3;
-const TORNADOES_ARE_GONE_AT_RATE = 600;
+const DUST_DEVILS_SEEN_BELOW_KM = 60;
+const DUST_DEVIL_STANDS_ON_SLOPE_WITHIN_KM = 5;
+const LEVEL = [0, 0];
+const WHIRLS_ARE_GONE_AT_RATE = 600;
 const NO_CELLS = new Set();
 const SHOWERS_MATTER_WITHIN_KM = 250;
 const SHOWERS_ARE_GONE_AT_RATE = 5400;
@@ -175,6 +180,7 @@ const thunder = createThunder();
 const thunderstorms = createThunderstorms();
 const tornadoes = createTornadoes();
 const titanShowers = createTitanShowers();
+const dustDevils = createDustDevils();
 const giantLightning = createGiantLightning();
 const fieldOfViewInput = $('[data-field-of-view]');
 const trueSizeToggle = $('[data-true-size]');
@@ -1126,18 +1132,18 @@ function departureRoomPc() {
   return solarFrame ? Math.hypot(...solarFrame.offsetKm) / KM_PER_PC : eyeNearestStarPc * REGATHER_SHARE_OF_NEAREST_STAR;
 }
 
-const isStandingObject = ({ craft, tornado, shower }) => Boolean(craft || tornado || shower);
+const isStandingObject = ({ craft, whirl, shower }) => Boolean(craft || whirl || shower);
 
-function craftAt({ craft, tornado, shower }) {
+function craftAt({ craft, whirl, shower }) {
   if (!solarBodies || system !== SOLAR_SYSTEM) return null;
-  if (tornado) return placeTornado(tornado, bodyNamed('Earth'), solarBodiesPlacedMs, footOfTornadoKm(tornado));
+  if (whirl) return placeWhirl(whirl, bodyNamed(whirl.on), solarBodiesPlacedMs, footOfWhirlKm(whirl));
   if (shower) return placeShower(shower, bodyNamed('Titan'), footOfShowerKm(shower));
   return solarCraft.find(({ name }) => name === craft?.name) ?? null;
 }
 
-function footOfTornadoKm(tornado) {
-  const earth = bodyNamed('Earth');
-  return lowestDistanceKm(earth, fromBodyLocal(earth, scale(tornado.upAt(solarBodiesPlacedMs), earth.radiusKm))) - EYE_HEIGHT_METRES / 1000;
+function footOfWhirlKm(whirl) {
+  const world = bodyNamed(whirl.on);
+  return lowestDistanceKm(world, fromBodyLocal(world, scale(whirl.upAt(solarBodiesPlacedMs), world.radiusKm))) - EYE_HEIGHT_METRES / 1000;
 }
 
 function footOfShowerKm({ up }) {
@@ -1145,8 +1151,8 @@ function footOfShowerKm({ up }) {
   return lowestDistanceKm(titan, fromBodyLocal(titan, scale(up, titan.radiusKm))) - EYE_HEIGHT_METRES / 1000;
 }
 
-function placedOffWorld({ craft, tornado, shower }) {
-  if (tornado) return placeTornado(tornado, placedNow({ name: 'Earth' }), simNow());
+function placedOffWorld({ craft, whirl, shower }) {
+  if (whirl) return placeWhirl(whirl, placedNow({ name: whirl.on }), simNow());
   return shower ? placeShower(shower, placedNow({ name: 'Titan' })) : craftNow(craft);
 }
 
@@ -1402,6 +1408,7 @@ function destinations() {
       speculative,
       nearestHole: (wanted) => nearestBlackHole(game.camera, armMap, (star) => !withinSystem(star, game.camera) && wanted(star)),
       nearestTornado,
+      nearestDustDevil,
       nearestShower,
       nearestCivilization: () => nearestCivilization(game.camera, (reachPc) => starsWithin(game.camera, reachPc, { armMap, nearby })),
     });
@@ -1789,17 +1796,17 @@ function turnWithSpin(before, after) {
 let groundPatches = null;
 const STANDING_SHADOWS_WITHIN_KM = 0.5;
 
-const tornadoesLastAWhile = () => passesSlowerThan(TORNADOES_ARE_GONE_AT_RATE);
+const whirlsLastAWhile = () => passesSlowerThan(WHIRLS_ARE_GONE_AT_RATE);
 
 function tornadoNear({ body, settings, cameraLocalKm, frame }) {
-  if (body.name !== 'Earth' || !settings.clouds || !tornadoesLastAWhile()) return null;
+  if (body.name !== 'Earth' || !settings.clouds || !whirlsLastAWhile()) return null;
   const ms = solarBodiesPlacedMs;
   const tornado = tornadoes.nearestTo(frame.up, ms);
   if (!tornado) return null;
   const upLocal = tornado.upAt(ms);
   const awayKm = Math.hypot(...subtract(scale(upLocal, body.radiusKm), cameraLocalKm));
   if (awayKm > TORNADO_MATTERS_WITHIN_KM) return null;
-  const footRadiusKm = footOfTornadoKm(tornado);
+  const footRadiusKm = footOfWhirlKm(tornado);
   const footLocalKm = scale(upLocal, footRadiusKm);
   return {
     ...tornado,
@@ -1835,6 +1842,29 @@ function titanWeather(seen) {
   return { shower: seen.settings.air ? showerNear(seen) : null, wetPatches: titanShowers.wetPatchesNear(seen.frame.up, solarBodiesPlacedMs, reachKm) };
 }
 
+function groundSlopeUnder(body, up, reachKm) {
+  const groundKm = (axis, toward) => lowestDistanceKm(body, fromBodyLocal(body, scale(normalize(add(up, scale(axis, (toward * reachKm) / body.radiusKm))), body.radiusKm)));
+  return eastAndNorthAt(up).map((axis) => (groundKm(axis, 1) - groundKm(axis, -1)) / (2 * reachKm));
+}
+
+function dustDevilsNear({ body, settings, cameraLocalKm, frame }) {
+  if (body.name !== 'Mars' || !settings.air || !whirlsLastAWhile() || frame.altitudeKm > DUST_DEVILS_SEEN_BELOW_KM) return null;
+  const ms = solarBodiesPlacedMs;
+  const { blowing, tracks } = dustDevils.around(frame.up, ms);
+  return {
+    atMs: ms,
+    sunLocal: toBodyLocal(body, sunwardSeen(body)),
+    blowing: blowing.map((devil) => {
+      const upLocal = devil.upAt(ms);
+      const footRadiusKm = footOfWhirlKm(devil);
+      const footLocalKm = scale(upLocal, footRadiusKm);
+      const near = Math.hypot(...subtract(footLocalKm, cameraLocalKm)) < DUST_DEVIL_STANDS_ON_SLOPE_WITHIN_KM;
+      return { ...devil, upLocal, footLocalKm, groundSlope: near ? groundSlopeUnder(body, upLocal, (1.5 * devil.radiusM) / 1000) : LEVEL, alongLocal: devil.along, blows: devil.blowsAt(ms), offsetKm: fromBodyLocal(body, subtract(footLocalKm, cameraLocalKm)) };
+    }),
+    tracks: tracks.map((devil) => ({ ...devil, travelledM: devil.travelledM(ms), leftShare: devil.trackLeftAt(ms) })),
+  };
+}
+
 function groundInView(bodies) {
   if (!solarFrame) return null;
   const holder = bodyNamed(solarFrame.holder);
@@ -1855,7 +1885,7 @@ function groundInView(bodies) {
   const star = nearestStar(bodies);
   const disc = star && sunDiscSeen(star);
   const standing = solarCraft.filter((craft) => craft.landed && craft.parent === body.name && Math.hypot(...subtract(craft.localKm, cameraLocalKm)) < STANDING_SHADOWS_WITHIN_KM);
-  return { ...seen, standing, tornado: tornadoNear(seen), ...titanWeather(seen), splashes: agency.splashesOn(body), ...groundPatches.visible(seen, { basis: { right: toBodyLocal(body, game.basis.right), up: toBodyLocal(body, game.basis.up), forward: toBodyLocal(body, game.basis.forward) }, tanHalf, pixelAngle, sun: toBodyLocal(body, sunwardSeen(body)), sunDisc: star && { ...disc, toward: toBodyLocal(body, disc.toward) }, ms: simNow() }) };
+  return { ...seen, standing, tornado: tornadoNear(seen), dustDevils: dustDevilsNear(seen), ...titanWeather(seen), splashes: agency.splashesOn(body), ...groundPatches.visible(seen, { basis: { right: toBodyLocal(body, game.basis.right), up: toBodyLocal(body, game.basis.up), forward: toBodyLocal(body, game.basis.forward) }, tanHalf, pixelAngle, sun: toBodyLocal(body, sunwardSeen(body)), sunDisc: star && { ...disc, toward: toBodyLocal(body, disc.toward) }, ms: simNow() }) };
 }
 
 function bodiesInView() {
@@ -1944,7 +1974,7 @@ function lightningSeen(shown, passedSeconds) {
     sunLocal: toBodyLocal(body, body.sunward),
     hurricanes: body.storms ?? [],
     land: groundMaps.get('Earth')?.land ?? null,
-    stormCellsIn: tornadoesLastAWhile() ? tornadoes.stormCellsIn : () => NO_CELLS,
+    stormCellsIn: whirlsLastAWhile() ? tornadoes.stormCellsIn : () => NO_CELLS,
   });
   return { body, offsetKm, cameraLocalKm, flashes };
 }
@@ -2657,7 +2687,7 @@ function craftPick(listed) {
 function pickFor(destination) {
   const { subject } = destination;
   if (destination.craft) return craftPick(destination.craft);
-  if (destination.tornado) return tornadoPick(destination);
+  if (destination.whirl) return whirlPick(destination);
   if (destination.shower) return showerPick(destination);
   if (subject.kind === 'body') return bodyPick(subject.body);
   if (subject.kind === 'nebula') return { ...nebulaPick(subject.nebula), destination };
@@ -2701,11 +2731,16 @@ function planetStandingInFor(body, pixelsPerKm) {
   const orbitPx = Math.hypot(...subtract(body.fromSunKm, planet.fromSunKm)) * pixelsPerKm;
   return orbitPx < MOON_PICKABLE_ORBIT_PX ? planet : body;
 }
+function nearestWhirlOn(name, whirls) {
+  const world = (system === SOLAR_SYSTEM && solarBodies && bodyNamed(name)) || placedNow({ name });
+  const fromWorld = solarFrame && system === SOLAR_SYSTEM ? subtract(cameraFromSunKm(), world.fromSunKm) : subtract(game.camera, world.centre);
+  return whirls.worthVisitingFrom(normalize(toBodyLocal(world, fromWorld)), simNow());
+}
+
+const nearestDustDevil = () => nearestWhirlOn('Mars', dustDevils);
+
 function nearestTornado() {
-  const ms = simNow();
-  const earth = (system === SOLAR_SYSTEM && solarBodies && bodyNamed('Earth')) || placedNow({ name: 'Earth' });
-  const fromEarth = solarFrame && system === SOLAR_SYSTEM ? subtract(cameraFromSunKm(), earth.fromSunKm) : subtract(game.camera, earth.centre);
-  const found = tornadoes.worthVisitingFrom(normalize(toBodyLocal(earth, fromEarth)), ms);
+  const found = nearestWhirlOn('Earth', tornadoes);
   if (!found) {
     mapSlots.approach(['Earth']);
     earthSky.start();
@@ -2725,14 +2760,14 @@ function weatherOffsetPc(destination, middleKm) {
   return scale(add(subtract(placed.fromSunKm, cameraFromSunKm()), middleKm(placed)), 1 / KM_PER_PC);
 }
 
-function tornadoPick(destination) {
+function whirlPick(destination) {
   return {
-    kind: 'tornado',
-    tornado: destination.tornado,
+    kind: destination.subject.kind,
+    whirl: destination.whirl,
     get nowMs() {
       return simNow();
     },
-    locate: () => weatherOffsetPc(destination, middleOfTornadoKm),
+    locate: () => weatherOffsetPc(destination, middleOfWhirlKm),
     destination,
   };
 }

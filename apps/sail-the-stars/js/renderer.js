@@ -39,6 +39,7 @@ import { createRainView, METHANE_RAIN } from './rain-view.js';
 import { createShowerView } from './shower-view.js';
 import { createGasView } from './gas-view.js';
 import { createTornadoView } from './tornado-view.js';
+import { createDustDevilView } from './dust-devil-view.js';
 import { createSea } from './sea-waves.js';
 import { splashUniforms } from './splash.js';
 import { createPlumeView } from './enceladus-plumes.js';
@@ -1060,6 +1061,7 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
   const gasView = createGasView(gl, emptyVao, cloudNoiseTexture);
   const craftView = createCraftView(gl, emptyVao, gasView);
   const tornadoView = createTornadoView(gl, gasView);
+  const dustDevilView = createDustDevilView(gl, { emptyVao, gasView });
   const showerView = createShowerView(gl, gasView);
   const plumeView = createPlumeView(gl, emptyVao);
   const buildingView = createBuildingView(gl, { surfaceProgram: buildingProgram, shadowProgram: buildingShadowProgram });
@@ -2370,7 +2372,9 @@ export async function createRenderer(canvas, armMap, galaxies, showProgress) {
     flashing.drawBolts();
     const plumed = plumes && !warp && !solarFilter && bodies?.find(({ body }) => body.plumes);
     if (plumed) plumeView.draw(plumed, { view, clock: plumes, light: systemLight, ground: mapRanges[mapSlotOf(plumed.body.name)], groundDepth: ground?.body?.plumes ? groundView?.depth : null, textureUnit: PLUME_UNIT });
-    if (groundView && ground.tornado && !solarFilter) tornadoView.draw(ground.tornado, { view, still: cloudSeconds === 0, width: canvas.width, height: canvas.height, groundDepth: groundView.depth, cloudsBefore: (seen) => drawCloudsBefore(seen, view, bodies, ground, groundView.clouds), ground, localBasis: bodyLocalBasis(ground.body, view.basis), light: systemLight });
+    for (const [whirls, whirlView] of [[ground?.tornado, tornadoView], [ground?.dustDevils, dustDevilView]]) {
+      if (groundView && whirls && !solarFilter) whirlView.draw(whirls, { view, still: cloudSeconds === 0, width: canvas.width, height: canvas.height, groundDepth: groundView.depth, cloudsBefore: (seen) => drawCloudsBefore(seen, view, bodies, ground, groundView.clouds), ground, localBasis: bodyLocalBasis(ground.body, view.basis), light: systemLight });
+    }
     if (groundView && ground.shower && !solarFilter) showerView.draw(ground.shower, { view, width: canvas.width, height: canvas.height, groundDepth: groundView.depth, ground, localBasis: bodyLocalBasis(ground.body, view.basis), light: systemLight });
     if (craft.length && !warp) craftView.draw({ craft, bodies, ground, groundDepth: groundView?.depth ?? null, view, width: canvas.width, height: canvas.height, light: systemLight, solarFilter, drawInto: null, cloudsBefore: (seen) => drawCloudsBefore(seen, view, bodies, ground, groundView?.clouds) });
     const falling = rainFalls && !solarFilter && groundView && fallingOn(ground);

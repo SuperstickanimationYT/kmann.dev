@@ -269,22 +269,37 @@ function bodyFacts(pick) {
 const MS_PER_MINUTE = 60000;
 const MS_PER_HOUR = 60 * MS_PER_MINUTE;
 
-function tornadoStage({ startsMs, endsMs }, ms) {
+function whirlStage({ startsMs, endsMs }, ms) {
   const minutes = (until) => `${Math.max(1, Math.round((until - ms) / MS_PER_MINUTE))} min`;
   if (ms < startsMs) return ['Forms in', minutes(startsMs)];
   return ms < endsMs ? ['Lasts another', minutes(endsMs)] : ['Now', 'gone'];
 }
 
-function tornadoFacts({ tornado, distanceKm, nowMs }) {
+function tornadoFacts({ whirl, distanceKm, nowMs }) {
   return {
     title: 'Tornado',
     kind: 'Made-up tornado on Earth',
     facts: [
       ['Distance', formatKm(distanceKm)],
-      ['Width at the ground', `about ${Number((2 * tornado.radiusM).toPrecision(2))} m`],
-      tornadoStage(tornado, nowMs),
+      ['Width at the ground', `about ${Number((2 * whirl.radiusM).toPrecision(2))} m`],
+      whirlStage(whirl, nowMs),
     ],
-    note: nowMs >= tornado.endsMs ? 'Select "Nearest tornado" again to find the next one.' : undefined,
+    note: nowMs >= whirl.endsMs ? 'Select "Nearest tornado" again to find the next one.' : undefined,
+  };
+}
+
+function dustDevilFacts({ whirl, distanceKm, nowMs }) {
+  return {
+    title: 'Dust devil',
+    kind: 'Made-up dust devil on Mars',
+    facts: [
+      ['Distance', formatKm(distanceKm)],
+      ['Height', `about ${Number(whirl.heightM.toPrecision(2)).toLocaleString('en')} m`],
+      ['Width', `about ${Number((2 * whirl.radiusM).toPrecision(2))} m`],
+      ['Drifts at', `${whirl.metresPerSecond.toFixed(0)} m/s`],
+      whirlStage(whirl, nowMs),
+    ],
+    note: nowMs >= whirl.endsMs ? 'Select "Nearest dust devil" again to find the next one.' : undefined,
   };
 }
 
@@ -347,6 +362,7 @@ export function describePick(pick) {
   if (pick.hostData?.pulsar) return pulsarFacts({ name: pick.name, iauName: pick.iauName, pulsar: pick.hostData.pulsar, radiusKm: pick.radiusKm, distance: formatDistance(pick.distance), planets: pick.hostData.planets, beamHere: pick.beamHere });
   if (pick.kind === 'body') return bodyFacts(pick);
   if (pick.kind === 'tornado') return tornadoFacts(pick);
+  if (pick.kind === 'dust devil') return dustDevilFacts(pick);
   if (pick.kind === 'shower') return showerFacts(pick);
   if (pick.kind === 'galaxy' || pick.kind === 'nebula') return deepSkyFacts(pick);
   return pick.hostData?.hole ? holeFacts(pick) : starFacts(pick);

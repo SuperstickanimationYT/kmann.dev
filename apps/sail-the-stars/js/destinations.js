@@ -8,8 +8,8 @@ import { speculationShown } from './speculation.js';
 import { nebulaRadius } from './stars.js';
 import { halfSizeKm } from './spacecraft-models.js';
 import { besideShowerKm, middleOfShowerKm, placeShower } from './titan-showers.js';
-import { besideTornadoKm, middleOfTornadoKm, placeTornado } from './tornadoes.js';
 import { add, cross, dot, normalize, scale, subtract } from './vectors.js';
+import { besideWhirlKm, middleOfWhirlKm, placeWhirl } from './whirls.js';
 import { mouthsOpen, placeMouth, spokenHost } from './wormholes.js';
 
 const STAR_STANDOFF = 0.5 / LY_PER_PC;
@@ -166,25 +166,27 @@ export function craftDestination(listed) {
   };
 }
 
-const TORNADO_CROSSING_KM_PER_SECOND = 0.25;
+const WHIRL_CROSSING_KM_PER_SECOND = 0.25;
 
-const tornadoDestination = (tornado) =>
-  tornado && {
-    name: 'Nearest tornado',
-    group: 'Weather on Earth',
-    subject: { kind: 'tornado' },
-    tornado,
+const whirlDestination = (whirl, kind, called) =>
+  whirl && {
+    ...called,
+    subject: { kind },
+    whirl,
     get target() {
-      const earth = placedNow({ name: 'Earth' });
-      return add(earth.centre, scale(placeTornado(tornado, earth, simNow()).up, earth.radius));
+      const world = placedNow({ name: whirl.on });
+      return add(world.centre, scale(placeWhirl(whirl, world, simNow()).up, world.radius));
     },
-    standoff: ({ craft }) => scale(besideTornadoKm(craft), 1 / KM_PER_PC),
-    middle: (craft) => scale(middleOfTornadoKm(craft), 1 / KM_PER_PC),
+    standoff: ({ craft }) => scale(besideWhirlKm(craft), 1 / KM_PER_PC),
+    middle: (craft) => scale(middleOfWhirlKm(craft), 1 / KM_PER_PC),
     upNear: ({ up }) => up,
-    speed: (TORNADO_CROSSING_KM_PER_SECOND / KM_PER_PC) * LY_PER_PC,
+    speed: (WHIRL_CROSSING_KM_PER_SECOND / KM_PER_PC) * LY_PER_PC,
   };
 
-const nearestTornadoDestination = (nearest) => ({ name: 'Nearest tornado', group: 'Weather on Earth', now: () => tornadoDestination(nearest()), notYet: "Earth's storms are still loading. Try again in a moment." });
+const NEAREST_TORNADO = { name: 'Nearest tornado', group: 'Weather on Earth' };
+const NEAREST_DUST_DEVIL = { name: 'Nearest dust devil', group: 'Weather on Mars' };
+const nearestTornadoDestination = (nearest) => ({ ...NEAREST_TORNADO, now: () => whirlDestination(nearest(), 'tornado', NEAREST_TORNADO), notYet: "Earth's storms are still loading. Try again in a moment." });
+const nearestDustDevilDestination = (nearest) => ({ ...NEAREST_DUST_DEVIL, now: () => whirlDestination(nearest(), 'dust devil', NEAREST_DUST_DEVIL), notYet: 'No dust devil is blowing on Mars right now. Try again in a few minutes.' });
 
 const SHOWER_CROSSING_KM_PER_SECOND = 1;
 
@@ -227,7 +229,7 @@ export function speculativeBodiesNow() {
 
 export const isSpeculative = ({ kind, speculative }) => Boolean(speculative) || kind === 'mirror' || kind === 'wormhole';
 
-export function listDestinations({ nearby, nebulae, galaxies, speculative, nearestHole, nearestTornado, nearestShower, nearestCivilization }) {
+export function listDestinations({ nearby, nebulae, galaxies, speculative, nearestHole, nearestTornado, nearestDustDevil, nearestShower, nearestCivilization }) {
   const starsByName = nearby.filter((star) => star.name && !star.host).map(starDestination);
   const hosts = otherSystems().map(({ catalogueStar }) => hostDestination(catalogueStar));
   const stars = new Map([...starsByName, ...hosts].map((place) => [place.name, place]));
@@ -237,6 +239,7 @@ export function listDestinations({ nearby, nebulae, galaxies, speculative, neare
     ...speculative.map(bodyDestination),
     ...[...SPACECRAFT, ...LANDED].filter(craftShown).map(craftDestination),
     nearestTornadoDestination(nearestTornado),
+    nearestDustDevilDestination(nearestDustDevil),
     nearestShowerDestination(nearestShower),
     MILKY_WAY_DESTINATION,
     ...nearestBlackHoleDestinations(nearestHole),
