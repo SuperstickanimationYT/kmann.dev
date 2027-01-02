@@ -475,17 +475,39 @@ export function createRocketEditor(panel, { costOf, lockOn, unlock, engineEffici
     return assemble({ parts: design.parts }).stages.map((group) => group.map((id) => design.parts[id]));
   }
 
-  function tidyStaging() {
+  function tidied(groups) {
     const placed = new Set();
     const keeps = (part) => design.parts.includes(part) && activatedByStaging(part.type) && !placed.has(part) && placed.add(part);
-    staging = staging.map((group) => group.filter(keeps)).filter((group) => group.length);
+    const kept = groups.map((group) => group.filter(keeps)).filter((group) => group.length);
     const unplaced = design.parts.filter((part) => activatedByStaging(part.type) && !placed.has(part));
-    const separators = unplaced.filter(({ type }) => PARTS[type].separates);
     const parachutes = unplaced.filter(({ type }) => type === 'parachute');
-    if (separators.length) staging.unshift(separators);
-    if (!parachutes.length) return;
-    if (staging.at(-1)?.some(({ type }) => type === 'parachute')) staging.at(-1).push(...parachutes);
-    else staging.push(parachutes);
+    addWhereAutoStageWould(kept, unplaced.filter(({ type }) => PARTS[type].separates));
+    if (!parachutes.length) return kept;
+    if (kept.at(-1)?.some(({ type }) => type === 'parachute')) kept.at(-1).push(...parachutes);
+    else kept.push(parachutes);
+    return kept;
+  }
+
+  function addWhereAutoStageWould(groups, separators) {
+    if (!separators.length) return;
+    const auto = autoStaging();
+    const autoStageOf = (part) => auto.findIndex((group) => group.includes(part));
+    const hasSeparator = (group, passes = () => true) => group.some((part) => PARTS[part.type].separates && passes(autoStageOf(part)));
+    for (const separator of [...separators].sort((a, b) => autoStageOf(a) - autoStageOf(b))) {
+      const stage = autoStageOf(separator);
+      const together = groups.find((group) => hasSeparator(group, (other) => other === stage));
+      if (together) {
+        together.push(separator);
+        continue;
+      }
+      const earlier = groups.findLastIndex((group) => hasSeparator(group, (other) => other < stage));
+      groups.splice(earlier < 0 ? Math.max(0, groups.findIndex((group) => hasSeparator(group))) : earlier + 1, 0, [separator]);
+    }
+  }
+
+  function stagedByHand() {
+    const listed = (groups) => JSON.stringify(groups.map((group) => group.map((part) => design.parts.indexOf(part)).sort((a, b) => a - b)));
+    return listed(staging) !== listed(tidied([]));
   }
 
   const midGesture = () => Boolean(drag || resize || pinch);
@@ -521,8 +543,7 @@ export function createRocketEditor(panel, { costOf, lockOn, unlock, engineEffici
 
   function restage(next) {
     change(() => {
-      staging = next;
-      tidyStaging();
+      staging = tidied(next);
     });
     update();
   }
@@ -628,9 +649,9 @@ export function createRocketEditor(panel, { costOf, lockOn, unlock, engineEffici
 
   function commit(next, replaced = new Map()) {
     change(() => {
+      const byHand = stagedByHand() ? staging.map((group) => group.map((part) => replaced.get(part) ?? part)) : [];
       design = next;
-      staging = staging.map((group) => group.map((part) => replaced.get(part) ?? part));
-      tidyStaging();
+      staging = tidied(byHand);
     });
     update();
   }
@@ -1032,8 +1053,7 @@ export function createRocketEditor(panel, { costOf, lockOn, unlock, engineEffici
 
   function useDesign(next) {
     design = { parts: next.parts.map((part) => ({ ...part })) };
-    staging = next.stages ? next.stages.map((group) => group.map((index) => design.parts[index])) : autoStaging();
-    tidyStaging();
+    staging = tidied(next.stages ? next.stages.map((group) => group.map((index) => design.parts[index])) : []);
   }
 
   function replace(next, news) {
