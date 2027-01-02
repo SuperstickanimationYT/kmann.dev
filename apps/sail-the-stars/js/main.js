@@ -3231,7 +3231,21 @@ document.addEventListener('fullscreenchange', () => {
   else nameButton(fullscreenButton, 'Full screen', 'expand');
 });
 window.addEventListener('resize', showPanelState);
-new ResizeObserver(() => stage.style.setProperty('--dock-height', `${dock.offsetHeight}px`)).observe(dock);
+
+function measureForStyles(element, { height, width }) {
+  new ResizeObserver(() => {
+    if (height) stage.style.setProperty(height, `${element.offsetHeight}px`);
+    if (width) stage.style.setProperty(width, `${element.offsetWidth}px`);
+  }).observe(element);
+}
+
+measureForStyles(dock, { height: '--dock-height' });
+measureForStyles(hud, { height: '--hud-height' });
+measureForStyles($('.fh-time-warp'), { height: '--time-warp-height', width: '--time-warp-width' });
+measureForStyles($('.fh-cockpit'), { width: '--cockpit-width' });
+measureForStyles(pickPanel, { height: '--pick-height' });
+measureForStyles(timePanel, { height: '--time-height' });
+measureForStyles(status, { height: '--status-height' });
 showPanelState();
 showDockTips(dock, $('[data-tip]'));
 document.querySelectorAll('[data-align]').forEach((button) => button.addEventListener('click', pointShipWhereLooking));

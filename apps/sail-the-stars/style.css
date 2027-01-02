@@ -323,6 +323,17 @@ body.studio {
 
 .fh-stage {
   --dock-height: 58px;
+  --hud-height: 0px;
+  --time-warp-height: 0px;
+  --time-warp-width: 0px;
+  --cockpit-width: 0px;
+  --pick-height: 0px;
+  --time-height: 0px;
+  --status-height: 0px;
+  --top-left-readout-height: max(var(--hud-height), var(--time-warp-height));
+  --pick-top: calc(var(--top-left-readout-height) + 23px);
+  --room-under-pick: calc(var(--status-height) + 14px);
+  --beside-left-panel: calc(var(--w-card) + 24px);
   overflow: hidden;
   touch-action: none;
 }
@@ -774,9 +785,11 @@ body.studio {
 .fh-pick {
   position: absolute;
   z-index: 3;
-  top: 40px;
+  top: var(--pick-top);
   left: 16px;
   width: min(var(--w-card), calc(100% - 32px));
+  max-height: max(80px, calc(100% - var(--dock-height) - var(--pick-top) - var(--room-under-pick) - 12px));
+  overflow-y: auto;
   padding: var(--sp-12) var(--sp-14);
   border: var(--border) solid var(--edge);
   border-radius: var(--radius-panel);
@@ -1178,7 +1191,7 @@ body:has(.fh-loading:not([hidden])) .studio-panel {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 24px 16px 84px;
+  padding: 24px 16px calc(var(--dock-height) + 58px);
   background: #000;
   transition: background-color 0.8s ease;
 }
@@ -1213,7 +1226,7 @@ body:has(.fh-loading:not([hidden])) .studio-panel {
 .fh-intro-skip {
   position: absolute;
   right: 16px;
-  bottom: 16px;
+  bottom: calc(var(--dock-height) + 16px);
   padding: 6px 12px;
   border: var(--border) solid var(--edge);
   border-radius: var(--radius-control);
@@ -2601,6 +2614,15 @@ body.fh-building .studio-stage {
     right: 170px;
     left: 160px;
   }
+
+  body.fh-rocket :is(.fh-pick, .fh-time, .fh-burn) {
+    left: calc(var(--edge-left) + 182px);
+  }
+
+  body.fh-rocket .fh-status {
+    right: calc(var(--edge-right) + max(var(--cockpit-width), var(--time-warp-width)) + 12px);
+    left: calc(var(--edge-left) + 182px);
+  }
 }
 
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
@@ -3092,9 +3114,9 @@ body.fh-flying .fh-hud {
   }
 
   body.fh-flying .fh-status {
-    right: 240px;
-    bottom: 214px;
-    left: 240px;
+    right: calc(var(--cockpit-width) + 28px);
+    bottom: 16px;
+    left: calc(var(--w-stages) + 28px);
   }
 
   body.fh-flying :is(.fh-time, .fh-burn) {
@@ -3106,7 +3128,46 @@ body.fh-flying .fh-hud {
   }
 
   body.fh-flying .fh-pick {
-    top: 64px;
+    max-height: calc(100% - var(--pick-top) - 16px);
+  }
+
+  .fh-stage:has(.fh-pick:not([hidden])) .fh-flight-stages {
+    max-height: max(160px, calc(100% - var(--pick-top) - var(--pick-height) - 28px));
+  }
+}
+
+@media (min-width: 821px) and (pointer: fine), (min-width: 821px) and (pointer: none) {
+  .studio-collapsed {
+    --folded-panel-width: 168px;
+  }
+
+  .studio-collapsed .studio-panel {
+    width: var(--folded-panel-width);
+  }
+
+  .studio-collapsed .fh-hud {
+    max-width: calc(100% - var(--folded-panel-width) - 40px);
+  }
+
+  body:not(.fh-flying) .fh-stage:has(.fh-time:not([hidden])) .fh-status {
+    left: min(var(--beside-left-panel), calc(100% - 216px));
+  }
+}
+
+@media (min-width: 821px) and (max-height: 660px) and (pointer: fine), (min-width: 821px) and (max-height: 660px) and (pointer: none) {
+  body:not(.fh-flying) .fh-stage:has(.fh-pick:not([hidden])) .fh-time {
+    left: min(var(--beside-left-panel), calc(100% - var(--w-time) - 16px));
+  }
+}
+
+@media (max-width: 820px) and (pointer: fine), (max-width: 820px) and (pointer: none) {
+  .fh-stage {
+    --room-under-pick: max(calc(var(--status-height) + 14px), calc(var(--time-height) + 12px));
+  }
+
+  body.fh-flying .fh-status {
+    inset: calc(var(--pick-top) + var(--pick-height) + 12px) 16px auto;
+    max-width: var(--w-card);
   }
 }
 
